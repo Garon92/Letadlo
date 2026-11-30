@@ -5,7 +5,8 @@
     <string name="sensitivity">Citlivost</string>
     <string name="sound_short">Zvuk</string>
     <string name="view_toggle">Přepnout pohled z kabiny / zvenku</string>
-    <string name="time_toggle">Přepnout denní dobu (den, západ slunce, noc)</string>
+    <string name="time_toggle">Přepnout denní dobu a počasí (den, západ slunce, noc, déšť)</string>
+    <string name="stats">Statistiky a úspěchy</string>
     <string name="vibrate_short">Vibrace</string>
     <string name="help">Nápověda – jak se létá</string>
     <string name="fire">Palba raket</string>

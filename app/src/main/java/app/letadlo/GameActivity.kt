@@ -29,6 +29,7 @@ import android.widget.TextView
 import android.widget.Toast
 import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
+import app.letadlo.game.Achievements
 import app.letadlo.game.AircraftType
 import app.letadlo.game.FlightPhase
 import app.letadlo.game.Fx
@@ -93,6 +94,9 @@ class GameActivity : Activity(), GameRenderer.Listener {
 
     /** Skryté varování: u letadel drží místo (nic neposouvá), u svislých strojů úplně zmizí. */
     private val warnHidden: Int get() = if (aircraft.vertical) View.GONE else View.INVISIBLE
+
+    /** Tento let už je započtený do statistik (ať se nepočítá dvakrát). */
+    private var flightRecorded = false
 
     /** Poslední „hratelný" pohled (bez filmového průletu). */
     private var normalView = 0
@@ -213,6 +217,8 @@ class GameActivity : Activity(), GameRenderer.Listener {
         renderer.paused = true
         // dron startuje v FPV pohledu, ostatní podle posledního nastavení
         renderer.viewMode = if (aircraft.drone || Records.cockpit(this)) 1 else 0
+        // rekord úseku dronu na této mapě (HUD ho ukazuje vedle času)
+        renderer.missions.lapRecord = Records.bestLap(this, map)
         btnView = findViewById(R.id.btnView)
         btnTime = findViewById(R.id.btnTime)
         updateToggleIcons()
@@ -246,7 +252,8 @@ class GameActivity : Activity(), GameRenderer.Listener {
         }
         btnTime.setOnClickListener {
             // den → západ slunce → noc → den
-            renderer.timeOfDay = (renderer.timeOfDay + 1) % 3
+            // den → západ slunce → noc → déšť (v horách sníh) → den
+            renderer.timeOfDay = (renderer.timeOfDay + 1) % 4
             updateToggleIcons()
             refreshFrozenFrame()
         }
@@ -444,6 +451,7 @@ class GameActivity : Activity(), GameRenderer.Listener {
         btnTime.text = when (renderer.timeOfDay) {
             1 -> "🌅"
             2 -> "🌙"
+            3 -> if (map == MapType.MOUNTAINS) "❄️" else "🌧️"
             else -> "☀️"
         }
     }
@@ -612,7 +620,11 @@ class GameActivity : Activity(), GameRenderer.Listener {
     }
 
     private fun restartFlight() {
-        if (overlay == Overlay.PAUSED) announceMedal()
+        if (overlay == Overlay.PAUSED) {
+            announceMedal()
+            recordFlight(renderer.currentResult(), toast = true)
+        }
+        flightRecorded = false
         crashing = false
         saveProgress()
         bestBefore = Records.bestScore(this, map, aircraft)
@@ -626,9 +638,32 @@ class GameActivity : Activity(), GameRenderer.Listener {
     }
 
     private fun goToMenu() {
-        if (overlay == Overlay.PAUSED) announceMedal()
+        if (overlay == Overlay.PAUSED) {
+            announceMedal()
+            recordFlight(renderer.currentResult(), toast = true)
+        }
         saveProgress()
         finish()
+    }
+
+    /**
+     * Konec letu: připočíst ho do statistik, uložit rekord úseku a odemknout úspěchy.
+     * Vrací text s nově odemčenými úspěchy (nebo prázdný).
+     */
+    private fun recordFlight(r: FlightResult, toast: Boolean): String {
+        if (flightRecorded) return ""
+        flightRecorded = true
+        if (r.bestLap > 0f) Records.submitLap(this, map, r.bestLap)
+        val stats = r.stats ?: return ""
+        if (!stats.tookOff) return ""
+        val totals = Records.addFlight(this, stats)
+        val fresh = Achievements.newlyUnlocked(totals, stats, Medals.medal(aircraft, r.score), Records.achievements(this))
+        if (fresh.isEmpty()) return ""
+        Records.unlock(this, fresh.map { it.id })
+        val text = "🏅 Nový úspěch: " + fresh.joinToString(", ") { "${it.icon} ${it.title}" }
+        if (toast) Toast.makeText(this, text, Toast.LENGTH_LONG).show()
+        buzz(60, 200)
+        return text
     }
 
     /** Medaile získaná v letu, který končí z pauzy (konec letu po havárii ji ohlásí sám). */
@@ -911,16 +946,33 @@ class GameActivity : Activity(), GameRenderer.Listener {
         for (p in list) {
             recentPopups.add(p.text)
             // důležitější hláška má přednost (velký úspěch > drobný > nezdar)
+            // důležitější hláška má přednost (milník komba > velký úspěch > drobný > průlet > nezdar)
             fx = when {
+                p.fx == Fx.COMBO || fx == Fx.COMBO -> Fx.COMBO
                 p.fx == Fx.BIG || fx == Fx.BIG -> Fx.BIG
                 p.fx == Fx.SMALL || fx == Fx.SMALL -> Fx.SMALL
+                p.fx == Fx.WHOOSH || fx == Fx.WHOOSH -> Fx.WHOOSH
                 p.fx == Fx.BAD || fx == Fx.BAD -> Fx.BAD
                 else -> fx
             }
+            if (p.fx == Fx.WHOOSH) sound?.whoosh()
         }
         when (fx) {
+            Fx.COMBO -> {
+                sound?.chime(EngineSound.CHIME_BIG)
+                buzz(70, 220)
+                // skóre zazáří zlatě
+                hudScore.animate().cancel()
+                hudScore.setTextColor(0xFFFFD84A.toInt())
+                hudScore.scaleX = 1.35f
+                hudScore.scaleY = 1.35f
+                hudScore.animate().scaleX(1f).scaleY(1f).setDuration(450).withEndAction {
+                    hudScore.setTextColor(0xFFFFFFFF.toInt())
+                }.start()
+            }
             Fx.BIG -> { sound?.chime(EngineSound.CHIME_BIG); buzz(45, 170) }
             Fx.SMALL -> { sound?.chime(EngineSound.CHIME_SMALL); buzz(18, 70) }
+            Fx.WHOOSH -> buzz(25, 90)
             Fx.BAD -> { sound?.chime(EngineSound.CHIME_BAD); buzz(60, 90) }
         }
         while (recentPopups.size > 2) recentPopups.removeAt(0)
@@ -1032,6 +1084,10 @@ class GameActivity : Activity(), GameRenderer.Listener {
                 ).replace(',', ' ')
             best > 0 -> String.format(Locale.ROOT, "Rekord %s / %s: %,d 🥇", r.aircraft.title, r.map.title, best).replace(',', ' ')
             else -> ""
+        }
+        val unlocked = recordFlight(r, toast = false)
+        if (unlocked.isNotEmpty()) {
+            crashRecord.text = if (crashRecord.text.isEmpty()) unlocked else "${crashRecord.text}\n$unlocked"
         }
         crashRecord.visibility = if (crashRecord.text.isEmpty()) View.GONE else View.VISIBLE
         setOverlay(Overlay.CRASHED)

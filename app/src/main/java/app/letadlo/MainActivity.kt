@@ -12,6 +12,7 @@ import android.widget.CheckBox
 import android.widget.GridLayout
 import android.widget.SeekBar
 import android.widget.TextView
+import app.letadlo.game.Achievements
 import app.letadlo.game.AircraftType
 import app.letadlo.game.MapType
 import app.letadlo.game.Medals
@@ -94,6 +95,7 @@ class MainActivity : Activity() {
         sound.setOnCheckedChangeListener { _, checked -> Records.setSound(this, checked) }
 
         findViewById<View>(R.id.btnHelp).setOnClickListener { showHelp() }
+        findViewById<View>(R.id.btnStats).setOnClickListener { showStats() }
 
         val vibrate = findViewById<CheckBox>(R.id.vibrate)
         vibrate.isChecked = Records.vibrate(this)
@@ -209,6 +211,32 @@ class MainActivity : Activity() {
             .setNeutralButton("Návod i ve hře") { _, _ -> Records.resetTutorials(this) }
             .show()
     }
+
+    /** Souhrn všech letů a seznam úspěchů (odemčené ✅, zbývající ⬜). */
+    private fun showStats() {
+        val t = Records.totals(this)
+        val got = Records.achievements(this)
+        val hours = (t.airTime / 3600f).toInt()
+        val minutes = ((t.airTime % 3600f) / 60f).toInt()
+        val lines = ArrayList<String>()
+        lines += String.format(Locale.ROOT, "Letů: %d  ·  ve vzduchu %d h %d min", t.flights, hours, minutes)
+        lines += String.format(Locale.ROOT, "Uletěno %s km  ·  body celkem %,d", formatKm(t.distance), t.score).replace(',', ' ')
+        lines += String.format(Locale.ROOT, "Nejvyšší rychlost %d km/h  ·  nejvyšší kombo ×%d", (t.topSpeed * 3.6f).toInt(), t.bestCombo)
+        lines += "Kruhy ${t.rings} · cíle ${t.targets} · záchrany ${t.rescues} · přistání ${t.landings}"
+        lines += "Brány ${t.gates} · akrobacie ${t.aerobatics} · těsné průlety ${t.closeCalls}"
+        lines += ""
+        lines += "Úspěchy ${got.size} / ${Achievements.ALL.size}:"
+        for (a in Achievements.ALL) {
+            lines += (if (a.id in got) "✅ ${a.icon} " else "⬜ ") + "${a.title} – ${a.desc}"
+        }
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Statistiky a úspěchy")
+            .setMessage(lines.joinToString("\n"))
+            .setPositiveButton("Zavřít", null)
+            .show()
+    }
+
+    private fun formatKm(m: Float): String = String.format(Locale.ROOT, "%.1f", m / 1000f).replace('.', ',')
 
     private fun showRecord(id: Int, map: MapType) {
         val best = Records.bestScore(this, map, selected)

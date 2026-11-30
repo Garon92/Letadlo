@@ -2,7 +2,9 @@ package app.letadlo
 
 import android.content.Context
 import app.letadlo.game.AircraftType
+import app.letadlo.game.FlightStats
 import app.letadlo.game.MapType
+import app.letadlo.game.Totals
 
 /** Rekordy (nejdelší let) a nastavení uložené v telefonu. */
 object Records {
@@ -74,6 +76,58 @@ object Records {
 
     fun setAircraftIntroSeen(c: Context, a: AircraftType) {
         prefs(c).edit().putBoolean("intro_${a.name}", true).apply()
+    }
+
+    // ---------------------------------------------------------------- statistiky a úspěchy
+
+    fun totals(c: Context): Totals {
+        val p = prefs(c)
+        return Totals(
+            flights = p.getInt("t_flights", 0),
+            airTime = p.getFloat("t_air", 0f),
+            distance = p.getFloat("t_dist", 0f),
+            score = p.getLong("t_score", 0L),
+            rings = p.getInt("t_rings", 0),
+            targets = p.getInt("t_targets", 0),
+            rescues = p.getInt("t_rescues", 0),
+            landings = p.getInt("t_landings", 0),
+            gates = p.getInt("t_gates", 0),
+            aerobatics = p.getInt("t_aero", 0),
+            closeCalls = p.getInt("t_close", 0),
+            topSpeed = p.getFloat("t_top", 0f),
+            bestCombo = p.getInt("t_combo", 1),
+            aircraftMask = p.getInt("t_mask", 0),
+        )
+    }
+
+    /** Připočte let ke statistikám a vrátí nové součty. */
+    fun addFlight(c: Context, f: FlightStats): Totals {
+        val t = totals(c)
+        t.add(f)
+        prefs(c).edit()
+            .putInt("t_flights", t.flights).putFloat("t_air", t.airTime).putFloat("t_dist", t.distance)
+            .putLong("t_score", t.score).putInt("t_rings", t.rings).putInt("t_targets", t.targets)
+            .putInt("t_rescues", t.rescues).putInt("t_landings", t.landings).putInt("t_gates", t.gates)
+            .putInt("t_aero", t.aerobatics).putInt("t_close", t.closeCalls).putFloat("t_top", t.topSpeed)
+            .putInt("t_combo", t.bestCombo).putInt("t_mask", t.aircraftMask)
+            .apply()
+        return t
+    }
+
+    fun achievements(c: Context): Set<String> = prefs(c).getStringSet("achievements", null)?.toSet() ?: emptySet()
+
+    fun unlock(c: Context, ids: Collection<String>) {
+        if (ids.isEmpty()) return
+        prefs(c).edit().putStringSet("achievements", HashSet(achievements(c) + ids)).apply()
+    }
+
+    /** Nejrychlejší úsek 10 bran dronem na mapě (s, 0 = žádný). */
+    fun bestLap(c: Context, map: MapType): Float = prefs(c).getFloat("lap_${map.name}", 0f)
+
+    fun submitLap(c: Context, map: MapType, seconds: Float) {
+        if (seconds <= 0f) return
+        val best = bestLap(c, map)
+        if (best == 0f || seconds < best) prefs(c).edit().putFloat("lap_${map.name}", seconds).apply()
     }
 
     /** Návod i karty letadel se při dalším letu ukážou znovu. */

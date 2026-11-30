@@ -44,6 +44,10 @@ object Fx {
     const val BIG = 2
     /** Nezdar: minutý kruh, ztracené kombo. */
     const val BAD = 3
+    /** Kombo dosáhlo ×4 nebo maxima ×8. */
+    const val COMBO = 4
+    /** Těsný průlet – zasvištění. */
+    const val WHOOSH = 5
 }
 
 class Popup(val text: String, val points: Int, val fx: Int = Fx.NONE)
@@ -103,6 +107,8 @@ class Missions(private val world: World, val type: AircraftType, seed: Long = 5L
         /** Nemocniční heliport u terminálu letiště. */
         const val HOSPITAL_X = -70f
         const val HOSPITAL_Z = 40f
+        /** Jak dlouho se vrtulník musí vznášet nad cílem, než naviják zraněného vytáhne / spustí (s). */
+        const val WINCH_TIME = 3f
     }
 
     private enum class Stage { ROUTE, APPROACH, LAND, BRAKING, DONE }
@@ -163,6 +169,18 @@ class Missions(private val world: World, val type: AircraftType, seed: Long = 5L
     var aerobatics = 0; private set
     /** Nejvyšší dosažený násobič komba v tomto letu. */
     var bestMultiplier = 1; private set
+    /** Nejlepší přistání v tomto letu (počet hvězd). */
+    var bestLandingStars = 0; private set
+    /** Dokončené úseky dronu a lety dopravního letadla. */
+    var laps = 0; private set
+    var airlinerFlights = 0; private set
+    /** Rekord úseku dronu na této mapě (s, 0 = zatím žádný) – nastaví hra z uložených rekordů. */
+    var lapRecord = 0f
+    /** Nejrychlejší úsek tohoto letu (s, 0 = žádný). */
+    var bestLap = 0f; private set
+    /** Naviják vrtulníku: 0..1, nad kterým cílem se vznáší. */
+    var winch = 0f; private set
+    var winchGoal: Goal? = null; private set
     /** Těsné průlety kolem cizích letadel. */
     var trafficPasses = 0; private set
     private var seenMach = 0
@@ -204,6 +222,7 @@ class Missions(private val world: World, val type: AircraftType, seed: Long = 5L
         clock = 0f
         for (st in arrayOf(loopStreak, rollStreak, flipStreak, nearStreak, machStreak)) { st.last = -1000f; st.n = 0 }
         bestMultiplier = 1; trafficPasses = 0; seenMach = 0
+        bestLandingStars = 0; laps = 0; airlinerFlights = 0; bestLap = 0f; winch = 0f; winchGoal = null
         airSinceTouch = 0f; aglSinceTouch = 0f; landingsJudged = 0; hudTimer = 1f
     }
 
@@ -321,7 +340,11 @@ class Missions(private val world: World, val type: AircraftType, seed: Long = 5L
             if (multiplier < MAX_MULT) multiplier++
             bestMultiplier = max(bestMultiplier, multiplier)
             comboLeft = COMBO_TIME
-            if (multiplier >= 3) popups.add(Popup("Kombo ×$multiplier", 0))
+            when {
+                multiplier == MAX_MULT -> popups.add(Popup("Kombo ×$multiplier – maximum!", 0, Fx.COMBO))
+                multiplier == 4 -> popups.add(Popup("Kombo ×4!", 0, Fx.COMBO))
+                multiplier >= 3 -> popups.add(Popup("Kombo ×$multiplier", 0))
+            }
         } else if (extend && multiplier > 1) {
             comboLeft = min(COMBO_TIME, comboLeft + 3f)
         }
@@ -369,7 +392,7 @@ class Missions(private val world: World, val type: AircraftType, seed: Long = 5L
             nearCooldown = if (type.drone) 1.1f else 1.6f
             nearMisses++
             val pts = (150 * repeatFactor(nearStreak)).toInt()
-            if (pts >= 20) award(pts, "Těsně!", false)
+            if (pts >= 20) award(pts, "Těsně!", false, fx = Fx.WHOOSH)
         }
     }
 
@@ -392,7 +415,7 @@ class Missions(private val world: World, val type: AircraftType, seed: Long = 5L
             if (!p.passed && d < AirTraffic.NEAR_PASS) {
                 p.passed = true
                 trafficPasses++
-                award(250, "Těsně kolem letadla!", false)
+                award(250, "Těsně kolem letadla!", false, fx = Fx.WHOOSH)
             } else if (p.passed && d > AirTraffic.NEAR_PASS * 4f) {
                 p.passed = false
             }
@@ -434,6 +457,7 @@ class Missions(private val world: World, val type: AircraftType, seed: Long = 5L
                 vs > -2.6f -> Pair("★★", 800)
                 else -> Pair("★", 400)
             }
+            bestLandingStars = max(bestLandingStars, stars.length)
             landingsScored++
             award(base, "Přistání $stars", true, fx = Fx.BIG)
         } else if (type != AircraftType.AIRLINER) {
@@ -441,6 +465,7 @@ class Missions(private val world: World, val type: AircraftType, seed: Long = 5L
         }
         if (type == AircraftType.AIRLINER && stage == Stage.LAND) {
             award(2500, "Let dokončen", false, fx = Fx.BIG)
+            airlinerFlights++
             stage = Stage.BRAKING
             f.brake = true
             goals.removeAll { it.kind == GoalKind.RUNWAY }
@@ -957,6 +982,12 @@ class Missions(private val world: World, val type: AircraftType, seed: Long = 5L
                     val t = lapTime
                     val bonus = 500 + (max(0f, 70f - t) * 20f).toInt()
                     award(bonus, String.format(Locale.ROOT, "Úsek %d:%02d", t.toInt() / 60, t.toInt() % 60), false, fx = Fx.BIG)
+                    laps++
+                    if (bestLap == 0f || t < bestLap) bestLap = t
+                    if (lapRecord == 0f || t < lapRecord) {
+                        if (lapRecord > 0f) popups.add(Popup("Nový rekord úseku!", 0, Fx.COMBO))
+                        lapRecord = t
+                    }
                     lapGates = 0
                     lapTime = 0f
                 }
@@ -1085,16 +1116,40 @@ class Missions(private val world: World, val type: AircraftType, seed: Long = 5L
         return dx * dx + dz * dz < (g.radius + 4f) * (g.radius + 4f) && abs(f.y - f.gearHeight - g.y) < 4f
     }
 
+    /** Vrtulník visí nad cílem – nízko, pomalu a skoro přímo nad ním. */
+    private fun hoveringOver(g: Goal, f: FlightModel): Boolean {
+        if (f.phase != FlightPhase.AIRBORNE) return false
+        val dx = f.x - g.x
+        val dz = f.z - g.z
+        val h = f.y - f.gearHeight - g.y
+        return dx * dx + dz * dz < (g.radius + 8f) * (g.radius + 8f) && h > 1.5f && h < 30f && f.speed < 8f
+    }
+
     private fun updateRescue(dt: Float, f: FlightModel) {
         rescueTimer += dt
         val pickup = goals.firstOrNull { it.kind == GoalKind.PICKUP }
         val drop = goals.firstOrNull { it.kind == GoalKind.DROPOFF }
-        if (pickup != null && landedAt(pickup, f)) {
+        // u cíle vrtulník sám zpomalí, ať jde nad ním viset (naviják) i přistát
+        val target = drop ?: pickup
+        f.hoverAssist = if (target != null) World.smoothstep(150f, 30f, sqrt(dist2(target, f))) else 0f
+        if (target != null && hoveringOver(target, f)) {
+            winch = min(1f, winch + dt / WINCH_TIME)
+            winchGoal = target
+        } else {
+            winch = max(0f, winch - dt * 2f / WINCH_TIME)
+            if (winch == 0f) winchGoal = null
+        }
+        val winched = winch >= 1f
+        if (pickup != null && (landedAt(pickup, f) || (winched && winchGoal === pickup))) {
             goals.remove(pickup)
             carrying = true
-            popups.add(Popup("Zraněný na palubě! Leť do nemocnice", 0, Fx.SMALL))
+            winch = 0f
+            winchGoal = null
+            popups.add(Popup(if (winched) "Naviják: zraněný na palubě! Leť do nemocnice" else "Zraněný na palubě! Leť do nemocnice", 0, Fx.SMALL))
             goals.add(Goal(GoalKind.DROPOFF, HOSPITAL_X, world.airportHeight, HOSPITAL_Z, 14f))
-        } else if (drop != null && landedAt(drop, f)) {
+        } else if (drop != null && (landedAt(drop, f) || (winched && winchGoal === drop))) {
+            winch = 0f
+            winchGoal = null
             goals.remove(drop)
             carrying = false
             rescued++
@@ -1189,8 +1244,9 @@ class Missions(private val world: World, val type: AircraftType, seed: Long = 5L
                 val drop = goals.firstOrNull { it.kind == GoalKind.DROPOFF }
                 val pick = goals.firstOrNull { it.kind == GoalKind.PICKUP }
                 when {
+                    winch > 0.05f -> "🪢 Naviják… ${(winch * 100f).toInt()} %"
                     drop != null -> "🏥 Do nemocnice na letišti · ${d(drop)}"
-                    pick != null -> "🆘 Přistaň u zraněného · ${d(pick)}"
+                    pick != null -> "🆘 Přistaň u zraněného, nebo nad ním vis · ${d(pick)}"
                     else -> "🚁 Hledám zraněné…"
                 }
             }
@@ -1211,7 +1267,8 @@ class Missions(private val world: World, val type: AircraftType, seed: Long = 5L
             AircraftType.DRONE -> {
                 val g = goals.firstOrNull { it.kind == GoalKind.GATE && !it.preview }
                 val time = String.format(Locale.ROOT, "%d:%02d", lapTime.toInt() / 60, lapTime.toInt() % 60)
-                if (g != null) "⬛ Brána ${lapGates + 1}/10 · ${d(g)}   ⏱ $time" else "⬛ Vzlétni a leť branami"
+                val rec = if (lapRecord > 0f) String.format(Locale.ROOT, " / %d:%02d", lapRecord.toInt() / 60, lapRecord.toInt() % 60) else ""
+                if (g != null) "⬛ Brána ${lapGates + 1}/10 · ${d(g)}   ⏱ $time$rec" else "⬛ Vzlétni a leť branami"
             }
             AircraftType.AIRSHIP -> {
                 val next = goals.filter { it.kind == GoalKind.GEAR }.minByOrNull { it.order }

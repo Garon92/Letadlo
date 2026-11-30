@@ -40,6 +40,20 @@
             android:textColor="#D9FFFFFF"
             android:textSize="13sp" />
 
+        <!-- statistiky a úspěchy -->
+        <TextView
+            android:id="@+id/btnStats"
+            android:layout_width="32dp"
+            android:layout_height="32dp"
+            android:layout_marginEnd="6dp"
+            android:background="@drawable/chip_bg"
+            android:clickable="true"
+            android:contentDescription="@string/stats"
+            android:focusable="true"
+            android:gravity="center"
+            android:text="🏅"
+            android:textSize="15sp" />
+
         <!-- nápověda: přehled ovládání kdykoli z menu -->
         <TextView
             android:id="@+id/btnHelp"

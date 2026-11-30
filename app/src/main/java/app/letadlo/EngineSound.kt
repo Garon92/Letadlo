@@ -45,6 +45,7 @@ class EngineSound(private val type: AircraftType = AircraftType.SPORT) {
         chimeRequested = 0
         warnRequested = false
         sonicRequested = false
+        whooshRequested = false
         alive = true
         val id = ++runId
         thread = Thread({ loop(id) }, "letadlo-zvuk").apply {
@@ -96,6 +97,12 @@ class EngineSound(private val type: AircraftType = AircraftType.SPORT) {
     @Volatile private var chimeRequested = 0
     @Volatile private var warnRequested = false
     @Volatile private var sonicRequested = false
+    @Volatile private var whooshRequested = false
+
+    /** Zasvištění při těsném průletu. */
+    fun whoosh() {
+        if (alive) whooshRequested = true
+    }
 
     /** Dvojitý třesk při průrazu zvukové bariéry. */
     fun sonicBoom() {
@@ -169,6 +176,9 @@ class EngineSound(private val type: AircraftType = AircraftType.SPORT) {
         var windVol = 0.0
         var chimeTail = 0.0
         var lastChime = 0.0
+        var whooshT = -1.0
+        var whLp = 0.0
+        var whHp = 0.0
         var boom = 0.0
         var boomLp = 0.0
         var roar = 0.0
@@ -222,6 +232,10 @@ class EngineSound(private val type: AircraftType = AircraftType.SPORT) {
                 if (sonicRequested) {
                     sonicRequested = false
                     sonicT = 0.0
+                }
+                if (whooshRequested) {
+                    whooshRequested = false
+                    whooshT = 0.0
                 }
                 val v = speed.toDouble()
                 val on = running
@@ -328,6 +342,17 @@ class EngineSound(private val type: AircraftType = AircraftType.SPORT) {
                         out += chimeTail
                         chimeTail *= 0.97
                         if (kotlin.math.abs(chimeTail) < 1e-5) chimeTail = 0.0
+                    }
+                    if (whooshT >= 0.0) {
+                        // šum, jehož pásmo klesá z výšek do hloubek (jako když něco prosviští kolem)
+                        val t = whooshT
+                        val cut = 0.55 * kotlin.math.exp(-t * 4.0) + 0.04
+                        whLp += cut * (rnd.nextDouble() - 0.5 - whLp)
+                        whHp += 0.03 * (whLp - whHp)
+                        val env = minOf(1.0, t * 25.0) * kotlin.math.exp(-t * 6.0)
+                        out += (whLp - whHp) * env * 1.1
+                        whooshT += dtS
+                        if (whooshT > 0.6) whooshT = -1.0
                     }
                     if (sonicT >= 0.0) {
                         // „N-vlna": dva tvrdé údery hned po sobě a dunění

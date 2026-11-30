@@ -136,6 +136,9 @@ class FlightModel(val world: World, val type: AircraftType = AircraftType.SPORT)
     /** Hráč drží tlačítko páry. */
     @Volatile var boostInput = false
 
+    /** Vrtulník u cíle záchrany sám zpomalí (0 nic … 1 zastaví) – nastavují mise. */
+    var hoverAssist = 0f
+
     /** Salto dronu: zbývající čas a natočení kolem podélné osy (jen vizuálně). */
     var flipTime = 0f; private set
     var flipRoll = 0f; private set
@@ -205,6 +208,7 @@ class FlightModel(val world: World, val type: AircraftType = AircraftType.SPORT)
         maxSpeed = 0f
         machCrossings = 0
         supersonic = false
+        hoverAssist = 0f
     }
 
     /** Srážka ve vzduchu s jiným letadlem. */
@@ -461,8 +465,9 @@ class FlightModel(val world: World, val type: AircraftType = AircraftType.SPORT)
 
         // u země (i nad střechou) se vrtulník vznáší a jen pomalu popojíždí, výš zrychlí
         val agl = heightAboveLanding()
-        val targetSpeed = type.maxSpeed * World.smoothstep(2f, 25f, agl)
-        speed = approach(speed, targetSpeed, dt, 0.35f)
+        val targetSpeed = type.maxSpeed * World.smoothstep(2f, 25f, agl) * (1f - hoverAssist.coerceIn(0f, 1f))
+        // u cíle záchrany (hoverAssist) přibrzdí rychleji, ať nad ním jde zastavit
+        speed = approach(speed, targetSpeed, dt, 0.35f + 2f * hoverAssist.coerceIn(0f, 1f))
 
         heading += maxTurn * (bank / maxBank) * dt
         wrapHeading()

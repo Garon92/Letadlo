@@ -30,7 +30,8 @@ Na telefonu povol instalaci z neznámých zdrojů a APK otevři. Vyžaduje Andro
    stejně, ať je telefon zakloněný jakkoli.
 6. Kulatá tlačítka vpravo dole: ťuknutí na **✈️ / 💺** přepíná pohled zvenku a z kabiny, **podržení**
    zapne **🎬 filmový průlet** (kamera počká před letadlem a nechá ho prosvištět kolem);
-   **☀️ / 🌅 / 🌙** přepíná den, západ slunce a noc.
+   **☀️ / 🌅 / 🌙 / 🌧️** přepíná den, západ slunce, noc a **déšť** (v horách **sníh**) se zataženou oblohou
+   a kratším dohledem.
    Když cíl není vidět, ukazuje k němu **šipka kolem středu obrazovky**.
    Vpravo nahoře je průhledná mapa okolí natočená ve směru letu (ťuknutím se přiblíží na 1,5 km a zase oddálí na 3 km),
    vedle ní tlačítko **⏸ pauza** – nahoře, kam při držení telefonu nedosáhnou palce.
@@ -55,7 +56,10 @@ Na telefonu povol instalaci z neznámých zdrojů a APK otevři. Vyžaduje Andro
    Úspěchy (kruh, zásah, přistání, záchrana) doprovodí krátký zvuk a jemné zavibrování.
    Když proletíš mrakem, všechno kolem zbělá. Při ostrém manévru se z konců křídel táhne **kondenzovaná pára**,
    stíhačka nad 1 225 km/h **prorazí zvukovou bariéru** (třesk, kužel páry, ukazatel Machova čísla).
-10. Na obloze létají **cizí letadla** – dopravní vysoko, sportovní a vrtulníky nízko, občas stíhačka.
+10. Na obloze létají **cizí letadla** – dopravní vysoko, sportovní a vrtulníky nízko, občas stíhačka;
+    v noci a v dešti blikají zábleskovými světly na koncích křídel (stejně jako vlastní letadlo).
+    Proudová letadla a bombardér nechávají ve velké výšce **kondenzační čáry**, stíhačka má **forsáž**.
+    Těsný průlet zasviští, kombo ×4 a ×8 ohlásí fanfára a zlaté skóre.
     Těsný průlet kolem nich dá body, srážka let ukončí. V minimapě jsou jako malé bílé tečky.
 11. U obou konců dráhy svítí **PAPI** – čtyři světla sestupu: 2 bílá a 2 červená = správně, víc červených = moc nízko.
     Ukážou se, když letíš k dráze; brány přistávacího koridoru dopravního letadla leží přesně na téhle ose.
@@ -81,14 +85,16 @@ A každé letadlo má vlastní úkol (zářící značky ukazují cíle přes ce
 | 🛩️ Sportovní | zlaté kruhy nízko nad krajinou, mezi stromy a domy (modře je vidět i další kruh) |
 | ⚡ Stíhačka | kruhy v horských údolích a ulicích mezi mrakodrapy, terčové balony a pozemní cíle pro rakety |
 | 💣 Bombardér | továrny, sklady paliva a radary; tlačítko pohledu má navíc **🎯 pohled dolů** |
-| 🚁 Vrtulník | záchrana zraněných ze střech mrakodrapů, horských svahů a luk → přistát u nemocnice na letišti |
+| 🚁 Vrtulník | záchrana zraněných ze střech mrakodrapů, horských svahů a luk → přistát u nemocnice na letišti; u cíle sám přibrzdí a stačí nad ním chvíli viset – **naviják** zraněného vytáhne (a u nemocnice spustí) |
 | ✈️ Dopravní | trasa přes 4 body, přistávací koridor a hodnocené přistání; pak zastaví a letí znovu |
 | ⚙️ Vzducholoď | řetězy zlatých ozubených kol (doplňují páru), pirátské vzducholodě sestřelované dělem po oblouku |
-| 🎥 FPV dron | závod neonovými branami nízko v ulicích, mezi stromy a v údolích; úseky po 10 branách na čas, salta za body |
+| 🎥 FPV dron | závod neonovými branami nízko v ulicích, mezi stromy a v údolích; úseky po 10 branách na čas (s **rekordem úseku** pro každou mapu), salta za body |
 
 Do menu se vrátíš přes **⏸ pauzu** (nebo tlačítkem zpět). V menu je u každé mapy rekord pro vybrané letadlo
 a **medaile** 🥉🥈🥇 – každé letadlo má vlastní hranice (dopravní let trvá minuty, dron sbírá body po vteřinách).
 Po letu je vidět i nejvyšší rychlost, nejvyšší kombo a kolik bodů chybí do další medaile.
+Pod **🏅** v menu jsou **statistiky** (počet letů, čas ve vzduchu, kilometry, kruhy, záchrany…) a **13 úspěchů**
+– od prvního vzletu přes zvukovou bariéru a přistání za ★★★ po let se všemi sedmi stroji.
 Při prvním letu s každým letadlem se ukáže krátká karta s jeho ovládáním.
 
 ## Letadla
