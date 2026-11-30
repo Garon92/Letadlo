@@ -158,7 +158,7 @@
             android:layout_marginTop="2dp"
             android:fontFamily="sans-serif-black"
             android:gravity="center"
-            android:maxWidth="260dp"
+            android:maxWidth="250dp"
             android:shadowColor="#CC000000"
             android:shadowDy="2"
             android:shadowRadius="6"
@@ -184,14 +184,14 @@
         android:textSize="18sp"
         android:visibility="gone" />
 
-    <!-- pauza pod minimapou – horní lišta zůstane volná pro skóre a úkol -->
+    <!-- pauza nahoře vlevo od minimapy – mimo místa, kde při držení leží palce -->
     <ImageView
         android:id="@+id/btnPause"
-        android:layout_width="50dp"
-        android:layout_height="50dp"
+        android:layout_width="46dp"
+        android:layout_height="46dp"
         android:layout_gravity="top|end"
-        android:layout_marginTop="148dp"
-        android:layout_marginEnd="50dp"
+        android:layout_marginTop="14dp"
+        android:layout_marginEnd="148dp"
         android:background="@drawable/round_button"
         android:clickable="true"
         android:contentDescription="@string/pause"
@@ -385,6 +385,49 @@
             android:lineSpacingExtra="3dp"
             android:textColor="#E6FFFFFF"
             android:textSize="15sp" />
+
+        <!-- ovládání jde doladit bez odchodu do menu -->
+        <LinearLayout
+            android:layout_width="320dp"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/sensitivity"
+                android:textColor="@color/white"
+                android:textSize="14sp" />
+
+            <SeekBar
+                android:id="@+id/pauseSensitivity"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:max="10"
+                android:progressTint="@color/white"
+                android:thumbTint="@color/white" />
+
+            <TextView
+                android:id="@+id/pauseSensitivityLabel"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:minWidth="56dp"
+                android:textColor="@color/white"
+                android:textSize="14sp" />
+        </LinearLayout>
+
+        <CheckBox
+            android:id="@+id/pauseInvert"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:buttonTint="@color/white"
+            android:minHeight="0dp"
+            android:text="@string/invert_pitch"
+            android:textColor="@color/white"
+            android:textSize="14sp" />
 
         <LinearLayout
             android:layout_width="wrap_content"

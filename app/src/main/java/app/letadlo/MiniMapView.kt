@@ -58,6 +58,10 @@ class MiniMapView @JvmOverloads constructor(
         isFakeBoldText = true
     }
     private val markerPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val scaleText = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.argb(200, 255, 255, 255)
+        textAlign = Paint.Align.CENTER
+    }
     private var markers = FloatArray(0)
     private val clip = Path()
     private val arrow = Path()
@@ -168,5 +172,12 @@ class MiniMapView @JvmOverloads constructor(
         val nr = r - r * 0.16f
         north.textSize = r * 0.2f
         canvas.drawText("S", cx - sin(h).toFloat() * nr, cy - cos(h).toFloat() * nr + north.textSize * 0.35f, north)
+        // měřítko dole v kruhu (ťuknutím se mění)
+        if (b != null) {
+            val km = mapPixels * metersPerPixel / 2000f
+            scaleText.textSize = r * 0.15f
+            val label = if (km < 2f) String.format(java.util.Locale.ROOT, "%.1f km", km).replace('.', ',') else "${km.toInt()} km"
+            canvas.drawText(label, cx, cy + r * 0.82f, scaleText)
+        }
     }
 }

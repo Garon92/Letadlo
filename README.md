@@ -23,13 +23,17 @@ Na telefonu povol instalaci z neznámých zdrojů a APK otevři. Vyžaduje Andro
    do strany výkrut, k sobě looping (od sebe looping dolů). Čím víc za hranu, tím rychleji.
    Po povolení se samo srovná; z půl loopingu vznikne obrat o 180°. Stíhačka a dron jsou nejobratnější,
    dopravní letadlo a bombardér to zvládnou jen pomalu, vrtulník a vzducholoď vůbec.
-5. **Podržením prstu** na obrazovce telefon kdykoli znovu zkalibruješ (obyčejné ťuknutí nic nedělá).
+5. **Dvojím ťuknutím** na obrazovku telefon kdykoli znovu zkalibruješ (palce, které jen leží na okraji
+   displeje, nic nespustí).
 6. Kulatá tlačítka vpravo dole: **✈️ / 💺 / 🎬** přepíná pohled zvenku, z kabiny a **filmový průlet**
    (kamera počká před letadlem a nechá ho prosvištět kolem), **☀️ / 🌅 / 🌙** den, západ slunce a noc.
    Když cíl není vidět, ukazuje k němu **šipka kolem středu obrazovky**.
-   Vpravo nahoře je průhledná mapa okolí natočená ve směru letu, pod ní tlačítko **⏸ pauza**.
+   Vpravo nahoře je průhledná mapa okolí natočená ve směru letu (ťuknutím se přepíná 1,5 / 3 / 6 km),
+   vedle ní tlačítko **⏸ pauza** – nahoře, kam při držení telefonu nedosáhnou palce.
    Pauza se zapne i tlačítkem zpět a sama, když odejdeš z aplikace (hovor, oznámení); po návratu je zase odpočet.
-   V pauze jde let **dokončit do menu** (skóre i rekord se uloží) nebo začít **znovu**.
+   V pauze jde let **dokončit do menu** (skóre i rekord se uloží) nebo začít **znovu**
+   a dá se tam doladit **citlivost** i **obrácená výškovka** bez odchodu z letu.
+   Tlačítka hlasitosti ovládají zvuk hry; tlačítka na konci letu reagují až po chvilce, ať je omylem nezmáčkneš.
 7. **Sportovní letadlo** má vlevo tlačítko kouře – za křídly a ocasem táhne červenou, bílou a modrou stopu,
    takže je na obloze vidět každý looping a výkrut.
    **Stíhačka** má vlevo tlačítko 🚀 – dokud ho držíš, neomezeně pálí rakety přesně do zeleného zaměřovače.

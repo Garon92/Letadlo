@@ -11,6 +11,8 @@ import android.os.SystemClock
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
+import android.media.AudioManager
+import android.view.GestureDetector
 import android.view.MotionEvent
 import android.view.Surface
 import android.view.SurfaceHolder
@@ -19,9 +21,11 @@ import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.WindowManager
 import android.widget.Button
+import android.widget.CheckBox
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
+import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
 import android.window.OnBackInvokedCallback
@@ -46,9 +50,9 @@ class GameActivity : Activity(), GameRenderer.Listener {
         const val EXTRA_MAP = "map"
         const val EXTRA_AIRCRAFT = "aircraft"
 
-        /** Jak dlouho podržet prst na obrazovce pro novou kalibraci. */
-        private const val LONG_PRESS_MS = 600L
         private const val COUNT_STEP_MS = 650L
+        /** Tlačítka na konci letu reagují až chvíli po zobrazení (ať je omylem nezmáčkne prst, co ještě střílel). */
+        private const val CRASH_BUTTON_DELAY_MS = 700L
     }
 
     /** Co právě překrývá hru. */
@@ -101,7 +105,14 @@ class GameActivity : Activity(), GameRenderer.Listener {
     private var countdownStep = 0
     private val countdownTick = Runnable { tickCountdown() }
     private val hideGo = Runnable { if (overlay == Overlay.NONE) countdownBox.visibility = View.GONE }
-    private val longPress = Runnable { recalibrate() }
+    private lateinit var btnAgain: Button
+    private lateinit var btnMenu: Button
+    private val enableCrashButtons = Runnable {
+        btnAgain.isEnabled = true
+        btnMenu.isEnabled = true
+        btnAgain.animate().alpha(1f).setDuration(150).start()
+        btnMenu.animate().alpha(1f).setDuration(150).start()
+    }
     private var calibratedMessageUntil = 0L
     private var lastWarnBeep = 0L
     /** Rekord před tímto letem – podle něj se pozná nový rekord, i když se skóre průběžně ukládá. */
@@ -114,6 +125,8 @@ class GameActivity : Activity(), GameRenderer.Listener {
         map = MapType.fromName(intent.getStringExtra(EXTRA_MAP))
         aircraft = AircraftType.fromName(intent.getStringExtra(EXTRA_AIRCRAFT))
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        // tlačítka hlasitosti ovládají zvuk hry i v pauze (ne vyzvánění)
+        volumeControlStream = AudioManager.STREAM_MUSIC
         setContentView(R.layout.activity_game)
         findViewById<View>(R.id.hudLayer).applySafeInsets()
         hideSystemBars()
@@ -202,24 +215,34 @@ class GameActivity : Activity(), GameRenderer.Listener {
                 override fun surfaceDestroyed(holder: SurfaceHolder) = Unit
             })
         }
-        // podržení prstu = nová kalibrace (obyčejný dotek nic nedělá, ať se omylem nepřenastaví)
-        glView.setOnTouchListener { v, e ->
-            when (e.actionMasked) {
-                MotionEvent.ACTION_DOWN -> if (overlay == Overlay.NONE) handler.postDelayed(longPress, LONG_PRESS_MS)
-                MotionEvent.ACTION_UP -> {
-                    handler.removeCallbacks(longPress)
-                    v.performClick()
-                }
-                MotionEvent.ACTION_CANCEL -> handler.removeCallbacks(longPress)
+        // dvojí ťuknutí = nová kalibrace; palce, které jen leží na okraji displeje, nic nespustí
+        val gestures = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
+            override fun onDown(e: MotionEvent): Boolean = true
+
+            override fun onDoubleTap(e: MotionEvent): Boolean {
+                recalibrate()
+                return true
             }
+        })
+        glView.setOnTouchListener { v, e ->
+            gestures.onTouchEvent(e)
+            if (e.actionMasked == MotionEvent.ACTION_UP) v.performClick()
             true
+        }
+        // ťuknutí na mapu = přiblížit / oddálit
+        miniMap.setOnClickListener {
+            renderer.zoomMap()
+            buzz(10, 50)
         }
 
         findViewById<Button>(R.id.btnResume).setOnClickListener { startCountdown() }
         findViewById<Button>(R.id.btnPauseRestart).setOnClickListener { restartFlight() }
         findViewById<Button>(R.id.btnPauseMenu).setOnClickListener { goToMenu() }
-        findViewById<Button>(R.id.btnAgain).setOnClickListener { restartFlight() }
-        findViewById<Button>(R.id.btnMenu).setOnClickListener { goToMenu() }
+        btnAgain = findViewById(R.id.btnAgain)
+        btnMenu = findViewById(R.id.btnMenu)
+        btnAgain.setOnClickListener { restartFlight() }
+        btnMenu.setOnClickListener { goToMenu() }
+        setupPauseControls()
         findViewById<Button>(R.id.btnTutorialOk).setOnClickListener { dismissTutorial() }
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -228,6 +251,31 @@ class GameActivity : Activity(), GameRenderer.Listener {
                 OnBackInvokedDispatcher.PRIORITY_DEFAULT,
                 OnBackInvokedCallback { handleBack() },
             )
+        }
+    }
+
+    /** Citlivost a obrácená výškovka v pauze – projeví se hned (a uloží se i pro menu). */
+    private fun setupPauseControls() {
+        val sens = findViewById<SeekBar>(R.id.pauseSensitivity)
+        val label = findViewById<TextView>(R.id.pauseSensitivityLabel)
+        sens.max = 10
+        sens.progress = tilt.sensitivity
+        label.text = String.format(Locale.ROOT, "%d · %.0f°", sens.progress, TiltInput.fullRollDeg(sens.progress))
+        sens.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(bar: SeekBar, value: Int, fromUser: Boolean) {
+                tilt.sensitivity = value
+                Records.setSensitivity(this@GameActivity, value)
+                label.text = String.format(Locale.ROOT, "%d · %.0f°", value, TiltInput.fullRollDeg(value))
+            }
+
+            override fun onStartTrackingTouch(bar: SeekBar) = Unit
+            override fun onStopTrackingTouch(bar: SeekBar) = Unit
+        })
+        val invert = findViewById<CheckBox>(R.id.pauseInvert)
+        invert.isChecked = tilt.invertPitch
+        invert.setOnCheckedChangeListener { _, checked ->
+            tilt.invertPitch = checked
+            Records.setInvertPitch(this, checked)
         }
     }
 
@@ -337,7 +385,6 @@ class GameActivity : Activity(), GameRenderer.Listener {
         crashPanel.visibility = if (o == Overlay.CRASHED) View.VISIBLE else View.GONE
         if (o != Overlay.COUNTDOWN) handler.removeCallbacks(countdownTick)
         if (o != Overlay.NONE) {
-            handler.removeCallbacks(longPress)
             hint.visibility = View.GONE
             hudWarn.visibility = View.GONE
         }
@@ -392,8 +439,9 @@ class GameActivity : Activity(), GameRenderer.Listener {
             "• Horní hrana k sobě = stoupání, od sebe = klesání",
             "• Nakloň ještě víc za plnou výchylku = výkrut nebo looping",
             special,
-            "• Podrž prst na obrazovce = nové nastavení rovného letu",
-            "• Šipka kolem středu ukazuje k cíli, tlačítko ⏸ nebo zpět = pauza",
+            "• Dvakrát ťukni na obrazovku = nové nastavení rovného letu",
+            "• Šipka kolem středu ukazuje k cíli, ťuknutí na mapu ji přiblíží",
+            "• Tlačítko ⏸ nebo zpět = pauza (tam jde měnit i citlivost)",
         ).joinToString("\n")
         setOverlay(Overlay.TUTORIAL)
     }
@@ -475,7 +523,7 @@ class GameActivity : Activity(), GameRenderer.Listener {
         saveProgress()
         val score = String.format(Locale.ROOT, "%,d", renderer.missions.score).replace(',', ' ')
         pauseInfo.text = "Skóre $score  ·  let ${formatTime(renderer.flight.airTime)}\n" +
-            "Po návratu se znovu nastaví rovný let (drž telefon, jak ti to sedí)."
+            "Po návratu se při odpočtu znovu nastaví rovný let."
     }
 
     private fun restartFlight() {
@@ -549,7 +597,6 @@ class GameActivity : Activity(), GameRenderer.Listener {
         resumed = false
         // odchod z aplikace (hovor, oznámení…) = pauza, ať se mezitím nevybourá
         if (overlay == Overlay.NONE || overlay == Overlay.COUNTDOWN) pauseGame()
-        handler.removeCallbacks(longPress)
         tilt.stop()
         sound?.stop()
         glView.onPause()
@@ -622,13 +669,14 @@ class GameActivity : Activity(), GameRenderer.Listener {
             it.speed = s.speedKmh / 3.6f
             it.boosting = s.boosting
         }
-        hudSpeed.text = if (aircraft == AircraftType.FIGHTER && s.speedKmh > 900) {
-            // Machovo číslo (rychlost zvuku ~1 225 km/h)
-            String.format(Locale.ROOT, "%d km/h · M%.2f", s.speedKmh, s.speedKmh / 1224f).replace('.', ',')
+        hudSpeed.text = String.format(Locale.ROOT, "%d km/h", s.speedKmh)
+        // Machovo číslo stíhačky (rychlost zvuku ~1 225 km/h) – v menším řádku, ať se rámeček nerozšíří
+        val mach = if (aircraft == AircraftType.FIGHTER && s.speedKmh > 900) {
+            String.format(Locale.ROOT, "M%.2f · ", s.speedKmh / 1224f).replace('.', ',')
         } else {
-            String.format(Locale.ROOT, "%d km/h", s.speedKmh)
+            ""
         }
-        hudAlt.text = String.format(Locale.ROOT, "výška %d m\nnad zemí %d m", s.altitude, s.agl)
+        hudAlt.text = String.format(Locale.ROOT, "%svýška %d m\nnad zemí %d m", mach, s.altitude, s.agl)
         hudTime.text = "let " + formatTime(s.airTime)
         attitude.set(s.bankDeg, s.pitchDeg)
         miniMap.setPose(s.x, s.z, s.headingDeg)
@@ -783,8 +831,9 @@ class GameActivity : Activity(), GameRenderer.Listener {
             val combo = if (r.bestCombo > 1) "  ·  kombo až ×${r.bestCombo}" else ""
             String.format(
                 Locale.ROOT,
-                "%s%s\nlet %s  ·  %.1f km  ·  max. %d m nad zemí\nmax. %d km/h%s",
-                scoreText, details, formatTime(r.airTime), r.distance / 1000f, r.maxAgl.toInt(),
+                "%s%s\nlet %s  ·  %s km  ·  max. %d m nad zemí\nmax. %d km/h%s",
+                scoreText, details, formatTime(r.airTime),
+                String.format(Locale.ROOT, "%.1f", r.distance / 1000f).replace('.', ','), r.maxAgl.toInt(),
                 (r.maxSpeed * 3.6f).toInt(), combo,
             )
         } else {
@@ -803,6 +852,15 @@ class GameActivity : Activity(), GameRenderer.Listener {
         }
         crashRecord.visibility = if (crashRecord.text.isEmpty()) View.GONE else View.VISIBLE
         setOverlay(Overlay.CRASHED)
+        // panel plynule naběhne, tlačítka chvíli nereagují (prst mohl ještě střílet)
+        crashPanel.alpha = 0f
+        crashPanel.animate().alpha(1f).setDuration(250).start()
+        btnAgain.isEnabled = false
+        btnMenu.isEnabled = false
+        btnAgain.alpha = 0.5f
+        btnMenu.alpha = 0.5f
+        handler.removeCallbacks(enableCrashButtons)
+        handler.postDelayed(enableCrashButtons, CRASH_BUTTON_DELAY_MS)
     }
 
     private fun formatTime(seconds: Float): String {

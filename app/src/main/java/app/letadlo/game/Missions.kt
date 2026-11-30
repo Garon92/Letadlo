@@ -1166,8 +1166,9 @@ class Missions(private val world: World, val type: AircraftType, seed: Long = 5L
 
     // ------------------------------------------------------------------ text pro HUD
 
+    /** Vzdálenost s desetinnou čárkou, jak se píše česky (1,2 km). */
     private fun fmtDist(d: Float): String =
-        if (d >= 1000f) String.format(Locale.ROOT, "%.1f km", d / 1000f) else "${d.toInt()} m"
+        if (d >= 1000f) String.format(Locale.ROOT, "%.1f km", d / 1000f).replace('.', ',') else "${d.toInt()} m"
 
     private fun nearest(f: FlightModel, kind: GoalKind): Goal? {
         var best: Goal? = null

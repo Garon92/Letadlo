@@ -637,6 +637,11 @@ class GameRenderer(
             )
         }
         mapTimer += frameDt
+        if (mapDirty) {
+            mapDirty = false
+            mapTimer = 1f
+            if (!running) listener.onRequestRedraw()
+        }
         if (mapTimer > 0.4f) {
             mapTimer = 0f
             buildMinimap()
@@ -647,7 +652,19 @@ class GameRenderer(
 
     private var mapTimer = 1f
     private val mapN = 72
-    private val mapRange = 3000f
+    /** Poloměr minimapy (m) – ťuknutím se přepíná 1,5 / 3 / 6 km. */
+    @Volatile private var mapRange = 3000f
+    @Volatile private var mapDirty = false
+
+    /** Přiblíží nebo oddálí minimapu (volá UI vlákno). */
+    fun zoomMap() {
+        mapRange = when (mapRange) {
+            3000f -> 6000f
+            6000f -> 1500f
+            else -> 3000f
+        }
+        mapDirty = true
+    }
     // dva buffery na střídačku: jeden si právě kopíruje UI vlákno, do druhého se kreslí
     private val mapBuf = arrayOf(IntArray(mapN * mapN), IntArray(mapN * mapN))
     private var mapBufIdx = 0

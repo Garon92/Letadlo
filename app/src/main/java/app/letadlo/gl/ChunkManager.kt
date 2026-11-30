@@ -122,7 +122,7 @@ class ChunkManager(private val world: World, radius: Int) {
                 if (h > hi) hi = h
             }
             lo = minOf(lo, World.SEA_LEVEL) - 10f
-            hi += 320f // budovy, stromy, elektrárny
+            hi += 420f // budovy (mrakodrapy s nástavbou až ~360 m), stromy, elektrárny
             cLo = Float.MAX_VALUE
             cHi = -Float.MAX_VALUE
             for (cl in c.clouds) {
@@ -232,7 +232,7 @@ class ChunkManager(private val world: World, radius: Int) {
 
     fun drawTerrain(camX: Float, camZ: Float, frustum: FloatArray, lodDist: Float, maxDist: Float) {
         for (c in loaded.values) {
-            val d = visible(c, camX, camZ, frustum, maxDist, c.yMin, c.yMin + (c.yMax - c.yMin - 310f).coerceAtLeast(20f), 2f)
+            val d = visible(c, camX, camZ, frustum, maxDist, c.yMin, c.yMin + (c.yMax - c.yMin - 410f).coerceAtLeast(20f), 2f)
             if (d < 0f) continue
             if (d < lodDist) c.near.draw() else c.far.draw()
         }

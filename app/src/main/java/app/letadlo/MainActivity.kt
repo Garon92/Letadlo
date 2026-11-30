@@ -147,6 +147,18 @@ class MainActivity : Activity() {
             c.isSelected = on
             c.setTextColor(if (on) 0xFF0E2238.toInt() else 0xFFFFFFFF.toInt())
         }
+        // podtitulek řekne, co vybrané letadlo umí
+        findViewById<TextView>(R.id.menuSubtitle).text = "${selected.title}: ${blurb(selected)} – klepni na mapu"
+    }
+
+    private fun blurb(t: AircraftType): String = when (t) {
+        AircraftType.SPORT -> "klidné, kruhy nízko a kouř"
+        AircraftType.FIGHTER -> "rychlá, rakety a zvuková bariéra"
+        AircraftType.AIRLINER -> "trasa a hodnocené přistání"
+        AircraftType.HELICOPTER -> "záchrana zraněných"
+        AircraftType.BOMBER -> "bomby na továrny a radary"
+        AircraftType.AIRSHIP -> "pára, kola a piráti"
+        AircraftType.DRONE -> "závod neonovými branami"
     }
 
     private fun bind(id: Int, map: MapType) {
