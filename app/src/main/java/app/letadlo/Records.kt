@@ -69,6 +69,13 @@ object Records {
         prefs(c).edit().putBoolean("vibrate", v).apply()
     }
 
+    /** Karta s ovládáním konkrétního letadla se ukáže při jeho prvním letu. */
+    fun aircraftIntroSeen(c: Context, a: AircraftType): Boolean = prefs(c).getBoolean("intro_${a.name}", false)
+
+    fun setAircraftIntroSeen(c: Context, a: AircraftType) {
+        prefs(c).edit().putBoolean("intro_${a.name}", true).apply()
+    }
+
     /** Návod k ovládání se ukáže jen při úplně prvním letu. */
     fun tutorialSeen(c: Context): Boolean = prefs(c).getBoolean("tutorial_seen", false)
 

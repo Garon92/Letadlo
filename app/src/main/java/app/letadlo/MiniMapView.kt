@@ -88,6 +88,7 @@ class MiniMapView @JvmOverloads constructor(
         5 -> Color.WHITE
         6 -> Color.rgb(255, 196, 64)
         7 -> Color.rgb(255, 80, 220)
+        8 -> Color.argb(210, 235, 240, 255)
         else -> Color.argb(150, 120, 220, 255)
     }
 
@@ -144,7 +145,10 @@ class MiniMapView @JvmOverloads constructor(
                 val outside = len > edge
                 if (outside) { mx = mx / len * edge; my = my / len * edge }
                 markerPaint.color = markerColor(kind)
-                canvas.drawCircle(cx + mx, cy + my, if (outside) 3f * dp else 2.6f * dp, markerPaint)
+                // cizí letadla (8) jsou jen malé tečky a na okraji se neukazují
+                if (kind == 8 && outside) continue
+                val dot = if (kind == 8) 1.8f * dp else if (outside) 3f * dp else 2.6f * dp
+                canvas.drawCircle(cx + mx, cy + my, dot, markerPaint)
                 if (outside) canvas.drawCircle(cx + mx, cy + my, 3f * dp, planeEdge)
             }
         }

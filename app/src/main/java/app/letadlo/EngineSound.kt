@@ -83,6 +83,12 @@ class EngineSound(private val type: AircraftType = AircraftType.SPORT) {
 
     @Volatile private var chimeRequested = 0
     @Volatile private var warnRequested = false
+    @Volatile private var sonicRequested = false
+
+    /** Dvojitý třesk při průrazu zvukové bariéry. */
+    fun sonicBoom() {
+        sonicRequested = true
+    }
 
     /** Krátká znělka: [CHIME_SMALL] kruh/brána, [CHIME_BIG] zásah/přistání, [CHIME_BAD] nezdar, odpočet. */
     fun chime(kind: Int) {
@@ -151,6 +157,8 @@ class EngineSound(private val type: AircraftType = AircraftType.SPORT) {
         var chimePhase = 0.0
         var warnT = -1.0
         var warnPhase = 0.0
+        var sonicT = -1.0
+        var sonicLp = 0.0
         val dtS = 1.0 / rate
         try {
             while (alive) {
@@ -179,6 +187,10 @@ class EngineSound(private val type: AircraftType = AircraftType.SPORT) {
                 if (warnRequested) {
                     warnRequested = false
                     if (warnT < 0.0) warnT = 0.0
+                }
+                if (sonicRequested) {
+                    sonicRequested = false
+                    sonicT = 0.0
                 }
                 val v = speed.toDouble()
                 val on = running
@@ -265,6 +277,15 @@ class EngineSound(private val type: AircraftType = AircraftType.SPORT) {
                         out += (sin(twoPi * chimePhase) * 0.2 + sin(2 * twoPi * chimePhase) * 0.05) * a
                         chimeT += dtS
                         if (chimeT > dur) chimeKind = 0
+                    }
+                    if (sonicT >= 0.0) {
+                        // „N-vlna": dva tvrdé údery hned po sobě a dunění
+                        val t = sonicT
+                        val e = kotlin.math.exp(-t * 20.0) + if (t > 0.13) kotlin.math.exp(-(t - 0.13) * 20.0) else 0.0
+                        sonicLp = sonicLp * 0.9 + (rnd.nextDouble() - 0.5) * 0.2
+                        out += sonicLp * e * 5.5 + sin(twoPi * 38.0 * t) * e * 0.4
+                        sonicT += dtS
+                        if (sonicT > 0.7) sonicT = -1.0
                     }
                     if (warnT >= 0.0) {
                         // dvě krátká ostrá pípnutí

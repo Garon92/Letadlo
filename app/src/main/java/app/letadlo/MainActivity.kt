@@ -14,6 +14,7 @@ import android.widget.SeekBar
 import android.widget.TextView
 import app.letadlo.game.AircraftType
 import app.letadlo.game.MapType
+import app.letadlo.game.Medals
 import java.util.Locale
 
 class MainActivity : Activity() {
@@ -163,10 +164,12 @@ class MainActivity : Activity() {
 
     private fun showRecord(id: Int, map: MapType) {
         val best = Records.bestScore(this, map, selected)
+        // medaile za rekord (jinak ikona letadla)
+        val icon = Medals.emoji(Medals.medal(selected, best)).ifEmpty { selected.emoji }
         findViewById<TextView>(id).text = if (best <= 0) {
             "${selected.emoji} zatím bez skóre"
         } else {
-            String.format(Locale.ROOT, "${selected.emoji} rekord %,d", best).replace(',', ' ')
+            String.format(Locale.ROOT, "%s rekord %,d", icon, best).replace(',', ' ')
         }
     }
 }

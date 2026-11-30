@@ -12,6 +12,8 @@ import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
 import android.view.MotionEvent
+import android.view.Surface
+import android.view.SurfaceHolder
 import android.view.View
 import android.view.WindowInsets
 import android.view.WindowInsetsController
@@ -28,6 +30,7 @@ import app.letadlo.game.AircraftType
 import app.letadlo.game.FlightPhase
 import app.letadlo.game.Fx
 import app.letadlo.game.MapType
+import app.letadlo.game.Medals
 import app.letadlo.game.Popup
 import app.letadlo.gl.FlightResult
 import app.letadlo.gl.GameRenderer
@@ -159,9 +162,10 @@ class GameActivity : Activity(), GameRenderer.Listener {
         btnTime = findViewById(R.id.btnTime)
         updateToggleIcons()
         btnView.setOnClickListener {
-            // zvenku → z kabiny → (bombardér) pohled dolů → zvenku
-            val modes = if (aircraft == AircraftType.BOMBER) 3 else 2
-            renderer.viewMode = (renderer.viewMode + 1) % modes
+            // zvenku → z kabiny → (bombardér) pohled dolů → filmový průlet → zvenku
+            val modes = if (aircraft == AircraftType.BOMBER) intArrayOf(0, 1, 2, 3) else intArrayOf(0, 1, 3)
+            val i = modes.indexOf(renderer.viewMode)
+            renderer.viewMode = modes[(i + 1) % modes.size]
             if (!aircraft.drone) Records.setCockpit(this, renderer.viewMode == 1)
             updateToggleIcons()
             refreshFrozenFrame()
@@ -181,6 +185,21 @@ class GameActivity : Activity(), GameRenderer.Listener {
         glView.preserveEGLContextOnPause = true
         glView.setRenderer(renderer)
         glView.renderMode = GLSurfaceView.RENDERMODE_CONTINUOUSLY
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            // na displejích 90/120 Hz stačí 60 snímků – telefon méně hřeje a vydrží déle
+            glView.holder.addCallback(object : SurfaceHolder.Callback {
+                override fun surfaceCreated(holder: SurfaceHolder) {
+                    try {
+                        holder.surface.setFrameRate(60f, Surface.FRAME_RATE_COMPATIBILITY_DEFAULT)
+                    } catch (e: Exception) {
+                        // jen doporučení pro systém
+                    }
+                }
+
+                override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) = Unit
+                override fun surfaceDestroyed(holder: SurfaceHolder) = Unit
+            })
+        }
         // podržení prstu = nová kalibrace (obyčejný dotek nic nedělá, ať se omylem nepřenastaví)
         glView.setOnTouchListener { v, e ->
             when (e.actionMasked) {
@@ -292,6 +311,7 @@ class GameActivity : Activity(), GameRenderer.Listener {
         btnView.text = when (renderer.viewMode) {
             1 -> if (aircraft.drone) "🎥" else "💺"
             2 -> "🎯"
+            3 -> "🎬"
             else -> "✈️"
         }
         btnTime.text = when (renderer.timeOfDay) {
@@ -353,6 +373,7 @@ class GameActivity : Activity(), GameRenderer.Listener {
     }
 
     private fun showTutorial() {
+        findViewById<TextView>(R.id.tutorialTitle).text = getString(R.string.tutorial_title)
         val special = when {
             aircraft == AircraftType.SPORT -> "• Tlačítko vlevo dole pouští kouř – nakresli na obloze looping"
             aircraft == AircraftType.FIGHTER -> "• Drž tlačítko vlevo dole – rakety letí do zeleného zaměřovače"
@@ -369,14 +390,39 @@ class GameActivity : Activity(), GameRenderer.Listener {
             "• Nakloň ještě víc za plnou výchylku = výkrut nebo looping",
             special,
             "• Podrž prst na obrazovce = nové nastavení rovného letu",
-            "• Tlačítko ⏸ nebo zpět = pauza",
+            "• Šipka kolem středu ukazuje k cíli, tlačítko ⏸ nebo zpět = pauza",
         ).joinToString("\n")
         setOverlay(Overlay.TUTORIAL)
     }
 
     private fun dismissTutorial() {
         Records.setTutorialSeen(this)
+        // obecný návod už obsahuje i řádek pro tohle letadlo
+        Records.setAircraftIntroSeen(this, aircraft)
         startCountdown()
+    }
+
+    /** Krátká karta při prvním letu s daným letadlem (obecný návod už hráč viděl). */
+    private fun showAircraftIntro() {
+        findViewById<TextView>(R.id.tutorialTitle).text = "${aircraft.emoji} ${aircraft.title}"
+        findViewById<TextView>(R.id.tutorialText).text = when (aircraft) {
+            AircraftType.SPORT -> "Leť zlatými kruhy nízko nad krajinou – čím níž, tím víc bodů.\n" +
+                "Tlačítko vlevo dole pustí akrobatický kouř.\nZa plnou výchylkou: looping a výkrut."
+            AircraftType.FIGHTER -> "Kruhy v údolích a mezi mrakodrapy, balony a pozemní cíle.\n" +
+                "Drž tlačítko vlevo dole – rakety letí do zeleného zaměřovače.\n" +
+                "Nad 1 225 km/h prorazíš zvukovou bariéru."
+            AircraftType.AIRLINER -> "Leť po trase přes 4 body a pak koridorem na přistání.\n" +
+                "Světla PAPI u dráhy: 2 bílá + 2 červená = správný sestup.\nČím měkčí dosednutí, tím víc hvězd."
+            AircraftType.HELICOPTER -> "Najdi zraněného (zelený kruh), přistaň u něj a odvez ho do nemocnice na letišti.\n" +
+                "K sobě = stoupání, od sebe = klesání. U země i nad střechou zpomalíš."
+            AircraftType.BOMBER -> "Zbombarduj továrny, sklady a radary.\n" +
+                "Tlačítko vlevo dole shodí bombu, zelený kruh ukazuje dopad.\nPohled 🎯 se dívá dolů na bomby."
+            AircraftType.AIRSHIP -> "Sbírej zlatá ozubená kola (doplňují páru) a sestřel piráty dělem.\n" +
+                "Drž tlačítko páry = zrychlení."
+            AircraftType.DRONE -> "Proleť neonovými branami co nejrychleji – 10 bran je jeden úsek na čas.\n" +
+                "Tlačítko vlevo = salto. Pozor, dron je malý a hodně rychlý!"
+        } + "\n\nŠipka uprostřed ukazuje k cíli, 🎬 přepne na filmový průlet."
+        setOverlay(Overlay.TUTORIAL)
     }
 
     /** 3, 2, 1, LEŤ! – mezitím se uloží poloha telefonu jako rovný let. */
@@ -482,7 +528,11 @@ class GameActivity : Activity(), GameRenderer.Listener {
         hideSystemBars()
         if (!started) {
             started = true
-            if (!Records.tutorialSeen(this)) showTutorial() else startCountdown()
+            when {
+                !Records.tutorialSeen(this) -> showTutorial()
+                !Records.aircraftIntroSeen(this, aircraft) -> showAircraftIntro()
+                else -> startCountdown()
+            }
         } else {
             updateSound()
             glView.requestRender()
@@ -566,7 +616,12 @@ class GameActivity : Activity(), GameRenderer.Listener {
             it.speed = s.speedKmh / 3.6f
             it.boosting = s.boosting
         }
-        hudSpeed.text = String.format(Locale.ROOT, "%d km/h", s.speedKmh)
+        hudSpeed.text = if (aircraft == AircraftType.FIGHTER && s.speedKmh > 900) {
+            // Machovo číslo (rychlost zvuku ~1 225 km/h)
+            String.format(Locale.ROOT, "%d km/h · M%.2f", s.speedKmh, s.speedKmh / 1224f).replace('.', ',')
+        } else {
+            String.format(Locale.ROOT, "%d km/h", s.speedKmh)
+        }
         hudAlt.text = String.format(Locale.ROOT, "výška %d m\nnad zemí %d m", s.altitude, s.agl)
         hudTime.text = "let " + formatTime(s.airTime)
         attitude.set(s.bankDeg, s.pitchDeg)
@@ -680,25 +735,50 @@ class GameActivity : Activity(), GameRenderer.Listener {
         runOnUiThread { buzz(320, 255) }
     }
 
+    override fun onSonicBoom() {
+        sound?.sonicBoom()
+        runOnUiThread { buzz(110, 220) }
+    }
+
+    override fun onQuality(level: Int) {
+        runOnUiThread {
+            // nejnižší kvalita: menší rozlišení obrazu (displej ho roztáhne)
+            if (level == 0 && glView.width > 0 && glView.height > 0) {
+                glView.holder.setFixedSize((glView.width * 0.72f).toInt(), (glView.height * 0.72f).toInt())
+            } else if (level > 0) {
+                glView.holder.setSizeFromLayout()
+            }
+        }
+    }
+
     private fun showCrash(r: FlightResult) {
         Records.submit(this, r.map, r.airTime, r.distance)
         Records.submitScore(this, r.map, r.aircraft, r.score)
         val newRecord = r.score > bestBefore && r.score > 0
         crashReason.text = r.reason.text
-        val scoreText = String.format(Locale.ROOT, "Skóre %,d", r.score).replace(',', ' ')
+        val medal = Medals.medal(r.aircraft, r.score)
+        val scoreText = String.format(Locale.ROOT, "%sSkóre %,d", Medals.emoji(medal).let { if (it.isEmpty()) "" else "$it " }, r.score)
+            .replace(',', ' ')
         crashStats.text = if (r.tookOff) {
             val details = if (r.summary.isNotEmpty()) "\n${r.summary}" else ""
+            val combo = if (r.bestCombo > 1) "  ·  kombo až ×${r.bestCombo}" else ""
             String.format(
                 Locale.ROOT,
-                "%s%s\nlet %s  ·  %.1f km  ·  max. %d m nad zemí",
+                "%s%s\nlet %s  ·  %.1f km  ·  max. %d m nad zemí\nmax. %d km/h%s",
                 scoreText, details, formatTime(r.airTime), r.distance / 1000f, r.maxAgl.toInt(),
+                (r.maxSpeed * 3.6f).toInt(), combo,
             )
         } else {
             "Letadlo se ani neodlepilo od země."
         }
         val best = Records.bestScore(this, r.map, r.aircraft)
+        val medalBefore = Medals.medal(r.aircraft, bestBefore)
+        val toNext = Medals.toNext(r.aircraft, r.score)
         crashRecord.text = when {
+            medal > medalBefore -> "${Medals.emoji(medal)} Nová ${Medals.name(medal)} medaile – ${r.aircraft.title}, ${r.map.title}!"
             newRecord -> "🏆 Nový rekord: ${r.aircraft.title} na mapě ${r.map.title}!"
+            best > 0 && toNext > 0 && r.tookOff ->
+                String.format(Locale.ROOT, "Rekord %,d · do %s medaile chybí %,d", best, Medals.genitive(medal + 1), toNext).replace(',', ' ')
             best > 0 -> String.format(Locale.ROOT, "Rekord %s / %s: %,d", r.aircraft.title, r.map.title, best).replace(',', ' ')
             else -> ""
         }

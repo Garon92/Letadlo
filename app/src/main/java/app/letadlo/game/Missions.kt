@@ -161,6 +161,11 @@ class Missions(private val world: World, val type: AircraftType, seed: Long = 5L
     private var seenLoops = 0
     private var seenRolls = 0
     var aerobatics = 0; private set
+    /** Nejvyšší dosažený násobič komba v tomto letu. */
+    var bestMultiplier = 1; private set
+    /** Těsné průlety kolem cizích letadel. */
+    var trafficPasses = 0; private set
+    private var seenMach = 0
 
     /** Herní čas misí (pro opakování manévrů). */
     private var clock = 0f
@@ -173,6 +178,7 @@ class Missions(private val world: World, val type: AircraftType, seed: Long = 5L
     private val rollStreak = Streak(20f)
     private val flipStreak = Streak(20f)
     private val nearStreak = Streak(8f)
+    private val machStreak = Streak(30f)
     /** Od posledního dosednutí: čas ve vzduchu a největší výška – proti bodům za „poskakování" po dráze. */
     private var airSinceTouch = 0f
     private var aglSinceTouch = 0f
@@ -196,13 +202,14 @@ class Missions(private val world: World, val type: AircraftType, seed: Long = 5L
         stage = Stage.ROUTE; routeDone = 0; stageTimer = 0f
         objective = ""
         clock = 0f
-        for (st in arrayOf(loopStreak, rollStreak, flipStreak, nearStreak)) { st.last = -1000f; st.n = 0 }
+        for (st in arrayOf(loopStreak, rollStreak, flipStreak, nearStreak, machStreak)) { st.last = -1000f; st.n = 0 }
+        bestMultiplier = 1; trafficPasses = 0; seenMach = 0
         airSinceTouch = 0f; aglSinceTouch = 0f; landingsJudged = 0; hudTimer = 1f
     }
 
     // ------------------------------------------------------------------ hlavní smyčka
 
-    fun update(dt: Float, f: FlightModel, combat: Combat?) {
+    fun update(dt: Float, f: FlightModel, combat: Combat?, traffic: AirTraffic? = null) {
         if (f.phase == FlightPhase.CRASHED) {
             combat?.recentExplosions?.clear()
             return
@@ -230,6 +237,8 @@ class Missions(private val world: World, val type: AircraftType, seed: Long = 5L
         updateNearMiss(f)
         updateLandings(f)
         updateAerobatics(f)
+        updateSonic(f)
+        if (traffic != null) updateTraffic(f, traffic)
 
         for (g in goals) {
             g.age += dt
@@ -310,6 +319,7 @@ class Missions(private val world: World, val type: AircraftType, seed: Long = 5L
         popups.add(Popup("$label +$pts", pts, fx))
         if (comboUp) {
             if (multiplier < MAX_MULT) multiplier++
+            bestMultiplier = max(bestMultiplier, multiplier)
             comboLeft = COMBO_TIME
             if (multiplier >= 3) popups.add(Popup("Kombo ×$multiplier", 0))
         } else if (extend && multiplier > 1) {
@@ -360,6 +370,32 @@ class Missions(private val world: World, val type: AircraftType, seed: Long = 5L
             nearMisses++
             val pts = (150 * repeatFactor(nearStreak)).toInt()
             if (pts >= 20) award(pts, "Těsně!", false)
+        }
+    }
+
+    /** Stíhačka prorazila zvukovou bariéru (třesk obstará renderer, body jsou tady). */
+    private fun updateSonic(f: FlightModel) {
+        if (f.machCrossings < seenMach) seenMach = f.machCrossings
+        while (f.machCrossings > seenMach) {
+            seenMach++
+            val pts = (300 * repeatFactor(machStreak)).toInt()
+            if (pts >= 20) award(pts, "Zvuková bariéra!", false, extend = false, fx = Fx.NONE)
+        }
+    }
+
+    /** Těsný průlet kolem cizího letadla – jednou za každé přiblížení. */
+    private fun updateTraffic(f: FlightModel, traffic: AirTraffic) {
+        if (f.phase != FlightPhase.AIRBORNE) return
+        for (p in traffic.planes) {
+            if (!p.active) continue
+            val d = traffic.distanceTo(p, f)
+            if (!p.passed && d < AirTraffic.NEAR_PASS) {
+                p.passed = true
+                trafficPasses++
+                award(250, "Těsně kolem letadla!", false)
+            } else if (p.passed && d > AirTraffic.NEAR_PASS * 4f) {
+                p.passed = false
+            }
         }
     }
 
@@ -1204,6 +1240,27 @@ class Missions(private val world: World, val type: AircraftType, seed: Long = 5L
         val ey = seg[1] - cy
         val ez = seg[2] - cz
         return ex * ex + ey * ey + ez * ez
+    }
+
+    private fun firstActive(kind: GoalKind): Goal? = goals.firstOrNull { it.kind == kind && !it.preview && !it.dead }
+
+    /** Hlavní cíl, ke kterému ukazuje šipka na obrazovce. */
+    fun primaryGoal(f: FlightModel): Goal? = when (type) {
+        AircraftType.HELICOPTER -> goals.firstOrNull { it.kind == GoalKind.DROPOFF } ?: goals.firstOrNull { it.kind == GoalKind.PICKUP }
+        AircraftType.AIRLINER -> if (stage == Stage.LAND) goals.firstOrNull { it.kind == GoalKind.RUNWAY } else firstActive(GoalKind.RING)
+        AircraftType.SPORT -> firstActive(GoalKind.RING)
+        AircraftType.FIGHTER -> firstActive(GoalKind.RING) ?: run {
+            val g = nearest(f, GoalKind.GROUND_TARGET)
+            val a = nearest(f, GoalKind.AIR_TARGET)
+            if (g == null) a else if (a == null) g else if (dist2(a, f) < dist2(g, f)) a else g
+        }
+        AircraftType.BOMBER -> nearest(f, GoalKind.GROUND_TARGET)
+        AircraftType.AIRSHIP -> {
+            var best: Goal? = null
+            for (g in goals) if (g.kind == GoalKind.GEAR && (best == null || g.order < best.order)) best = g
+            best ?: nearest(f, GoalKind.AIR_TARGET)
+        }
+        AircraftType.DRONE -> firstActive(GoalKind.GATE)
     }
 
     /** Pro minimapu: [x, z, druh] pro každý aktivní cíl. */

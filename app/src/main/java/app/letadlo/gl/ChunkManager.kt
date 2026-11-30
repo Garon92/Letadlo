@@ -12,7 +12,10 @@ import kotlin.math.sqrt
  * Drží kolem kamery načtené čtverce terénu. Generování běží na pozadí,
  * nahrávání na GPU na GL vlákně (pár chunků za snímek).
  */
-class ChunkManager(private val world: World, private val radius: Int) {
+class ChunkManager(private val world: World, radius: Int) {
+
+    /** Poloměr načteného okolí v chuncích – adaptivní kvalita ho může zkrátit. */
+    var radius = radius
 
     private class GpuChunk(
         val cx: Int,

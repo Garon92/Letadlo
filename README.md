@@ -24,7 +24,9 @@ Na telefonu povol instalaci z neznámých zdrojů a APK otevři. Vyžaduje Andro
    Po povolení se samo srovná; z půl loopingu vznikne obrat o 180°. Stíhačka a dron jsou nejobratnější,
    dopravní letadlo a bombardér to zvládnou jen pomalu, vrtulník a vzducholoď vůbec.
 5. **Podržením prstu** na obrazovce telefon kdykoli znovu zkalibruješ (obyčejné ťuknutí nic nedělá).
-6. Kulatá tlačítka vpravo dole: **✈️ / 💺** přepíná pohled zvenku a z kabiny, **☀️ / 🌅 / 🌙** den, západ slunce a noc.
+6. Kulatá tlačítka vpravo dole: **✈️ / 💺 / 🎬** přepíná pohled zvenku, z kabiny a **filmový průlet**
+   (kamera počká před letadlem a nechá ho prosvištět kolem), **☀️ / 🌅 / 🌙** den, západ slunce a noc.
+   Když cíl není vidět, ukazuje k němu **šipka kolem středu obrazovky**.
    Vpravo nahoře je průhledná mapa okolí natočená ve směru letu, pod ní tlačítko **⏸ pauza**.
    Pauza se zapne i tlačítkem zpět a sama, když odejdeš z aplikace (hovor, oznámení); po návratu je zase odpočet.
    V pauze jde let **dokončit do menu** (skóre i rekord se uloží) nebo začít **znovu**.
@@ -40,7 +42,11 @@ Na telefonu povol instalaci z neznámých zdrojů a APK otevři. Vyžaduje Andro
    Měkké dosednutí na dráhu je přistání – můžeš zase vzlétnout. Vrtulník přistane na jakékoli rovině i na střeše,
    ale jen pomalu a zpříma (do ~90 km/h); nad střechou se dá zpomalit stejně jako nad zemí.
 9. Úspěchy (kruh, zásah, přistání, záchrana) doprovodí krátký zvuk a jemné zavibrování.
-   Když proletíš mrakem, všechno kolem zbělá.
+   Když proletíš mrakem, všechno kolem zbělá. Při ostrém manévru se z konců křídel táhne **kondenzovaná pára**,
+   stíhačka nad 1 225 km/h **prorazí zvukovou bariéru** (třesk, kužel páry, ukazatel Machova čísla).
+10. Na obloze létají **cizí letadla** – dopravní vysoko, sportovní a vrtulníky nízko, občas stíhačka.
+    Těsný průlet kolem nich dá body, srážka let ukončí. V minimapě jsou jako malé bílé tečky.
+11. U obou konců dráhy svítí **PAPI** – čtyři světla sestupu: 2 bílá a 2 červená = správně, víc červených = moc nízko.
 
 V menu je posuvník **citlivosti náklonu** (výchozí: plná zatáčka už při ~15° náklonu telefonu),
 volba **Obrátit výškovku** a vypínače **Zvuku** a **Vibrací**.
@@ -68,7 +74,10 @@ A každé letadlo má vlastní úkol (zářící značky ukazují cíle přes ce
 | ⚙️ Vzducholoď | řetězy zlatých ozubených kol (doplňují páru), pirátské vzducholodě sestřelované dělem po oblouku |
 | 🎥 FPV dron | závod neonovými branami nízko v ulicích, mezi stromy a v údolích; úseky po 10 branách na čas, salta za body |
 
-Do menu se vrátíš přes **⏸ pauzu** (nebo tlačítkem zpět). V menu je u každé mapy rekord pro vybrané letadlo.
+Do menu se vrátíš přes **⏸ pauzu** (nebo tlačítkem zpět). V menu je u každé mapy rekord pro vybrané letadlo
+a **medaile** 🥉🥈🥇 – každé letadlo má vlastní hranice (dopravní let trvá minuty, dron sbírá body po vteřinách).
+Po letu je vidět i nejvyšší rychlost, nejvyšší kombo a kolik bodů chybí do další medaile.
+Při prvním letu s každým letadlem se ukáže krátká karta s jeho ovládáním.
 
 ## Letadla
 
@@ -101,6 +110,8 @@ Výbuch letadla rozhází auta a lidi v okolí.
 - Kotlin + OpenGL ES 3.0, bez herního enginu a bez závislostí (jen Android SDK).
 - Terén se generuje po čtvercích 640 × 640 m na pozadí, se dvěma úrovněmi detailu.
 - Kolize používají přesně stejnou triangulaci jako vykreslený terén.
+- **Adaptivní kvalita:** když obraz dlouhodobě nestíhá, zkrátí se dohled a ubude detailů (v nejhorším
+  případě i rozlišení); na displejích 90/120 Hz se kreslí 60 snímků za sekundu, ať telefon zbytečně nehřeje.
 - Na GL vlákně se nic negeneruje: hledání míst pro cíle i zásahy střel se ptají jen na už spočítané okolí
   (dřív to občas zaseklo obraz); vlastní letadlo se kreslí v souřadnicích kolem kamery, aby se ani stovky
   kilometrů od letiště netřáslo.

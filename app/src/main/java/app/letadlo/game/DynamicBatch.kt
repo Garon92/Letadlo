@@ -115,6 +115,32 @@ class DynamicBatch(initialVertices: Int = 8192) {
         }
     }
 
+    private fun vtxA(x: Float, y: Float, z: Float, r: Float, g: Float, b: Float, a: Float): Int {
+        val o = vertexCount * MeshBuilder.STRIDE
+        vertices[o] = x; vertices[o + 1] = y; vertices[o + 2] = z
+        vertices[o + 3] = 0f; vertices[o + 4] = 1f; vertices[o + 5] = 0f
+        vertices[o + 6] = r; vertices[o + 7] = g; vertices[o + 8] = b; vertices[o + 9] = a
+        return vertexCount++
+    }
+
+    /**
+     * Průhledný pruh (stopa kondenzace): body 0–1 na starším konci s průhledností
+     * [a0], body 2–3 na novějším s [a1].
+     */
+    fun addQuad(
+        x0: Float, y0: Float, z0: Float, x1: Float, y1: Float, z1: Float,
+        x2: Float, y2: Float, z2: Float, x3: Float, y3: Float, z3: Float,
+        r: Float, g: Float, b: Float, a0: Float, a1: Float,
+    ) {
+        ensure(4, 6)
+        val v0 = vtxA(x0, y0, z0, r, g, b, a0)
+        val v1 = vtxA(x1, y1, z1, r, g, b, a0)
+        val v2 = vtxA(x2, y2, z2, r, g, b, a1)
+        val v3 = vtxA(x3, y3, z3, r, g, b, a1)
+        tri(v0, v1, v2)
+        tri(v0, v2, v3)
+    }
+
     private fun tri(a: Int, b: Int, c: Int) {
         indices[indexCount++] = a
         indices[indexCount++] = b

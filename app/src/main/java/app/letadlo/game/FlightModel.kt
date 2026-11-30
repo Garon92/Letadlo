@@ -20,6 +20,7 @@ enum class CrashReason(val text: String) {
     TURBINE("Narazil jsi do větrné elektrárny."),
     WATER("Spadl jsi do vody."),
     OFF_RUNWAY("Sjel jsi z dráhy."),
+    MIDAIR("Srazil ses s jiným letadlem."),
 }
 
 /**
@@ -46,6 +47,8 @@ class FlightModel(val world: World, val type: AircraftType = AircraftType.SPORT)
         /** Dron: nejvyšší rychlost ve střemhlavém letu. */
         const val DRONE_DIVE = 58f
         const val FLIP_TIME = 0.45f
+        /** Rychlost zvuku (m/s) – stíhačka nad ní prorazí zvukovou bariéru. */
+        const val SPEED_OF_SOUND = 340f
         /** Vstup z náklonu může jít za plnou výchylku až sem. */
         const val MAX_INPUT = 1.6f
         /** Od tohoto vstupu se letadlo volně točí (výkrut, looping). */
@@ -95,6 +98,11 @@ class FlightModel(val world: World, val type: AircraftType = AircraftType.SPORT)
     /** Uletěná vodorovná vzdálenost ve vzduchu (m). */
     var distance = 0f; private set
     var maxAltitudeAgl = 0f; private set
+    /** Nejvyšší rychlost ve vzduchu (m/s). */
+    var maxSpeed = 0f; private set
+    /** Kolikrát letadlo překročilo rychlost zvuku. */
+    var machCrossings = 0; private set
+    private var supersonic = false
     var hasTakenOff = false; private set
     /** Otáčky vrtule/rotoru (počet otáček, jen pro animaci). */
     var propeller = 0f; private set
@@ -194,6 +202,14 @@ class FlightModel(val world: World, val type: AircraftType = AircraftType.SPORT)
         touchdownVs = 0f
         lastLandingOnRunway = false
         taxiTarget = Float.NaN
+        maxSpeed = 0f
+        machCrossings = 0
+        supersonic = false
+    }
+
+    /** Srážka ve vzduchu s jiným letadlem. */
+    fun collideMidAir() {
+        if (phase != FlightPhase.CRASHED) crash(CrashReason.MIDAIR)
     }
 
     /** Umístí letadlo rovnou do vzduchu (pro testy). */
@@ -241,6 +257,15 @@ class FlightModel(val world: World, val type: AircraftType = AircraftType.SPORT)
                 FlightPhase.ROLLING -> updateGround(dt, p1)
                 FlightPhase.AIRBORNE -> updateAir(dt, r, p)
                 FlightPhase.CRASHED -> Unit
+            }
+        }
+        if (phase == FlightPhase.AIRBORNE) {
+            maxSpeed = max(maxSpeed, speed)
+            if (!supersonic && speed > SPEED_OF_SOUND) {
+                supersonic = true
+                machCrossings++
+            } else if (supersonic && speed < SPEED_OF_SOUND - 25f) {
+                supersonic = false
             }
         }
     }
