@@ -132,7 +132,14 @@ class TiltInput(private val activity: Activity) : SensorEventListener, Controls 
             gz += (sz - gz) * a
         }
         val g = sqrt(gx * gx + gy * gy + gz * gz).coerceAtLeast(0.1f)
-        val rollDeg = Math.toDegrees(asin((-gx / g).coerceIn(-1f, 1f)).toDouble()).toFloat()
+        // úhel „volantu" v rovině displeje – nezávisí na tom, jak moc je telefon zakloněný
+        // (dřív asin(gx/g): při zaklonění o 45° dávala zatáčka jen 63 % a sklon přidával zatáčení)
+        val inPlane = sqrt(gx * gx + gy * gy)
+        val wheelDeg = Math.toDegrees(atan2(-gx, gy).toDouble()).toFloat()
+        val edgeDeg = Math.toDegrees(asin((-gx / g).coerceIn(-1f, 1f)).toDouble()).toFloat()
+        // telefon skoro naplocho: úhel volantu je nestabilní, plynule přejít na náklon hrany
+        val k = ((inPlane / g - 0.25f) / 0.2f).coerceIn(0f, 1f)
+        val rollDeg = edgeDeg + (wheelDeg - edgeDeg) * k
         val pitchDeg = Math.toDegrees(atan2(gz, sqrt(gx * gx + gy * gy)).toDouble()).toFloat()
 
         val s = sensitivity

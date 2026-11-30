@@ -26,12 +26,13 @@ Na telefonu povol instalaci z neznámých zdrojů a APK otevři. Vyžaduje Andro
    Po povolení se samo srovná; z půl loopingu vznikne obrat o 180°. Stíhačka a dron jsou nejobratnější,
    dopravní letadlo a bombardér to zvládnou jen pomalu, vrtulník a vzducholoď vůbec.
 5. **Dvojím ťuknutím** na obrazovku telefon kdykoli znovu zkalibruješ (palce, které jen leží na okraji
-   displeje, nic nespustí).
+   displeje, nic nespustí ani nezablokují). Náklon do strany se měří jako natočení volantu, takže zatáčí
+   stejně, ať je telefon zakloněný jakkoli.
 6. Kulatá tlačítka vpravo dole: ťuknutí na **✈️ / 💺** přepíná pohled zvenku a z kabiny, **podržení**
    zapne **🎬 filmový průlet** (kamera počká před letadlem a nechá ho prosvištět kolem);
    **☀️ / 🌅 / 🌙** přepíná den, západ slunce a noc.
    Když cíl není vidět, ukazuje k němu **šipka kolem středu obrazovky**.
-   Vpravo nahoře je průhledná mapa okolí natočená ve směru letu (ťuknutím se přepíná 1,5 / 3 / 6 km),
+   Vpravo nahoře je průhledná mapa okolí natočená ve směru letu (ťuknutím se přiblíží na 1,5 km a zase oddálí na 3 km),
    vedle ní tlačítko **⏸ pauza** – nahoře, kam při držení telefonu nedosáhnou palce.
    Pauza se zapne i tlačítkem zpět a sama, když odejdeš z aplikace (hovor, oznámení); po návratu je zase odpočet.
    V pauze jde let **dokončit do menu** (skóre i rekord se uloží) nebo začít **znovu** – rozehraný let

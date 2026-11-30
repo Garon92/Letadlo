@@ -137,36 +137,43 @@
                 android:textSize="12sp" />
         </LinearLayout>
 
-        <!-- varování před terénem: místo má vyhrazené (INVISIBLE), takže při blikání nic neposouvá -->
-        <TextView
-            android:id="@+id/hudWarn"
+        <!-- jeden společný řádek pro „NÍZKÝ LET" a varování VYTÁHNI! -->
+        <FrameLayout
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:background="@drawable/warn_pill"
-            android:fontFamily="sans-serif-black"
-            android:paddingStart="14dp"
-            android:paddingTop="2dp"
-            android:paddingEnd="14dp"
-            android:paddingBottom="2dp"
-            android:text="@string/pull_up"
-            android:textColor="@color/white"
-            android:textSize="16sp"
-            android:visibility="invisible" />
+            android:layout_marginTop="4dp">
 
-        <TextView
-            android:id="@+id/hudLow"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:background="@drawable/hud_pill"
-            android:fontFamily="sans-serif-medium"
-            android:paddingStart="10dp"
-            android:paddingEnd="10dp"
-            android:text="▼ NÍZKÝ LET"
-            android:textColor="#FFFF9A4A"
-            android:textSize="12sp"
-            android:visibility="invisible" />
+            <TextView
+                android:id="@+id/hudLow"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="center"
+                android:background="@drawable/hud_pill"
+                android:fontFamily="sans-serif-medium"
+                android:paddingStart="10dp"
+                android:paddingEnd="10dp"
+                android:text="▼ NÍZKÝ LET"
+                android:textColor="#FFFF9A4A"
+                android:textSize="12sp"
+                android:visibility="invisible" />
+
+            <!-- varování před terénem v místě „NÍZKÝ LET" (to se mezitím schová) -->
+            <TextView
+                android:id="@+id/hudWarn"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="center"
+                android:background="@drawable/warn_pill"
+                android:fontFamily="sans-serif-black"
+                android:paddingStart="14dp"
+                android:paddingTop="2dp"
+                android:paddingEnd="14dp"
+                android:paddingBottom="2dp"
+                android:text="@string/pull_up"
+                android:textColor="@color/white"
+                android:textSize="16sp"
+                android:visibility="invisible" />
+        </FrameLayout>
 
         <TextView
             android:id="@+id/hudPopup"

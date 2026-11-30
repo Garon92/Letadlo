@@ -37,6 +37,14 @@ class EngineSound(private val type: AircraftType = AircraftType.SPORT) {
 
     fun start() {
         if (alive) return
+        // požadavky z doby, kdy zvuk neběžel (výbuch bomby po havárii…), se nepřehrají
+        boomRequested = false
+        smallBoomRequested = false
+        launchRequested = false
+        whistleRequested = false
+        chimeRequested = 0
+        warnRequested = false
+        sonicRequested = false
         alive = true
         val id = ++runId
         thread = Thread({ loop(id) }, "letadlo-zvuk").apply {
@@ -53,7 +61,7 @@ class EngineSound(private val type: AircraftType = AircraftType.SPORT) {
     }
 
     fun explode() {
-        boomRequested = true
+        if (alive) boomRequested = true
         running = false
     }
 
@@ -62,19 +70,19 @@ class EngineSound(private val type: AircraftType = AircraftType.SPORT) {
 
     /** Syknutí odpálené rakety. */
     fun launch() {
-        launchRequested = true
+        if (alive) launchRequested = true
     }
 
     @Volatile private var whistleRequested = false
 
     /** Hvízdání padající bomby (klesající tón). */
     fun whistle() {
-        whistleRequested = true
+        if (alive) whistleRequested = true
     }
 
     /** Výbuch rakety (motor běží dál). */
     fun boom() {
-        smallBoomRequested = true
+        if (alive) smallBoomRequested = true
     }
 
     companion object {
@@ -91,18 +99,32 @@ class EngineSound(private val type: AircraftType = AircraftType.SPORT) {
 
     /** Dvojitý třesk při průrazu zvukové bariéry. */
     fun sonicBoom() {
-        sonicRequested = true
+        if (alive) sonicRequested = true
     }
 
     /** Krátká znělka: [CHIME_SMALL] kruh/brána, [CHIME_BIG] zásah/přistání, [CHIME_BAD] nezdar, odpočet. */
     fun chime(kind: Int) {
-        chimeRequested = kind
+        if (alive) chimeRequested = kind
     }
 
     /** Dvojí pípnutí varování „vytáhni". */
     fun warn() {
-        warnRequested = true
+        if (alive) warnRequested = true
     }
+
+    /**
+     * Hlasitost motoru jednotlivých letadel – změřeno přes simulovaný reproduktor
+     * telefonu tak, aby všechna zněla zhruba stejně hlasitě (a znělky byly slyšet).
+     */
+    private val engineGain = when (type) {
+        AircraftType.SPORT -> 0.9
+        AircraftType.FIGHTER, AircraftType.AIRLINER -> 0.3
+        AircraftType.HELICOPTER -> 0.33
+        AircraftType.BOMBER -> 0.84
+        AircraftType.AIRSHIP -> 0.62
+        AircraftType.DRONE -> 0.8
+    }
+    private val cruise = type.cruise.toDouble().coerceAtLeast(1.0)
 
     private fun loop(id: Int) {
         val rate = 22050
@@ -142,8 +164,11 @@ class EngineSound(private val type: AircraftType = AircraftType.SPORT) {
         var chug = 0.0
         var freq = 30.0
         var vol = 0.0
-        var wind = 0.0
+        var windLp = 0.0
+        var windHp = 0.0
         var windVol = 0.0
+        var chimeTail = 0.0
+        var lastChime = 0.0
         var boom = 0.0
         var boomLp = 0.0
         var roar = 0.0
@@ -185,6 +210,8 @@ class EngineSound(private val type: AircraftType = AircraftType.SPORT) {
                 val ch = chimeRequested
                 if (ch != 0) {
                     chimeRequested = 0
+                    // znělka přeruší předchozí: ta plynule dozní, ať to necvakne
+                    chimeTail = lastChime
                     chimeKind = ch
                     chimeT = 0.0
                 }
@@ -202,10 +229,13 @@ class EngineSound(private val type: AircraftType = AircraftType.SPORT) {
                 val targetF = if (!on) 8.0 else when {
                     jet -> 70.0 * tone + v * 0.45
                     heli -> 28.0
-                    else -> (34.0 + v * 0.8) * tone
+                    else -> (62.0 + v * 0.8) * tone
                 }
-                val targetV = if (on) 0.20 + min(v, 80.0) / 80.0 * 0.16 else 0.0
-                val targetWind = min(v, 110.0) / 110.0 * 0.22
+                // hlasitost a vítr podle rychlosti vůči cestovní (stíhačka sílí až do 2 000 km/h)
+                val rel = min(v / cruise, 1.3)
+                val prop = !(jet || heli || steamEngine || droneMotors)
+                val targetV = if (!on) 0.0 else if (prop) 0.36 + rel * 0.04 else 0.28 + rel * 0.1
+                val targetWind = Math.pow(rel, 1.2) * 0.16
                 for (i in buf.indices) {
                     freq += (targetF - freq) * 0.0003
                     vol += (targetV - vol) * 0.0005
@@ -215,14 +245,16 @@ class EngineSound(private val type: AircraftType = AircraftType.SPORT) {
                     chug += freq * 0.5 / rate
                     if (chug >= 1.0) chug -= 1.0
                     val w = twoPi * phase
-                    var s = 0.55 * sin(w) + 0.30 * sin(2 * w + 0.4) + 0.18 * sin(3 * w + 1.1) + 0.10 * sin(5 * w + 0.2)
-                    wind = wind * 0.985 + (rnd.nextDouble() - 0.5) * 0.15
+                    // vítr jako pásmový šum ~300–1500 Hz (to telefonní reproduktor zahraje)
+                    windLp += 0.35 * (rnd.nextDouble() - 0.5 - windLp)
+                    windHp += 0.085 * (windLp - windHp)
+                    val wind = (windLp - windHp) * 2.2
                     var out: Double
                     if (jet) {
                         // hvízdání turbíny + hukot výtoku
                         roar = roar * 0.9 + (rnd.nextDouble() - 0.5) * 0.25
-                        s = 0.25 * sin(w * 9.0) + 0.15 * sin(w * 13.7) + 0.4 * sin(w)
-                        out = s * vol * 0.5 + roar * vol * 2.6 + wind * windVol * 3.0
+                        val s = 0.25 * sin(w * 9.0) + 0.15 * sin(w * 13.7) + 0.4 * sin(w)
+                        out = s * vol * 0.5 + roar * vol * 2.6
                     } else if (droneMotors) {
                         // čtyři rychlé motory: vysoké kvílení s mírně rozladěnými vrtulemi
                         val f0 = 210.0 + v * 6.0
@@ -234,14 +266,14 @@ class EngineSound(private val type: AircraftType = AircraftType.SPORT) {
                         val whine = sin(twoPi * m1) + sin(twoPi * m2) + sin(twoPi * m3) + sin(twoPi * m4) +
                             0.4 * (sin(2 * twoPi * m1) + sin(2 * twoPi * m3))
                         roar = roar * 0.6 + (rnd.nextDouble() - 0.5) * 0.4
-                        out = (whine * 0.11 + roar * 0.5) * vol + wind * windVol * 2.5
+                        out = (whine * 0.11 + roar * 0.5) * vol
                     } else if (steamEngine) {
                         // parní stroj: rytmické „čuch" + hluboký hukot kotle
                         chuffPhase += (1.3 + v * 0.11) / rate
                         if (chuffPhase >= 1.0) chuffPhase -= 1.0
                         val env = kotlin.math.exp(-chuffPhase * 7.0)
                         roar = roar * 0.86 + (rnd.nextDouble() - 0.5) * 0.3
-                        out = (roar * 3.2 * env + 0.18 * sin(w * 0.5)) * vol * 1.4 + wind * windVol * 2.0
+                        out = (roar * 3.2 * env + 0.18 * sin(w * 0.5)) * vol * 1.4
                         if (boosting) {
                             pipe += 1.0 / rate
                             out += (sin(twoPi * 740.0 * pipe) + 0.7 * sin(twoPi * 932.0 * pipe) + 0.4 * sin(twoPi * 1110.0 * pipe)) * 0.05
@@ -251,11 +283,15 @@ class EngineSound(private val type: AircraftType = AircraftType.SPORT) {
                         roar = roar * 0.8 + (rnd.nextDouble() - 0.5) * 0.4
                         val slap = 0.5 + 0.5 * sin(twoPi * chug * 0.9)
                         val beat = slap * slap * slap * slap
-                        out = (roar * 2.2 + 0.5 * sin(w)) * vol * (0.25 + 1.4 * beat) + wind * windVol * 2.0
+                        out = (roar * 2.2 + 0.5 * sin(w)) * vol * (0.25 + 1.4 * beat)
                     } else {
+                        // pístový motor: alikvóty až k ~1,2 kHz, ať je slyšet i z malého reproduktoru
+                        var s = 0.5 * sin(w) + 0.3 * sin(2 * w + 0.4) + 0.2 * sin(3 * w + 1.1) + 0.14 * sin(4 * w + 0.7) +
+                            0.12 * sin(5 * w + 0.2) + 0.09 * sin(7 * w + 1.3) + 0.07 * sin(9 * w + 0.5) + 0.05 * sin(11 * w + 2.1)
                         s *= 0.72 + 0.28 * sin(twoPi * chug)
-                        out = s * vol + wind * windVol * 3.0
+                        out = s * vol
                     }
+                    out = out * engineGain + wind * windVol * 0.8
                     if (chimeKind != 0) {
                         // znělky: jednoduché tóny s rychle doznívající obálkou
                         val t = chimeT
@@ -271,16 +307,27 @@ class EngineSound(private val type: AircraftType = AircraftType.SPORT) {
                                 env = kotlin.math.exp(-(t - note * 0.09) * (if (note == 3) 4.0 else 9.0))
                                 dur = 0.85
                             }
-                            CHIME_BAD -> { f = 300.0 - 160.0 * t; env = kotlin.math.exp(-t * 4.5); dur = 0.55 }
+                            CHIME_BAD -> { f = 520.0 - 260.0 * t; env = kotlin.math.exp(-t * 4.5); dur = 0.55 }
                             CHIME_COUNT -> { f = 784.0; env = kotlin.math.exp(-t * 16.0); dur = 0.22 }
                             CHIME_GO -> { f = 1175.0; env = kotlin.math.exp(-t * 5.0); dur = 0.6 }
                         }
                         chimePhase += f / rate
                         if (chimePhase >= 1.0) chimePhase -= 1.0
                         val a = minOf(1.0, t * 400.0) * env
-                        out += (sin(twoPi * chimePhase) * 0.2 + sin(2 * twoPi * chimePhase) * 0.05) * a
+                        val third = if (chimeKind == CHIME_BAD) sin(3 * twoPi * chimePhase) * 0.15 else 0.0
+                        val c = (sin(twoPi * chimePhase) * 0.25 + sin(2 * twoPi * chimePhase) * 0.0625 + third) * a
+                        lastChime = c
+                        out += c
                         chimeT += dtS
-                        if (chimeT > dur) chimeKind = 0
+                        if (chimeT > dur) {
+                            chimeKind = 0
+                            lastChime = 0.0
+                        }
+                    }
+                    if (chimeTail != 0.0) {
+                        out += chimeTail
+                        chimeTail *= 0.97
+                        if (kotlin.math.abs(chimeTail) < 1e-5) chimeTail = 0.0
                     }
                     if (sonicT >= 0.0) {
                         // „N-vlna": dva tvrdé údery hned po sobě a dunění
@@ -297,7 +344,7 @@ class EngineSound(private val type: AircraftType = AircraftType.SPORT) {
                         if (on) {
                             warnPhase += 1050.0 / rate
                             if (warnPhase >= 1.0) warnPhase -= 1.0
-                            out += if (warnPhase < 0.5) 0.09 else -0.09
+                            out += if (warnPhase < 0.5) 0.13 else -0.13
                         }
                         warnT += dtS
                         if (warnT > 0.36) warnT = -1.0
@@ -317,8 +364,8 @@ class EngineSound(private val type: AircraftType = AircraftType.SPORT) {
                         out += boomLp * boom * 4.0 + (rnd.nextDouble() * 2.0 - 1.0) * boom * boom * 0.35
                         boom *= 0.99988
                     }
-                    if (out > 1.0) out = 1.0
-                    if (out < -1.0) out = -1.0
+                    // měkké omezení místo tvrdého ořezu (třesk a výbuch nechrčí)
+                    out = kotlin.math.tanh(out)
                     buf[i] = (out * 30000.0).toInt().toShort()
                 }
                 track.write(buf, 0, buf.size)

@@ -96,6 +96,21 @@
         android:layout_marginTop="6dp"
         android:columnCount="4" />
 
+    <!-- co vybrané letadlo umí -->
+    <TextView
+        android:id="@+id/aircraftBlurb"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="2dp"
+        android:ellipsize="end"
+        android:gravity="center"
+        android:maxLines="1"
+        android:shadowColor="#66000000"
+        android:shadowDy="1"
+        android:shadowRadius="3"
+        android:textColor="#F2FFFFFF"
+        android:textSize="13sp" />
+
     <LinearLayout
         android:id="@+id/mapCards"
         android:layout_width="match_parent"

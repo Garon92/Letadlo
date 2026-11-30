@@ -12,7 +12,6 @@ import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
 import android.media.AudioManager
-import android.view.GestureDetector
 import android.view.MotionEvent
 import android.view.Surface
 import android.view.SurfaceHolder
@@ -82,6 +81,18 @@ class GameActivity : Activity(), GameRenderer.Listener {
     private val resetConfirm = Runnable { clearConfirm() }
     private var hintFlash = ""
     private var hintFlashUntil = 0L
+    // vlastní rozpoznávání ťuknutí (po prstech)
+    private val downTime = LongArray(10)
+    private val downX = FloatArray(10)
+    private val downY = FloatArray(10)
+    private var tapSlop2 = 400f
+    private var lastTapTime = 0L
+    private var lastTapX = 0f
+    private var lastTapY = 0f
+    private var lastSkip = 0L
+
+    /** Skryté varování: u letadel drží místo (nic neposouvá), u svislých strojů úplně zmizí. */
+    private val warnHidden: Int get() = if (aircraft.vertical) View.GONE else View.INVISIBLE
 
     /** Poslední „hratelný" pohled (bez filmového průletu). */
     private var normalView = 0
@@ -173,6 +184,8 @@ class GameActivity : Activity(), GameRenderer.Listener {
         hudCombo = findViewById(R.id.hudCombo)
         hudObjective = findViewById(R.id.hudObjective)
         hudWarn = findViewById(R.id.hudWarn)
+        // vrtulník, vzducholoď a dron varování nemají – nemusí mu držet místo
+        if (aircraft.vertical) hudWarn.visibility = View.GONE
         hudLow = findViewById(R.id.hudLow)
         hudPopup = findViewById(R.id.hudPopup)
         hint = findViewById(R.id.hint)
@@ -261,29 +274,37 @@ class GameActivity : Activity(), GameRenderer.Listener {
                 override fun surfaceDestroyed(holder: SurfaceHolder) = Unit
             })
         }
-        // dvojí ťuknutí = nová kalibrace; palce, které jen leží na okraji displeje, nic nespustí
-        val gestures = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
-            override fun onDown(e: MotionEvent): Boolean {
-                // během odpočtu ťuknutí rovnou spustí let (když je poloha telefonu už uložená)
-                if (overlay == Overlay.COUNTDOWN && !tilt.calibrating) skipCountdown()
-                return true
-            }
-
-            override fun onDoubleTap(e: MotionEvent): Boolean {
-                recalibrate()
-                return true
-            }
-        })
+        // ťuknutí se počítají pro každý prst zvlášť: palec, který jen leží na okraji
+        // displeje, nic nespustí ani nezablokuje (krátké ťuknutí jiným prstem projde)
+        tapSlop2 = (android.view.ViewConfiguration.get(this).scaledTouchSlop * 2f).let { it * it }
         glView.setOnTouchListener { v, e ->
-            gestures.onTouchEvent(e)
-            if (e.actionMasked == MotionEvent.ACTION_UP) v.performClick()
+            val idx = e.actionIndex
+            val id = e.getPointerId(idx)
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> if (id in 0 until 10) {
+                    downTime[id] = e.eventTime
+                    downX[id] = e.getX(idx)
+                    downY[id] = e.getY(idx)
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> {
+                    if (id in 0 until 10) {
+                        val dx = e.getX(idx) - downX[id]
+                        val dy = e.getY(idx) - downY[id]
+                        if (e.eventTime - downTime[id] < 250L && dx * dx + dy * dy < tapSlop2) onTap(e.eventTime, e.getX(idx), e.getY(idx))
+                    }
+                    if (e.actionMasked == MotionEvent.ACTION_UP) v.performClick()
+                }
+            }
             true
         }
-        // ťuknutí na mapu = přiblížit / oddálit
+        // ťuknutí na mapu = přiblížit / oddálit (v pauze se obraz překreslí hned)
         miniMap.setOnClickListener {
             renderer.zoomMap()
+            refreshFrozenFrame()
             buzz(10, 50)
         }
+        // dlouhé podržení tlačítka pohledu nemá vibrovat samo od systému (vibrace se řídí volbou v menu)
+        btnView.isHapticFeedbackEnabled = false
 
         findViewById<Button>(R.id.btnResume).setOnClickListener { startCountdown() }
         btnPauseRestart = findViewById(R.id.btnPauseRestart)
@@ -444,7 +465,7 @@ class GameActivity : Activity(), GameRenderer.Listener {
         if (o != Overlay.COUNTDOWN) handler.removeCallbacks(countdownTick)
         if (o != Overlay.NONE) {
             hint.visibility = View.GONE
-            hudWarn.visibility = View.INVISIBLE
+            hudWarn.visibility = warnHidden
         }
         countdownBox.visibility = if (o == Overlay.COUNTDOWN) View.VISIBLE else View.GONE
         val flying = o == Overlay.NONE || o == Overlay.COUNTDOWN
@@ -483,13 +504,17 @@ class GameActivity : Activity(), GameRenderer.Listener {
     private fun showTutorial() {
         introCard = false
         findViewById<TextView>(R.id.tutorialTitle).text = getString(R.string.tutorial_title)
+        // když po návodu přijde ještě karta letadla, tlačítko ji ohlásí
+        findViewById<Button>(R.id.btnTutorialOk).text =
+            if (Records.aircraftIntroSeen(this, aircraft)) getString(R.string.got_it) else "Další"
+        tutorialPanel.scrollTo(0, 0)
         findViewById<TextView>(R.id.tutorialText).text = listOf(
             "Telefon drž na šířku jako volant.",
             "• Natočení do strany = zatáčení",
             "• Horní hrana k sobě = stoupání, od sebe = klesání",
             "• Nakloň ještě víc za plnou výchylku = výkrut nebo looping",
             "• Dvakrát ťukni na obrazovku = nové nastavení rovného letu",
-            "• Šipka kolem středu ukazuje k cíli, ťuknutí na mapu ji přiblíží",
+            "• Šipka kolem středu ukazuje k cíli, ťuknutí na mapu ji přiblíží / oddálí",
             "• Tlačítko ⏸ nebo zpět = pauza (tam jde měnit i citlivost)",
         ).joinToString("\n")
         setOverlay(Overlay.TUTORIAL)
@@ -512,6 +537,8 @@ class GameActivity : Activity(), GameRenderer.Listener {
     /** Krátká karta při prvním letu s daným letadlem (obecný návod už hráč viděl). */
     private fun showAircraftIntro() {
         introCard = true
+        findViewById<Button>(R.id.btnTutorialOk).text = getString(R.string.got_it)
+        tutorialPanel.scrollTo(0, 0)
         findViewById<TextView>(R.id.tutorialTitle).text = "${aircraft.emoji} ${aircraft.title}"
         findViewById<TextView>(R.id.tutorialText).text = when (aircraft) {
             AircraftType.SPORT -> "Leť zlatými kruhy nízko nad krajinou – čím níž, tím víc bodů.\n" +
@@ -592,7 +619,7 @@ class GameActivity : Activity(), GameRenderer.Listener {
         recentPopups.clear()
         hudPopup.animate().cancel()
         hudPopup.text = ""
-        hudWarn.visibility = View.INVISIBLE
+        hudWarn.visibility = warnHidden
         sound?.running = true
         glView.queueEvent { renderer.restart() }
         startCountdown()
@@ -622,7 +649,8 @@ class GameActivity : Activity(), GameRenderer.Listener {
     private fun handleBack() {
         when (overlay) {
             Overlay.NONE, Overlay.COUNTDOWN -> pauseGame()
-            Overlay.TUTORIAL -> dismissTutorial()
+            // zpět z návodu = do menu (návod se ukáže příště znovu)
+            Overlay.TUTORIAL -> finish()
             Overlay.PAUSED, Overlay.CRASHED -> goToMenu()
         }
     }
@@ -653,6 +681,35 @@ class GameActivity : Activity(), GameRenderer.Listener {
         val b = confirming ?: return
         (b.tag as? CharSequence)?.let { b.text = it }
         confirming = null
+    }
+
+    /** Krátké ťuknutí: během odpočtu ho přeskočí, za letu dvě rychle po sobě = nová kalibrace. */
+    private fun onTap(time: Long, x: Float, y: Float) {
+        if (overlay == Overlay.COUNTDOWN) {
+            if (!tilt.calibrating && !pendingCountdown) {
+                lastSkip = time
+                skipCountdown()
+            }
+            lastTapTime = 0L
+            return
+        }
+        if (overlay != Overlay.NONE) return
+        // netrpělivé dvojí ťuknutí, kterým hráč přeskočil odpočet, nesmí hned znovu kalibrovat
+        if (time - lastSkip < 600L) {
+            lastTapTime = 0L
+            return
+        }
+        val dx = x - lastTapX
+        val dy = y - lastTapY
+        val near = dx * dx + dy * dy < (80f * resources.displayMetrics.density).let { it * it }
+        if (lastTapTime != 0L && time - lastTapTime < 350L && near) {
+            lastTapTime = 0L
+            recalibrate()
+        } else {
+            lastTapTime = time
+            lastTapX = x
+            lastTapY = y
+        }
     }
 
     /** Odpočet doběhne hned (poloha telefonu je už uložená). */
@@ -798,7 +855,8 @@ class GameActivity : Activity(), GameRenderer.Listener {
         hudCombo.visibility = if (s.multiplier > 1) View.VISIBLE else View.INVISIBLE
         hudCombo.progress = (s.comboFraction * 100f).toInt()
         hudObjective.text = s.objective
-        hudLow.visibility = if (s.lowFlying && overlay == Overlay.NONE) View.VISIBLE else View.INVISIBLE
+        // „NÍZKÝ LET" sdílí řádek s varováním – při varování se schová
+        hudLow.visibility = if (s.lowFlying && overlay == Overlay.NONE && !s.pullUp) View.VISIBLE else View.INVISIBLE
         if (s.popups.isNotEmpty()) showPopups(s.popups)
         steamBar?.progress = (s.steam * 100f).toInt()
         if (overlay == Overlay.COUNTDOWN) {
@@ -814,7 +872,7 @@ class GameActivity : Activity(), GameRenderer.Listener {
                 sound?.warn()
             }
         } else {
-            hudWarn.visibility = View.INVISIBLE
+            hudWarn.visibility = warnHidden
         }
 
         val text: String? = when {
@@ -906,7 +964,7 @@ class GameActivity : Activity(), GameRenderer.Listener {
             if (steamBox.visibility != View.GONE) steamBox.visibility = View.INVISIBLE
             renderer.combat.trigger = false
             renderer.flight.boostInput = false
-            hudWarn.visibility = View.INVISIBLE
+            hudWarn.visibility = warnHidden
             buzz(320, 255)
         }
     }

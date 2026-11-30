@@ -20,6 +20,9 @@ import java.util.Locale
 class MainActivity : Activity() {
 
     private val chips = ArrayList<TextView>()
+    private lateinit var invert: CheckBox
+    private lateinit var sens: SeekBar
+    private lateinit var sensLabel: TextView
     private var selected = AircraftType.SPORT
     /** Čas posledního spuštění letu – dvojí klepnutí nesmí otevřít dvě hry naráz. */
     private var launchedAt = 0L
@@ -67,12 +70,12 @@ class MainActivity : Activity() {
         bind(R.id.cardCity, MapType.CITY)
         bind(R.id.cardCountryside, MapType.COUNTRYSIDE)
 
-        val invert = findViewById<CheckBox>(R.id.invertPitch)
+        invert = findViewById(R.id.invertPitch)
         invert.isChecked = Records.invertPitch(this)
         invert.setOnCheckedChangeListener { _, checked -> Records.setInvertPitch(this, checked) }
 
-        val sensLabel = findViewById<TextView>(R.id.sensitivityLabel)
-        val sens = findViewById<SeekBar>(R.id.sensitivity)
+        sensLabel = findViewById(R.id.sensitivityLabel)
+        sens = findViewById(R.id.sensitivity)
         sens.max = 10
         sens.progress = Records.sensitivity(this)
         showSensitivity(sensLabel, sens.progress)
@@ -106,6 +109,10 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         launchedAt = 0L
+        // citlivost a výškovka se mohly změnit v pauze během letu
+        sens.progress = Records.sensitivity(this)
+        showSensitivity(sensLabel, sens.progress)
+        invert.isChecked = Records.invertPitch(this)
         refreshRecords()
     }
 
@@ -149,8 +156,8 @@ class MainActivity : Activity() {
             c.isSelected = on
             c.setTextColor(if (on) 0xFF0E2238.toInt() else 0xFFFFFFFF.toInt())
         }
-        // podtitulek řekne, co vybrané letadlo umí
-        findViewById<TextView>(R.id.menuSubtitle).text = "${selected.title}: ${blurb(selected)} – klepni na mapu"
+        // pod letadly krátce, co vybrané letadlo umí (na vlastním řádku, ať se vejde celé)
+        findViewById<TextView>(R.id.aircraftBlurb).text = "${selected.emoji} ${selected.title}: ${blurb(selected)}"
     }
 
     private fun blurb(t: AircraftType): String = when (t) {
@@ -185,7 +192,7 @@ class MainActivity : Activity() {
             "• Při odpočtu se uloží poloha telefonu jako rovný let, znovu ji nastavíš dvojím ťuknutím.",
             "• ⏸ nebo zpět = pauza – tam jde měnit i citlivost a obrácená výškovka.",
             "• Tlačítko pohledu vpravo dole: ťuknutí = zvenku / z kabiny, podržení = filmový průlet.",
-            "• Ťuknutí na mapu ji přiblíží, šipka u středu obrazovky ukazuje k cíli.",
+            "• Ťuknutí na mapu ji přiblíží / oddálí, šipka u středu obrazovky ukazuje k cíli.",
             "",
             "🛩️ Sportovní – kruhy nízko nad zemí, akrobatický kouř",
             "⚡ Stíhačka – kruhy, balony a pozemní cíle pro rakety",

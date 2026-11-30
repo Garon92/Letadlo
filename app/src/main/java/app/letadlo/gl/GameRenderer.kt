@@ -323,6 +323,8 @@ class GameRenderer(
     private lateinit var arrowMesh: GpuMesh
     private val ortho = FloatArray(16)
     private lateinit var dotMesh: GpuMesh
+    /** Strana šipky pro cíl za zády (−1 vlevo, 1 vpravo). */
+    private var arrowSide = 0f
 
     private lateinit var worldProg: GlProgram
     private lateinit var skyProg: GlProgram
@@ -672,17 +674,17 @@ class GameRenderer(
 
     private var mapTimer = 1f
     private val mapN = 72
-    /** Poloměr minimapy (m) – ťuknutím se přepíná 1,5 / 3 / 6 km. */
+    /**
+     * Poloměr minimapy (m) – ťuknutím se přepíná 3 ↔ 1,5 km. Dál by byla většina mapy
+     * prázdná (terén je spočítaný jen asi 4 km kolem letadla); vzdálené cíle ukazují
+     * tečky na okraji mapy.
+     */
     @Volatile private var mapRange = 3000f
     @Volatile private var mapDirty = false
 
     /** Přiblíží nebo oddálí minimapu (volá UI vlákno). */
     fun zoomMap() {
-        mapRange = when (mapRange) {
-            3000f -> 6000f
-            6000f -> 1500f
-            else -> 3000f
-        }
+        mapRange = if (mapRange > 2000f) 1500f else 3000f
         mapDirty = true
     }
     // dva buffery na střídačku: jeden si právě kopíruje UI vlákno, do druhého se kreslí
@@ -1695,7 +1697,8 @@ class GameRenderer(
             val dir = if (end == 0) 1f else -1f
             val lz = dir * (World.RUNWAY_HALF_LENGTH - 300f)
             val before = (f.z - lz) * dir
-            if (before < 150f || before > 7000f) continue
+            // až za nejvzdálenější bránu koridoru (7 km od prahu = 7,3 km od světel)
+            if (before < 150f || before > 7600f) continue
             // jen v přibližovacím kuželu (±15° od osy) a s nosem k dráze
             if (abs(f.x) > before * 0.27f + 250f || -cos(f.heading) * dir > -0.5f) continue
             val side = -dir
@@ -1766,10 +1769,13 @@ class GameRenderer(
         var sx: Float
         var sy: Float
         if (w <= 1e-3f) {
-            // za zády: jen „zatoč doleva / doprava" (souřadnice před dělením w míří správně)
-            sx = if (cx >= 0f) 1f else -1f
+            // za zády: jen „zatoč doleva / doprava" (souřadnice před dělením w míří správně);
+            // skoro přesně za zády se strana nepřepíná při každém zakývání křídly
+            if (abs(cx) > 0.1f * abs(w) || arrowSide == 0f) arrowSide = if (cx >= 0f) 1f else -1f
+            sx = arrowSide
             sy = 0f
         } else {
+            arrowSide = if (cx >= 0f) 1f else -1f
             sx = cx * aspect
             sy = cy
             val l = sqrt(sx * sx + sy * sy)
