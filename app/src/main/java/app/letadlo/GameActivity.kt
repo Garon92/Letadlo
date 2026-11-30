@@ -57,6 +57,8 @@ class GameActivity : Activity(), GameRenderer.Listener {
     private var overlay = Overlay.NONE
     private var started = false
     private var resumed = false
+    /** Letadlo právě narazilo a za chvíli se ukáže konec letu – teď už se nedá pauzovat. */
+    private var crashing = false
 
     private lateinit var map: MapType
     private lateinit var aircraft: AircraftType
@@ -89,7 +91,7 @@ class GameActivity : Activity(), GameRenderer.Listener {
     private lateinit var pausePanel: View
     private lateinit var pauseInfo: TextView
     private lateinit var tutorialPanel: View
-    private lateinit var crashPanel: LinearLayout
+    private lateinit var crashPanel: View
     private lateinit var crashReason: TextView
     private lateinit var crashStats: TextView
     private lateinit var crashRecord: TextView
@@ -341,11 +343,12 @@ class GameActivity : Activity(), GameRenderer.Listener {
         }
         countdownBox.visibility = if (o == Overlay.COUNTDOWN) View.VISIBLE else View.GONE
         val flying = o == Overlay.NONE || o == Overlay.COUNTDOWN
-        btnPause.visibility = if (flying) View.VISIBLE else View.INVISIBLE
-        val action = if (flying) View.VISIBLE else View.INVISIBLE
+        btnPause.visibility = if (flying && !crashing) View.VISIBLE else View.INVISIBLE
+        // akční tlačítka jen za letu (během odpočtu nic nedělají a překrýval by je nápis)
+        val action = if (o == Overlay.NONE && !crashing) View.VISIBLE else View.INVISIBLE
         if (btnFire.visibility != View.GONE) btnFire.visibility = action
         if (steamBox.visibility != View.GONE) steamBox.visibility = action
-        if (!flying) {
+        if (o != Overlay.NONE || crashing) {
             // tlačítko zmizelo pod prstem – pustit spoušť i páru
             renderer.combat.trigger = false
             renderer.flight.boostInput = false
@@ -465,6 +468,8 @@ class GameActivity : Activity(), GameRenderer.Listener {
     }
 
     private fun pauseGame() {
+        // po nárazu (než se ukáže konec letu) už pauza nedává smysl
+        if (crashing) return
         if (overlay != Overlay.NONE && overlay != Overlay.COUNTDOWN) return
         setOverlay(Overlay.PAUSED)
         saveProgress()
@@ -474,6 +479,7 @@ class GameActivity : Activity(), GameRenderer.Listener {
     }
 
     private fun restartFlight() {
+        crashing = false
         saveProgress()
         bestBefore = Records.bestScore(this, map, aircraft)
         recentPopups.clear()
@@ -732,7 +738,20 @@ class GameActivity : Activity(), GameRenderer.Listener {
 
     override fun onImpact() {
         sound?.explode()
-        runOnUiThread { buzz(320, 255) }
+        runOnUiThread {
+            crashing = true
+            btnPause.visibility = View.INVISIBLE
+            if (btnFire.visibility != View.GONE) btnFire.visibility = View.INVISIBLE
+            if (steamBox.visibility != View.GONE) steamBox.visibility = View.INVISIBLE
+            renderer.combat.trigger = false
+            renderer.flight.boostInput = false
+            hudWarn.visibility = View.GONE
+            buzz(320, 255)
+        }
+    }
+
+    override fun onRequestRedraw() {
+        glView.requestRender()
     }
 
     override fun onSonicBoom() {

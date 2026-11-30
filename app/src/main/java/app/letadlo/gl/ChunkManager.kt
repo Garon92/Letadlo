@@ -25,6 +25,11 @@ class ChunkManager(private val world: World, radius: Int) {
         val trees: GpuMesh,
         val buildings: GpuMesh,
         val clouds: GpuMesh,
+        /** Výškový rozsah terénu a mraků – pro ořez podle zorného pole. */
+        val yMin: Float,
+        val yMax: Float,
+        val cloudMin: Float,
+        val cloudMax: Float,
     ) {
         fun release() {
             near.release(); far.release(); trees.release(); buildings.release(); clouds.release()
@@ -103,10 +108,37 @@ class ChunkManager(private val world: World, radius: Int) {
         }
     }
 
-    private fun upload(m: ChunkMeshes) = GpuChunk(
-        m.cx, m.cz,
-        GpuMesh(m.terrainNear), GpuMesh(m.terrainFar), GpuMesh(m.trees), GpuMesh(m.buildings), GpuMesh(m.clouds),
-    )
+    private fun upload(m: ChunkMeshes): GpuChunk {
+        var lo = -60f
+        var hi = 3500f
+        var cLo = 0f
+        var cHi = 4000f
+        val c = world.cachedContent(m.cx, m.cz)
+        if (c != null) {
+            lo = Float.MAX_VALUE
+            hi = -Float.MAX_VALUE
+            for (h in c.heights) {
+                if (h < lo) lo = h
+                if (h > hi) hi = h
+            }
+            lo = minOf(lo, World.SEA_LEVEL) - 10f
+            hi += 320f // budovy, stromy, elektrárny
+            cLo = Float.MAX_VALUE
+            cHi = -Float.MAX_VALUE
+            for (cl in c.clouds) {
+                cLo = minOf(cLo, cl.y - cl.ry)
+                cHi = maxOf(cHi, cl.y + cl.ry)
+            }
+        }
+        return GpuChunk(
+            m.cx, m.cz,
+            GpuMesh(m.terrainNear), GpuMesh(m.terrainFar), GpuMesh(m.trees), GpuMesh(m.buildings), GpuMesh(m.clouds),
+            lo, hi, cLo, cHi,
+        )
+    }
+
+    /** Ještě se něco načítá (pro překreslení stojícího obrazu). */
+    val busy: Boolean get() = pending.isNotEmpty() || !ready.isEmpty()
 
     fun update(camX: Float, camZ: Float) {
         frame++
@@ -168,40 +200,57 @@ class ChunkManager(private val world: World, radius: Int) {
     }
 
     /**
-     * Vzdálenost chunku od kamery, nebo -1, když není vidět. Chunky za zády se
-     * přeskakují – kromě pohledu prudce dolů či nahoru ([steep]), kdy je zorné
-     * pole vidí i „za" vodorovným směrem pohledu.
+     * Vzdálenost chunku od kamery, nebo -1, když není vidět: je za dohledem, nebo
+     * jeho kvádr (s výškovým rozsahem [y0]–[y1]) leží celý mimo zorné pole.
+     * [frustum] = čtyři boční roviny (a, b, c, d) z matice pohledu × projekce.
      */
-    private fun visible(c: GpuChunk, camX: Float, camZ: Float, fwdX: Float, fwdZ: Float, maxDist: Float, steep: Boolean): Float {
+    private fun visible(
+        c: GpuChunk, camX: Float, camZ: Float, frustum: FloatArray, maxDist: Float, y0: Float, y1: Float, margin: Float,
+    ): Float {
         val half = World.CHUNK * 0.5f
         val dx = (c.cx * World.CHUNK + half) - camX
         val dz = (c.cz * World.CHUNK + half) - camZ
         val d = sqrt(dx * dx + dz * dz)
         if (d - World.CHUNK * 0.71f > maxDist) return -1f
-        if (!steep && d > World.CHUNK && dx * fwdX + dz * fwdZ < -World.CHUNK * 0.75f) return -1f
+        if (y1 < y0) return -1f
+        // budovy a mraky můžou kus přesahovat přes okraj svého chunku
+        val x0 = c.cx * World.CHUNK - margin
+        val z0 = c.cz * World.CHUNK - margin
+        val x1 = c.cx * World.CHUNK + World.CHUNK + margin
+        val z1 = c.cz * World.CHUNK + World.CHUNK + margin
+        for (i in 0 until 4) {
+            val a = frustum[i * 4]
+            val b = frustum[i * 4 + 1]
+            val cc = frustum[i * 4 + 2]
+            val px = if (a >= 0f) x1 else x0
+            val py = if (b >= 0f) y1 else y0
+            val pz = if (cc >= 0f) z1 else z0
+            if (a * px + b * py + cc * pz + frustum[i * 4 + 3] < 0f) return -1f
+        }
         return d
     }
 
-    fun drawTerrain(camX: Float, camZ: Float, fwdX: Float, fwdZ: Float, lodDist: Float, maxDist: Float, steep: Boolean) {
+    fun drawTerrain(camX: Float, camZ: Float, frustum: FloatArray, lodDist: Float, maxDist: Float) {
         for (c in loaded.values) {
-            val d = visible(c, camX, camZ, fwdX, fwdZ, maxDist, steep)
+            val d = visible(c, camX, camZ, frustum, maxDist, c.yMin, c.yMin + (c.yMax - c.yMin - 310f).coerceAtLeast(20f), 2f)
             if (d < 0f) continue
             if (d < lodDist) c.near.draw() else c.far.draw()
         }
     }
 
-    fun drawObjects(camX: Float, camZ: Float, fwdX: Float, fwdZ: Float, treeDist: Float, maxDist: Float, steep: Boolean) {
+    fun drawObjects(camX: Float, camZ: Float, frustum: FloatArray, treeDist: Float, maxDist: Float) {
         for (c in loaded.values) {
-            val d = visible(c, camX, camZ, fwdX, fwdZ, maxDist, steep)
+            val d = visible(c, camX, camZ, frustum, maxDist, c.yMin, c.yMax, 170f)
             if (d < 0f) continue
             c.buildings.draw()
             if (d < treeDist) c.trees.draw()
         }
     }
 
-    fun drawClouds(camX: Float, camZ: Float, fwdX: Float, fwdZ: Float, maxDist: Float, steep: Boolean) {
+    fun drawClouds(camX: Float, camZ: Float, frustum: FloatArray, maxDist: Float) {
         for (c in loaded.values) {
-            if (visible(c, camX, camZ, fwdX, fwdZ, maxDist, steep) < 0f) continue
+            if (c.clouds.indexCount == 0) continue
+            if (visible(c, camX, camZ, frustum, maxDist, c.cloudMin, c.cloudMax, 240f) < 0f) continue
             c.clouds.draw()
         }
     }

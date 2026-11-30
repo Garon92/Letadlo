@@ -104,6 +104,8 @@ class GameRenderer(
         fun onSonicBoom()
         /** Změnila se kvalita obrazu (2 plná, 1 snížená, 0 nízká – i menší rozlišení). */
         fun onQuality(level: Int)
+        /** Hra stojí, ale ještě se načítá okolí – je potřeba překreslit další snímek. */
+        fun onRequestRedraw()
     }
 
     val world = World(map).apply {
@@ -261,10 +263,14 @@ class GameRenderer(
 
     private fun smokePuff(r: Float, g: Float, b: Float) = MeshBuilder(32).apply { blob(0f, 0f, 0f, 1f, 1f, 5, r, g, b) }.build()
 
-    /** Úhel pohledu prudce dolů/nahoru – za zády jsou pak vidět i chunky „za" kamerou. */
+    /** Úhel pohledu prudce dolů/nahoru (jen informativně; ořez řeší roviny zorného pole). */
     private var steep = false
+    /** Čtyři boční roviny zorného pole (a, b, c, d; normalizované) pro ořez chunků a objektů. */
+    private val frustum = FloatArray(16)
+    private val cullVP = FloatArray(16)
     private var fwdY = 0f
     private var pullUp = false
+    private var pullUpHold = 0f
 
     // letecký provoz
     private lateinit var trafficMeshes: Map<AircraftType, Pair<GpuMesh, List<Pair<RotorSpec, GpuMesh>>>>
@@ -390,7 +396,15 @@ class GameRenderer(
         for (a in vapor) for (i in 0 until vaporN) a[i * 5 + 3] = 99f
         vaporOn = false
         prevValid = false
+        turnAccel = 0f
         flyInit = false
+        bombLookInit = false
+        aeroCam = 0f
+        cloudK = 0f
+        pullUpHold = 0f
+        // zorné pole rovnou na výchozí hodnotu (během odpočtu se nehýbe)
+        fov = targetFov()
+        Matrix.perspectiveM(proj, 0, fov, aspect, nearPlane, fogEnd + 800f)
         missions.refreshObjective(flight)
     }
 
@@ -461,6 +475,24 @@ class GameRenderer(
         Matrix.perspectiveM(proj, 0, fov, aspect, nearPlane, fogEnd + 800f)
         Matrix.perspectiveM(projNear, 0, 62f, aspect, 0.05f, 120f)
         Matrix.orthoM(ortho, 0, -aspect, aspect, -1f, 1f, -1f, 1f)
+    }
+
+    /** Širší zorné pole s rychlostí – pocit rychlosti; při průletu kamera „zoomuje" na letadlo. */
+    private fun targetFov(): Float {
+        val speedK = ((flight.speed - 60f) / 450f).coerceIn(0f, 1f)
+        return when {
+            vm == 3 && flight.phase != FlightPhase.CRASHED -> {
+                val dx = flight.x - camX
+                val dy = flight.y - camY
+                val dz = flight.z - camZ
+                val d = sqrt(dx * dx + dy * dy + dz * dz).coerceAtLeast(1f)
+                deg(2f * atan2(11f * camScale, d)).coerceIn(12f, 62f)
+            }
+            vm == 2 -> 64f
+            aircraft.drone && cockpit -> 78f + 10f * (flight.speed / FlightModel.DRONE_DIVE)
+            aircraft.drone -> 58f + 8f * (flight.speed / FlightModel.DRONE_DIVE)
+            else -> 52f + 14f * speedK
+        }
     }
 
     /** Kužel kondenzované páry, který se objeví při průrazu zvukové bariéry. */
@@ -535,24 +567,10 @@ class GameRenderer(
             }
             sonicTime += dt
         }
-        updateCloudFog(dt)
+        updateCloudFog(frameDt)
         updateQuality(frameDt, running)
-        // širší zorné pole s rychlostí – pocit rychlosti; při průletu kamera „zoomuje" na letadlo
-        val speedK = ((flight.speed - 60f) / 450f).coerceIn(0f, 1f)
         val flyBy = vm == 3 && flight.phase != FlightPhase.CRASHED
-        val wantFov = when {
-            flyBy -> {
-                val dx = flight.x - camX
-                val dy = flight.y - camY
-                val dz = flight.z - camZ
-                val d = sqrt(dx * dx + dy * dy + dz * dz).coerceAtLeast(1f)
-                deg(2f * atan2(11f * camScale, d)).coerceIn(12f, 62f)
-            }
-            vm == 2 -> 64f
-            aircraft.drone && cockpit -> 78f + 10f * (flight.speed / FlightModel.DRONE_DIVE)
-            aircraft.drone -> 58f + 8f * (flight.speed / FlightModel.DRONE_DIVE)
-            else -> 52f + 14f * speedK
-        }
+        val wantFov = targetFov()
         // dohled se mění plynule (adaptivní kvalita) – s ním i daleká ořezová rovina
         var projDirty = false
         if (abs(fogEnd - fogEndTarget) > 1f) {
@@ -576,14 +594,20 @@ class GameRenderer(
         }
         chunks.update(camX, camZ)
         refreshCaches()
+        Matrix.multiplyMM(cullVP, 0, proj, 0, view, 0)
+        extractFrustum(cullVP)
         buildBatch()
         buildTrails()
         render()
+        // stojící hra se kreslí jen na požádání – dokud se dočítá okolí, požádat o další snímek
+        if (!running && chunks.busy) listener.onRequestRedraw()
 
         hudTimer += frameDt
         if (hudTimer > 0.1f) {
             hudTimer = 0f
-            pullUp = running && pullUpWarning()
+            // varování drží aspoň 0,6 s, ať na hraně neproblikává
+            if (running && pullUpWarning()) pullUpHold = 0.6f else pullUpHold -= 0.1f
+            pullUp = running && pullUpHold > 0f
             listener.onHud(
                 HudState(
                     speedKmh = (flight.speed * 3.6f).toInt(),
@@ -737,6 +761,7 @@ class GameRenderer(
             lastVm = vm
             camInit = false
             flyInit = false
+            bombLookInit = false
         }
         if (vm == 3 && !crashed) {
             flyByView(dt)
@@ -971,9 +996,14 @@ class GameRenderer(
         val tx = f.x - hx * 45f * s
         val ty = f.y + 40f * s
         val tz = f.z - hz * 45f * s
-        offX += (tx - f.x - offX) * k
-        offY += (ty - f.y - offY) * k
-        offZ += (tz - f.z - offZ) * k
+        if (!camInit) {
+            // po přepnutí pohledu (i v pauze, kdy dt = 0) rovnou na místo
+            offX = tx - f.x; offY = ty - f.y; offZ = tz - f.z
+        } else {
+            offX += (tx - f.x - offX) * k
+            offY += (ty - f.y - offY) * k
+            offZ += (tz - f.z - offZ) * k
+        }
         camX = f.x + offX
         camY = f.y + offY
         camZ = f.z + offZ
@@ -993,12 +1023,34 @@ class GameRenderer(
 
     // ------------------------------------------------------------------ pohyblivé věci
 
-    private fun near(x: Float, z: Float, range: Float): Boolean {
+    /** Objekt v dosahu a v zorném poli (koule o poloměru [r] kolem bodu). */
+    private fun near(x: Float, y: Float, z: Float, range: Float, r: Float = 25f): Boolean {
         val dx = x - camX
         val dz = z - camZ
         val d2 = dx * dx + dz * dz
         if (d2 > range * range) return false
-        return steep || d2 < 900f || dx * fwdX + dz * fwdZ > -40f
+        if (d2 < 900f) return true
+        for (i in 0 until 4) {
+            if (frustum[i * 4] * x + frustum[i * 4 + 1] * y + frustum[i * 4 + 2] * z + frustum[i * 4 + 3] < -r) return false
+        }
+        return true
+    }
+
+    /** Boční roviny zorného pole z matice projekce × pohledu (řádky matice: r3 ± r0, r3 ± r1). */
+    private fun extractFrustum(m: FloatArray) {
+        for (i in 0 until 4) {
+            val row = i / 2
+            val sign = if (i % 2 == 0) 1f else -1f
+            val a = m[3] + sign * m[row]
+            val b = m[7] + sign * m[4 + row]
+            val c = m[11] + sign * m[8 + row]
+            val d = m[15] + sign * m[12 + row]
+            val l = sqrt(a * a + b * b + c * c).coerceAtLeast(1e-6f)
+            frustum[i * 4] = a / l
+            frustum[i * 4 + 1] = b / l
+            frustum[i * 4 + 2] = c / l
+            frustum[i * 4 + 3] = d / l
+        }
     }
 
     /** Elektrárny a mraky z načtených chunků – jen když se načtené chunky změní. */
@@ -1032,7 +1084,7 @@ class GameRenderer(
         }
         val want = World.smoothstep(0f, 0.3f, inside)
         cloudK += (want - cloudK) * (1f - exp(-dt * 5f))
-        if (dt == 0f && want == 0f && cloudK < 0.01f) cloudK = 0f
+        if (want == 0f && cloudK < 0.01f) cloudK = 0f
         val sk = sky
         val cr = if (tod == 2) 0.13f else if (tod == 1) 0.86f else 0.93f
         val cg = if (tod == 2) 0.14f else if (tod == 1) 0.76f else 0.94f
@@ -1259,29 +1311,29 @@ class GameRenderer(
     private fun buildBatch() {
         batch.clear()
         for (a in life.cars) {
-            if (a.active && near(a.x, a.z, 750f * rangeK)) batch.add(carT[a.variant], a.x, a.y, a.z, a.yaw, a.pitch, a.roll)
+            if (a.active && near(a.x, a.y, a.z, 750f * rangeK)) batch.add(carT[a.variant], a.x, a.y, a.z, a.yaw, a.pitch, a.roll)
         }
         for (a in life.people) {
-            if (!a.active || !near(a.x, a.z, 450f * rangeK)) continue
+            if (!a.active || !near(a.x, a.y, a.z, 450f * rangeK)) continue
             val bob = if (a.state == Agent.NORMAL) abs(sin(a.walk)) * 0.06f else 0f
             batch.add(personT[a.variant], a.x, a.y + bob, a.z, a.yaw, a.pitch, a.roll, 1.1f)
         }
         for (f in life.flocks) {
             for (i in 0 until f.count) {
                 life.birdPose(f, i, pose)
-                if (!near(pose[0], pose[2], 1200f * rangeK)) continue
+                if (!near(pose[0], pose[1], pose[2], 1200f * rangeK)) continue
                 if (f.gull) batch.addBird(pose[0], pose[1], pose[2], pose[3], pose[4], f.span, 0.93f, 0.93f, 0.9f)
                 else batch.addBird(pose[0], pose[1], pose[2], pose[3], pose[4], f.span, 0.2f, 0.17f, 0.15f)
             }
         }
         for (b in life.boats) {
-            if (near(b.x, b.z, 1500f * rangeK)) {
+            if (near(b.x, World.SEA_LEVEL, b.z, 1500f * rangeK)) {
                 batch.add(boatT[if (b.sail) 1 else 0], b.x, World.SEA_LEVEL + sin(b.bob * 1.3f) * 0.08f, b.z,
                     -b.heading, 0f, sin(b.bob) * 0.05f)
             }
         }
         for (t in turbines) {
-            if (!near(t.x, t.z, 3500f)) continue
+            if (!near(t.x, t.y + t.hubHeight, t.z, 3500f, 45f)) continue
             batch.add(
                 bladesT, t.x + World.TURBINE_DIR_X * 4.5f, t.y + t.hubHeight, t.z + World.TURBINE_DIR_Z * 4.5f,
                 bladeYaw, 0f, time * 1.3f + t.phase,
@@ -1295,13 +1347,13 @@ class GameRenderer(
                 if (age > SMOKE_LIFE) continue
                 val u = age / SMOKE_LIFE
                 val size = (0.8f + 1.9f * sqrt(u)) * (1f - World.smoothstep(0.75f, 1f, u))
-                if (size < 0.05f || !near(a[i * 4], a[i * 4 + 2], 2500f)) continue
+                if (size < 0.05f || !near(a[i * 4], a[i * 4 + 1], a[i * 4 + 2], 2500f, 10f)) continue
                 batch.add(smokeT[k], a[i * 4], a[i * 4 + 1] + age * 0.35f, a[i * 4 + 2], age * 0.7f + i, 0f, 0f, size)
             }
         }
         // cíle misí
         for (g in missions.goals) {
-            if (g.dead || !near(g.x, g.z, 6000f)) continue
+            if (g.dead || !near(g.x, g.y, g.z, 6000f, 60f)) continue
             when (g.kind) {
                 GoalKind.GROUND_TARGET -> {
                     val yaw = if (g.vx != 0f || g.vz != 0f) Rot.yawFor(g.vx, g.vz) else g.x * 0.01f
@@ -1330,13 +1382,13 @@ class GameRenderer(
             batch.add(bombT, bm.x, bm.y, bm.z, Rot.yawFor(bm.vx, bm.vz), kotlin.math.asin((bm.vy / v).coerceIn(-1f, 1f)), 0f, 2.2f)
         }
         for (pf in combat.puffs) {
-            if (!near(pf.x, pf.z, 2500f * rangeK)) continue
+            if (!near(pf.x, pf.y, pf.z, 2500f * rangeK)) continue
             val k = pf.age / pf.life
             val sc = if (pf.dark) pf.size * (0.5f + pf.age * 0.9f) * (1f - 0.3f * k) else pf.size * (0.6f + pf.age * 1.8f) * (1f - k)
             batch.add(if (pf.dark) puffDarkT else puffLightT, pf.x, pf.y, pf.z, pf.age, 0f, 0f, sc)
         }
         for (fire in combat.fires) {
-            if (!near(fire.x, fire.z, 3000f)) continue
+            if (!near(fire.x, fire.y, fire.z, 3000f)) continue
             val fade = 1f - fire.age / Combat.FIRE_LIFE
             val sc = fire.size * 0.55f * fade * (1f + 0.22f * sin(time * 13f + fire.x))
             batch.add(flameT, fire.x, fire.y, fire.z, time * 0.7f, 0f, 0f, sc)
@@ -1415,8 +1467,9 @@ class GameRenderer(
         // v mraku je i obloha bílá (zenit se slije s mlhou)
         val z = sk.zenith
         skyProg.set("uZenith", z[0] + (fog[0] - z[0]) * cloudK, z[1] + (fog[1] - z[1]) * cloudK, z[2] + (fog[2] - z[2]) * cloudK)
-        // hvězdy a měsíc nejsou z mraku vidět
-        skyProg.set("uNight", if (cloudK > 0.5f) min(sk.nightK, 0.5f) else sk.nightK)
+        // hvězdy a měsíc nejsou z mraku vidět (v noci se ale nesmí objevit slunce)
+        skyProg.set("uNight", sk.nightK)
+        skyProg.set("uStars", 1f - cloudK)
         skyProg.set("uSunColor", sk.sunColor[0] * (1f - cloudK), sk.sunColor[1] * (1f - cloudK), sk.sunColor[2] * (1f - cloudK))
         skyProg.set("uHalo", sk.halo)
         GLES30.glBindVertexArray(skyVao)
@@ -1444,12 +1497,12 @@ class GameRenderer(
 
         val maxDist = curFogEnd + World.CHUNK
         p.set("uMode", Shaders.MODE_TERRAIN)
-        chunks.drawTerrain(camX, camZ, fwdX, fwdZ, 1700f * rangeK, maxDist, steep)
+        chunks.drawTerrain(camX, camZ, frustum, 1700f * rangeK, maxDist)
 
         p.set("uMode", Shaders.MODE_OBJECTS)
-        chunks.drawObjects(camX, camZ, fwdX, fwdZ, 2300f * rangeK, maxDist, steep)
+        chunks.drawObjects(camX, camZ, frustum, 2300f * rangeK, maxDist)
         airport.draw()
-        chunks.drawClouds(camX, camZ, fwdX, fwdZ, maxDist, steep)
+        chunks.drawClouds(camX, camZ, frustum, maxDist)
 
         p.set("uMode", Shaders.MODE_WATER)
         Matrix.setIdentityM(model, 0)
@@ -1472,7 +1525,7 @@ class GameRenderer(
         }
         // cizí letadla na obloze
         for (ap in traffic.planes) {
-            if (!ap.active || !near(ap.x, ap.z, fogEnd + 400f)) continue
+            if (!ap.active || !near(ap.x, ap.y, ap.z, fogEnd + 400f, 40f)) continue
             val (mesh, rot) = trafficMeshes[ap.type] ?: continue
             Matrix.setIdentityM(model, 0)
             Matrix.translateM(model, 0, ap.x, ap.y, ap.z)

@@ -31,12 +31,15 @@ class EngineSound(private val type: AircraftType = AircraftType.SPORT) {
 
     @Volatile private var boomRequested = false
     @Volatile private var alive = false
+    /** Číslo běhu – starý zvukový vlákno, které se nestihlo ukončit, se samo vypne. */
+    @Volatile private var runId = 0
     private var thread: Thread? = null
 
     fun start() {
         if (alive) return
         alive = true
-        thread = Thread({ loop() }, "letadlo-zvuk").apply {
+        val id = ++runId
+        thread = Thread({ loop(id) }, "letadlo-zvuk").apply {
             isDaemon = true
             start()
         }
@@ -44,6 +47,7 @@ class EngineSound(private val type: AircraftType = AircraftType.SPORT) {
 
     fun stop() {
         alive = false
+        runId++
         thread?.join(400)
         thread = null
     }
@@ -100,7 +104,7 @@ class EngineSound(private val type: AircraftType = AircraftType.SPORT) {
         warnRequested = true
     }
 
-    private fun loop() {
+    private fun loop(id: Int) {
         val rate = 22050
         val min = AudioTrack.getMinBufferSize(rate, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT)
         if (min <= 0) return
@@ -161,7 +165,7 @@ class EngineSound(private val type: AircraftType = AircraftType.SPORT) {
         var sonicLp = 0.0
         val dtS = 1.0 / rate
         try {
-            while (alive) {
+            while (alive && runId == id) {
                 if (boomRequested) {
                     boomRequested = false
                     boom = 1.0
