@@ -10,6 +10,10 @@ import kotlin.math.sqrt
 class Rocket(var x: Float, var y: Float, var z: Float, val vx: Float, val vy: Float, val vz: Float) {
     var age = 0f
     var trail = 0f
+    /** Poloha na začátku snímku – zásah cíle se hledá na celé uletěné úsečce. */
+    var px = x
+    var py = y
+    var pz = z
 }
 
 /** Volně padající bomba. */
@@ -24,6 +28,9 @@ enum class Weapon { NONE, ROCKETS, BOMBS, CANNON }
 class Shell(var x: Float, var y: Float, var z: Float, var vx: Float, var vy: Float, var vz: Float) {
     var age = 0f
     var trail = 0f
+    var px = x
+    var py = y
+    var pz = z
 }
 
 /** Ohnivá koule s kouřem. */
@@ -209,6 +216,7 @@ class Combat(private val world: World, private val life: Life, seed: Long = 11L)
         while (it.hasNext()) {
             val s = it.next()
             s.age += dt
+            s.px = s.x; s.py = s.y; s.pz = s.z
             val v = sqrt(s.vx * s.vx + s.vy * s.vy + s.vz * s.vz)
             val steps = max(1, (v * dt / 6f).toInt())
             val sdt = dt / steps
@@ -224,7 +232,7 @@ class Combat(private val world: World, private val life: Life, seed: Long = 11L)
                     hit = true
                     break
                 }
-                if (world.hitObstacle(s.x, s.y, s.z, 0.8f) != null) {
+                if (world.hitObstacleCached(s.x, s.y, s.z, 0.8f, null) != null) {
                     hit = true
                     break
                 }
@@ -308,7 +316,7 @@ class Combat(private val world: World, private val life: Life, seed: Long = 11L)
                     hit = true
                     break
                 }
-                if (world.hitObstacle(b.x, b.y, b.z, 1f) != null) {
+                if (world.hitObstacleCached(b.x, b.y, b.z, 1f, null) != null) {
                     hit = true
                     break
                 }
@@ -363,6 +371,7 @@ class Combat(private val world: World, private val life: Life, seed: Long = 11L)
         while (it.hasNext()) {
             val r = it.next()
             r.age += dt
+            r.px = r.x; r.py = r.y; r.pz = r.z
             val v = sqrt(r.vx * r.vx + r.vy * r.vy + r.vz * r.vz)
             val steps = max(1, (v * dt / 6f).toInt())
             val sdt = dt / steps
@@ -377,7 +386,7 @@ class Combat(private val world: World, private val life: Life, seed: Long = 11L)
                     hit = true
                     break
                 }
-                if (world.hitObstacle(r.x, r.y, r.z, 1.2f) != null) {
+                if (world.hitObstacleCached(r.x, r.y, r.z, 1.2f, null) != null) {
                     hit = true
                     break
                 }

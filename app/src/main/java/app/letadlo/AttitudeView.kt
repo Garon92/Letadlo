@@ -15,6 +15,7 @@ class AttitudeView @JvmOverloads constructor(
     attrs: AttributeSet? = null,
 ) : View(context, attrs) {
 
+    private val dp = context.resources.displayMetrics.density
     private var bankDeg = 0f
     private var pitchDeg = 0f
 
@@ -22,18 +23,18 @@ class AttitudeView @JvmOverloads constructor(
     private val ground = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(150, 105, 60) }
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.WHITE
-        strokeWidth = 3f
+        strokeWidth = 1.4f * dp
         style = Paint.Style.STROKE
     }
     private val plane = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.rgb(255, 210, 60)
-        strokeWidth = 6f
+        strokeWidth = 2.8f * dp
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
     }
     private val rim = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.argb(200, 20, 25, 35)
-        strokeWidth = 6f
+        strokeWidth = 2.8f * dp
         style = Paint.Style.STROKE
     }
     private val clip = Path()
@@ -48,7 +49,7 @@ class AttitudeView @JvmOverloads constructor(
     override fun onDraw(canvas: Canvas) {
         val cx = width / 2f
         val cy = height / 2f
-        val r = min(cx, cy) - 4f
+        val r = min(cx, cy) - 2f * dp
         clip.reset()
         clip.addCircle(cx, cy, r, Path.Direction.CW)
         canvas.save()
@@ -66,7 +67,7 @@ class AttitudeView @JvmOverloads constructor(
         canvas.restore()
         canvas.drawLine(cx - r * 0.6f, cy, cx - r * 0.18f, cy, plane)
         canvas.drawLine(cx + r * 0.18f, cy, cx + r * 0.6f, cy, plane)
-        canvas.drawCircle(cx, cy, 4f, plane)
+        canvas.drawCircle(cx, cy, 2f * dp, plane)
         canvas.drawCircle(cx, cy, r, rim)
     }
 }

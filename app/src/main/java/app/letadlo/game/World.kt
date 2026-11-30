@@ -813,8 +813,24 @@ class World(val map: MapType) {
         Box(p.x - len, airportHeight, p.z - span, p.x + len, airportHeight + h, p.z + span, 0f, 0f, 0f, false)
     }
 
+    /**
+     * Smí pomocné dotazy (hledání místa pro cíle, střely, výbuchy) dopočítat chybějící
+     * chunk? Hra to vypíná – generování na GL vlákně by zasekávalo obraz. Testy mají
+     * k dispozici celý svět.
+     */
+    @Volatile var generateForQueries = true
+
     /** Vrátí druh překážky, do které koule (x,y,z,r) narazila, jinak null. */
-    fun hitObstacle(x: Float, y: Float, z: Float, r: Float): ObstacleKind? {
+    fun hitObstacle(x: Float, y: Float, z: Float, r: Float): ObstacleKind? = obstacle(x, y, z, r, true, null)
+
+    /**
+     * Jako [hitObstacle] pro pomocné dotazy: když nesmí generovat ([generateForQueries])
+     * a okolí ještě není spočítané, vrátí [ifUnknown] (např. BUILDING = místo zamítnout).
+     */
+    fun hitObstacleCached(x: Float, y: Float, z: Float, r: Float, ifUnknown: ObstacleKind?): ObstacleKind? =
+        obstacle(x, y, z, r, generateForQueries, ifUnknown)
+
+    private fun obstacle(x: Float, y: Float, z: Float, r: Float, generate: Boolean, ifUnknown: ObstacleKind?): ObstacleKind? {
         // Nad nejvyššími možnými překážkami nemá smysl hledat.
         if (y - r > groundHeight(x, z) + 400f) return null
         if (abs(x) < 400f && abs(z) < 1300f) {
@@ -836,7 +852,11 @@ class World(val map: MapType) {
         val cza = chunkOf(z - BLOCK - 10f)
         val czb = chunkOf(z + 25f)
         for (cz in cza..czb) for (cx in cxa..cxb) {
-            val c = content(cx, cz)
+            val c = if (generate) content(cx, cz) else cachedContent(cx, cz)
+            if (c == null) {
+                if (ifUnknown != null) return ifUnknown
+                continue
+            }
             for (bld in c.buildings) {
                 if (x + r > bld.minX && x - r < bld.maxX && y + r > bld.minY && y - r < bld.top &&
                     z + r > bld.minZ && z - r < bld.maxZ
@@ -899,7 +919,8 @@ class World(val map: MapType) {
         val cza = chunkOf(z - radius - BLOCK - 10f)
         val czb = chunkOf(z + radius + 25f)
         for (cz in cza..czb) for (cx in cxa..cxb) {
-            val c = content(cx, cz)
+            // ve hře se nespočítané (a tedy ani nevykreslené) okolí nedopočítává
+            val c = (if (generateForQueries) content(cx, cz) else cachedContent(cx, cz)) ?: continue
             var changed = false
             c.buildings.forEachIndexed { i, b ->
                 if (!b.destroyed && distToBox(x, y, z, b) < radius) {

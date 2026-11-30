@@ -5,6 +5,10 @@ import android.opengl.GLSurfaceView
 import android.opengl.Matrix
 import app.letadlo.game.Agent
 import app.letadlo.game.AircraftMeshes
+import app.letadlo.game.Cloud
+import app.letadlo.game.Popup
+import app.letadlo.game.Turbine
+import app.letadlo.game.Weapon
 import app.letadlo.game.AircraftType
 import app.letadlo.game.ChunkMesher
 import app.letadlo.game.Combat
@@ -57,11 +61,13 @@ class HudState(
     val comboFraction: Float,
     val objective: String,
     val lowFlying: Boolean,
-    val popups: List<String>,
+    val popups: List<Popup>,
     val markers: FloatArray,
     /** Pára vzducholodi 0..1, jinak -1. */
     val steam: Float,
     val boosting: Boolean,
+    /** Za chvíli narazí do terénu – „vytáhni!". */
+    val pullUp: Boolean,
 )
 
 class FlightResult(
@@ -92,19 +98,30 @@ class GameRenderer(
         fun onMinimap(pixels: IntArray, size: Int, centerX: Float, centerZ: Float, metersPerPixel: Float)
     }
 
-    val world = World(map)
+    val world = World(map).apply {
+        // dotazy misí a střel nesmí na GL vlákně generovat chybějící chunky (zasekávalo by to obraz)
+        generateForQueries = false
+    }
     val flight = FlightModel(world, aircraft)
     private val life = Life(world)
     private val batch = DynamicBatch()
 
-    /** Noc (měsíc, hvězdy, rozsvícená okna) – přepíná se tlačítkem. */
-    @Volatile var night = false
+    /** Denní doba: 0 den, 1 západ slunce, 2 noc (měsíc, hvězdy, rozsvícená okna). */
+    @Volatile var timeOfDay = 0
 
-    /** Pohled z kabiny místo pohledu zvenku. */
     /** 0 = zvenku, 1 = z kabiny, 2 = pohled dolů (bombardér). */
     @Volatile var viewMode = 0
 
-    val cockpit: Boolean get() = viewMode == 1
+    /** Hra stojí (pauza, odpočet) – svět se nehýbe, jen se překreslí. */
+    @Volatile var paused = true
+
+    /** Akrobatický kouř sportovního letadla. */
+    @Volatile var smokeOn = false
+
+    // hodnoty platné pro celý snímek (UI vlákno je může změnit kdykoli)
+    private var vm = 0
+    private var tod = 0
+    private val cockpit: Boolean get() = vm == 1
 
     /** Cíle, body a kombo. */
     val missions = Missions(world, aircraft)
@@ -113,10 +130,46 @@ class GameRenderer(
     private val fogEnd = (radius - 0.8f) * World.CHUNK
     private val fogStart = fogEnd * 0.28f
     private val chunks = ChunkManager(world, radius)
-    private val dayFog = if (map == MapType.MOUNTAINS) floatArrayOf(0.72f, 0.81f, 0.91f) else floatArrayOf(0.76f, 0.85f, 0.93f)
-    private val nightFog = floatArrayOf(0.045f, 0.06f, 0.1f)
-    private val sun = norm(-0.42f, 0.74f, 0.52f)
-    private val moon = norm(0.35f, 0.5f, -0.79f)
+    /** Osvětlení jedné denní doby. */
+    private class SkyLight(
+        val fog: FloatArray, val dir: FloatArray, val light: FloatArray, val ambSky: FloatArray,
+        val ambGround: FloatArray, val skyColor: FloatArray, val zenith: FloatArray,
+        val sunColor: FloatArray, val halo: Float,
+        /** Jak moc svítí okna, lampy a světla dráhy (0 den … 1 noc). */
+        val nightK: Float,
+    )
+
+    private val skies = arrayOf(
+        SkyLight(
+            fog = if (map == MapType.MOUNTAINS) floatArrayOf(0.72f, 0.81f, 0.91f) else floatArrayOf(0.76f, 0.85f, 0.93f),
+            dir = norm(-0.42f, 0.74f, 0.52f), light = floatArrayOf(0.78f, 0.75f, 0.69f),
+            ambSky = floatArrayOf(0.50f, 0.58f, 0.70f), ambGround = floatArrayOf(0.30f, 0.29f, 0.27f),
+            skyColor = floatArrayOf(0.62f, 0.76f, 0.90f), zenith = floatArrayOf(0.22f, 0.45f, 0.80f),
+            sunColor = floatArrayOf(1f, 0.92f, 0.75f), halo = 1f, nightK = 0f,
+        ),
+        // západ slunce: nízké oranžové slunce, růžový opar, okna se začínají rozsvěcet
+        SkyLight(
+            fog = floatArrayOf(0.84f, 0.62f, 0.52f),
+            dir = norm(-0.80f, 0.16f, -0.58f), light = floatArrayOf(0.98f, 0.58f, 0.32f),
+            ambSky = floatArrayOf(0.34f, 0.31f, 0.44f), ambGround = floatArrayOf(0.21f, 0.16f, 0.14f),
+            skyColor = floatArrayOf(0.62f, 0.48f, 0.56f), zenith = floatArrayOf(0.17f, 0.22f, 0.46f),
+            sunColor = floatArrayOf(1f, 0.55f, 0.24f), halo = 3.5f, nightK = 0.6f,
+        ),
+        SkyLight(
+            fog = floatArrayOf(0.045f, 0.06f, 0.1f),
+            dir = norm(0.35f, 0.5f, -0.79f), light = floatArrayOf(0.16f, 0.19f, 0.27f),
+            ambSky = floatArrayOf(0.06f, 0.075f, 0.12f), ambGround = floatArrayOf(0.025f, 0.03f, 0.045f),
+            skyColor = floatArrayOf(0.05f, 0.07f, 0.12f), zenith = floatArrayOf(0.008f, 0.015f, 0.045f),
+            sunColor = floatArrayOf(0.92f, 0.94f, 1f), halo = 1f, nightK = 1f,
+        ),
+    )
+    private val sky: SkyLight get() = skies[tod]
+
+    /** Mlha uvnitř mraku (0 venku … 1 hluboko v mraku). */
+    private var cloudK = 0f
+    private val curFog = FloatArray(3)
+    private var curFogStart = 0f
+    private var curFogEnd = 0f
     private val eye = AircraftMeshes.eye(aircraft)
     private val camScale = when (aircraft) {
         AircraftType.SPORT -> 1f
@@ -164,6 +217,32 @@ class GameRenderer(
     private val decals = DynamicMesh()
     private lateinit var reticle: GpuMesh
     private val bladeYaw = atan2(World.TURBINE_DIR_X, World.TURBINE_DIR_Z)
+    private var scorchCount = -1
+    private var scorchLast: app.letadlo.game.MeshData? = null
+
+    // seznamy z načtených chunků – obnoví se jen při změně, ne každý snímek
+    private val turbines = ArrayList<Turbine>()
+    private val clouds = ArrayList<Cloud>()
+    private var cacheVersion = -1
+
+    /** Kam teď dopadne bomba (počítá se jednou za snímek). */
+    private val bombImpact = FloatArray(3)
+    private var bombImpactValid = false
+
+    // akrobatický kouř: tři stopy (levé křídlo červená, ocas bílá, pravé křídlo modrá)
+    private val smokeT = arrayOf(smokePuff(0.93f, 0.22f, 0.2f), smokePuff(0.97f, 0.97f, 0.97f), smokePuff(0.22f, 0.45f, 0.95f))
+    private val smokeSrc = arrayOf(floatArrayOf(-5.1f, 0.35f, -0.2f), floatArrayOf(0f, 0.6f, 3.9f), floatArrayOf(5.1f, 0.35f, -0.2f))
+    private val smokeN = 70
+    private val smoke = Array(3) { FloatArray(smokeN * 4).also { a -> for (i in 0 until smokeN) a[i * 4 + 3] = 99f } }
+    private var smokeHead = 0
+    private var smokeDist = 0f
+
+    private fun smokePuff(r: Float, g: Float, b: Float) = MeshBuilder(32).apply { blob(0f, 0f, 0f, 1f, 1f, 5, r, g, b) }.build()
+
+    /** Úhel pohledu prudce dolů/nahoru – za zády jsou pak vidět i chunky „za" kamerou. */
+    private var steep = false
+    private var fwdY = 0f
+    private var pullUp = false
 
     private lateinit var worldProg: GlProgram
     private lateinit var skyProg: GlProgram
@@ -216,6 +295,10 @@ class GameRenderer(
     private var impactReported = false
     private var victims = 0
 
+    companion object {
+        private const val SMOKE_LIFE = 5f
+    }
+
     private fun norm(x: Float, y: Float, z: Float): FloatArray {
         val l = sqrt(x * x + y * y + z * z)
         return floatArrayOf(x / l, y / l, z / l)
@@ -233,7 +316,18 @@ class GameRenderer(
         impactReported = false
         victims = 0
         camInit = false
+        for (a in smoke) for (i in 0 until smokeN) a[i * 4 + 3] = 99f
+        smokeDist = 0f
+        pullUp = false
+        missions.refreshObjective(flight)
     }
+
+    /** Výsledek právě probíhajícího letu (při odchodu do menu z pauzy). */
+    fun currentResult(): FlightResult = FlightResult(
+        world.map, aircraft, flight.crashReason ?: CrashReason.TERRAIN,
+        flight.airTime, flight.distance, flight.maxAltitudeAgl, flight.hasTakenOff, victims,
+        missions.score, summary(),
+    )
 
     fun release() {
         chunks.shutdown()
@@ -260,6 +354,7 @@ class GameRenderer(
         parked = world.parkedAircraft.map { Triple(it, GpuMesh(AircraftMeshes.body(it.type)), rotorMeshes(it.type)) }
         dynamic.init()
         decals.init()
+        scorchCount = -1
         reticle = GpuMesh(LifeMeshes.reticle())
         ringMesh = GpuMesh(LifeMeshes.ring())
         gateMesh = GpuMesh(LifeMeshes.gate())
@@ -289,14 +384,21 @@ class GameRenderer(
         lastNanos = now
         if (dt > 0.05f) dt = 0.05f
         if (dt < 0f) dt = 0f
+        val frameDt = dt
+        vm = viewMode
+        tod = timeOfDay.coerceIn(0, 2)
+        val running = !paused
+        if (!running) dt = 0f
         time += dt
 
-        val roll = controls.roll
-        val pitch = if (controls.calibrating) 0f else controls.pitch
-        val sub = 3
-        for (i in 0 until sub) flight.update(dt / sub, roll, pitch)
+        if (running) {
+            val roll = controls.roll
+            val pitch = if (controls.calibrating) 0f else controls.pitch
+            val sub = 3
+            for (i in 0 until sub) flight.update(dt / sub, roll, pitch)
+        }
 
-        if (flight.phase == FlightPhase.CRASHED) {
+        if (running && flight.phase == FlightPhase.CRASHED) {
             if (!impactReported) {
                 impactReported = true
                 victims = combat.explosion(flight.x, flight.y, flight.z, aircraft.blastRadius)
@@ -318,15 +420,21 @@ class GameRenderer(
             }
         }
 
+        bombImpactValid = weapon == Weapon.BOMBS && flight.phase != FlightPhase.CRASHED &&
+            combat.predictBombImpact(flight, bombImpact)
         updateCamera(dt)
-        life.update(dt, camX, camZ)
-        combat.update(dt, flight, weapon)
-        missions.update(dt, flight, combat)
-        if (aircraft.airship && flight.phase != FlightPhase.CRASHED && flight.rotorSpin > 0.3f) puffSteam(dt)
+        if (running) {
+            life.update(dt, camX, camZ)
+            combat.update(dt, flight, weapon)
+            missions.update(dt, flight, combat)
+            if (aircraft.airship && flight.phase != FlightPhase.CRASHED && flight.rotorSpin > 0.3f) puffSteam(dt)
+            updateSmoke(dt)
+        }
+        updateCloudFog(dt)
         // širší zorné pole s rychlostí – pocit rychlosti
         val speedK = ((flight.speed - 60f) / 450f).coerceIn(0f, 1f)
         val wantFov = when {
-            viewMode == 2 -> 64f
+            vm == 2 -> 64f
             aircraft.drone && cockpit -> 78f + 10f * (flight.speed / FlightModel.DRONE_DIVE)
             aircraft.drone -> 58f + 8f * (flight.speed / FlightModel.DRONE_DIVE)
             else -> 52f + 14f * speedK
@@ -345,12 +453,14 @@ class GameRenderer(
             combat.booms = 0
         }
         chunks.update(camX, camZ)
+        refreshCaches()
         buildBatch()
         render()
 
-        hudTimer += dt
+        hudTimer += frameDt
         if (hudTimer > 0.1f) {
             hudTimer = 0f
+            pullUp = running && pullUpWarning()
             listener.onHud(
                 HudState(
                     speedKmh = (flight.speed * 3.6f).toInt(),
@@ -371,14 +481,15 @@ class GameRenderer(
                     comboFraction = (missions.comboLeft / Missions.COMBO_TIME).coerceIn(0f, 1f),
                     objective = missions.objective,
                     lowFlying = missions.lowFlying,
-                    popups = missions.popups.map { it.text }.also { missions.popups.clear() },
+                    popups = ArrayList(missions.popups).also { missions.popups.clear() },
                     markers = missions.markers(),
                     steam = if (aircraft.airship) flight.steam else -1f,
                     boosting = flight.boosting,
+                    pullUp = pullUp,
                 )
             )
         }
-        mapTimer += dt
+        mapTimer += frameDt
         if (mapTimer > 0.4f) {
             mapTimer = 0f
             buildMinimap()
@@ -390,10 +501,14 @@ class GameRenderer(
     private var mapTimer = 1f
     private val mapN = 72
     private val mapRange = 3000f
+    // dva buffery na střídačku: jeden si právě kopíruje UI vlákno, do druhého se kreslí
+    private val mapBuf = arrayOf(IntArray(mapN * mapN), IntArray(mapN * mapN))
+    private var mapBufIdx = 0
 
     /** Obraz okolí z už spočítaných chunků (barvy terénu, voda, vesnice, stín svahů). */
     private fun buildMinimap() {
-        val px = IntArray(mapN * mapN)
+        val px = mapBuf[mapBufIdx]
+        mapBufIdx = 1 - mapBufIdx
         val step = mapRange * 2f / mapN
         val cx = flight.x
         val cz = flight.z
@@ -473,16 +588,17 @@ class GameRenderer(
     private fun displayBank(): Float =
         if (abs(flight.pitch) <= (PI / 2).toFloat()) flight.bank else FlightModel.wrapPi(flight.bank + PI.toFloat())
 
-    private fun planeModel(out: FloatArray) = bodyModel(out, droneLean())
+    private fun planeModel(out: FloatArray) = bodyModel(out, droneLean(), 0f, 0f, 0f)
 
     /** Dron se při rychlém letu předkloní (kamera má náklon nahoru, takže obraz zůstane rovně). */
     private fun droneLean(): Float =
         if (aircraft.drone && flight.phase == FlightPhase.AIRBORNE) 0.42f * (flight.speed / FlightModel.DRONE_DIVE) else 0f
 
-    private fun bodyModel(out: FloatArray, lean: Float) {
+    /** Matice letadla; [ox],[oy],[oz] = počátek souřadnic (kamera pro přesné vykreslení zblízka). */
+    private fun bodyModel(out: FloatArray, lean: Float, ox: Float = 0f, oy: Float = 0f, oz: Float = 0f) {
         val f = flight
         Matrix.setIdentityM(out, 0)
-        Matrix.translateM(out, 0, f.x, f.y, f.z)
+        Matrix.translateM(out, 0, f.x - ox, f.y - oy, f.z - oz)
         Matrix.rotateM(out, 0, -deg(f.heading), 0f, 1f, 0f)
         Matrix.rotateM(out, 0, deg(f.pitch - lean), 1f, 0f, 0f)
         Matrix.rotateM(out, 0, -deg(f.bank + f.flipRoll), 0f, 0f, 1f)
@@ -493,7 +609,7 @@ class GameRenderer(
     private fun updateCamera(dt: Float) {
         val f = flight
         val crashed = f.phase == FlightPhase.CRASHED
-        if (viewMode == 2 && !crashed) {
+        if (vm == 2 && !crashed) {
             bombView(dt)
             return
         }
@@ -515,6 +631,7 @@ class GameRenderer(
                 fwdX = v4[0] / hl
                 fwdZ = v4[2] / hl
             }
+            setSteep(v4[1], hl)
             v4b[0] = 0f; v4b[1] = 1f; v4b[2] = 0f; v4b[3] = 0f
             Matrix.multiplyMV(v4, 0, model, 0, v4b, 0)
             Matrix.setLookAtM(view, 0, camX, camY, camZ, lx, ly, lz, v4[0], v4[1], v4[2])
@@ -595,6 +712,7 @@ class GameRenderer(
             fwdX = dx / dl
             fwdZ = dz / dl
         }
+        setSteep(ly - camY, dl)
         // kamera se naklání s letadlem (běžně ze 40 %, v akrobacii úplně) – plynule i vzhůru nohama
         var upX = 0f
         var upY = 1f
@@ -612,6 +730,13 @@ class GameRenderer(
             view, 0, camX, camY, camZ, lx + sin(time * 37f) * sh, ly + sin(time * 29f + 1f) * sh, lz,
             upX, upY, upZ,
         )
+    }
+
+    /** Pohled víc než ~35° dolů či nahoru: ořez chunků „za zády" by dělal díry v terénu. */
+    private fun setSteep(dy: Float, horizontal: Float) {
+        val l = sqrt(dy * dy + horizontal * horizontal)
+        fwdY = if (l > 1e-4f) dy / l else 0f
+        steep = abs(fwdY) > 0.55f
     }
 
     /** Lehké chvění obrazu při rychlém letu nízko nad zemí. */
@@ -639,8 +764,8 @@ class GameRenderer(
         val ix: Float
         val iy: Float
         val iz: Float
-        if (combat.predictBombImpact(f, impact)) {
-            ix = impact[0]; iy = impact[1]; iz = impact[2]
+        if (bombImpactValid) {
+            ix = bombImpact[0]; iy = bombImpact[1]; iz = bombImpact[2]
         } else {
             ix = f.x + hx * 600f; iz = f.z + hz * 600f; iy = world.surfaceHeight(ix, iz)
         }
@@ -675,6 +800,7 @@ class GameRenderer(
             fwdX = dx / dl
             fwdZ = dz / dl
         }
+        setSteep(bombLook[1] - camY, dl)
         Matrix.setLookAtM(view, 0, camX, camY, camZ, bombLook[0], bombLook[1], bombLook[2], 0f, 1f, 0f)
         camInit = true
     }
@@ -686,7 +812,110 @@ class GameRenderer(
         val dz = z - camZ
         val d2 = dx * dx + dz * dz
         if (d2 > range * range) return false
-        return d2 < 900f || dx * fwdX + dz * fwdZ > -40f
+        return steep || d2 < 900f || dx * fwdX + dz * fwdZ > -40f
+    }
+
+    /** Elektrárny a mraky z načtených chunků – jen když se načtené chunky změní. */
+    private fun refreshCaches() {
+        if (chunks.version == cacheVersion) return
+        cacheVersion = chunks.version
+        turbines.clear()
+        clouds.clear()
+        chunks.forEachLoaded { cx, cz ->
+            val c = world.cachedContent(cx, cz)
+            if (c != null) {
+                turbines.addAll(c.turbines)
+                clouds.addAll(c.clouds)
+            }
+        }
+    }
+
+    /** Uvnitř mraku vše zbělá (v noci ztmavne) a mlha se přiblíží. */
+    private fun updateCloudFog(dt: Float) {
+        var inside = 0f
+        for (c in clouds) {
+            // chuchvalec má rovný spodek ve 37 % poloměru pod středem
+            if (camY < c.y - 0.37f * c.ry) continue
+            val ex = (camX - c.x) / c.rx
+            if (ex > 1f || ex < -1f) continue
+            val ez = (camZ - c.z) / c.rx
+            if (ez > 1f || ez < -1f) continue
+            val ey = (camY - c.y) / c.ry
+            val d = ex * ex + ey * ey + ez * ez
+            if (d < 1f) inside = max(inside, 1f - d)
+        }
+        val want = World.smoothstep(0f, 0.3f, inside)
+        cloudK += (want - cloudK) * (1f - exp(-dt * 5f))
+        if (dt == 0f && want == 0f && cloudK < 0.01f) cloudK = 0f
+        val sk = sky
+        val cr = if (tod == 2) 0.13f else if (tod == 1) 0.86f else 0.93f
+        val cg = if (tod == 2) 0.14f else if (tod == 1) 0.76f else 0.94f
+        val cb = if (tod == 2) 0.17f else if (tod == 1) 0.74f else 0.96f
+        curFog[0] = sk.fog[0] + (cr - sk.fog[0]) * cloudK
+        curFog[1] = sk.fog[1] + (cg - sk.fog[1]) * cloudK
+        curFog[2] = sk.fog[2] + (cb - sk.fog[2]) * cloudK
+        val cloudFar = 80f + 45f * camScale
+        curFogEnd = fogEnd + (cloudFar - fogEnd) * cloudK
+        curFogStart = fogStart * (1f - cloudK)
+    }
+
+    /** Akrobatická stopa kouře – kousek za každých pár metrů letu. */
+    private fun updateSmoke(dt: Float) {
+        for (a in smoke) for (i in 0 until smokeN) a[i * 4 + 3] += dt
+        val f = flight
+        if (!smokeOn || aircraft != AircraftType.SPORT || f.phase != FlightPhase.AIRBORNE) return
+        smokeDist += f.speed * dt
+        if (smokeDist < max(4f, f.speed * 0.07f)) return
+        smokeDist = 0f
+        planeModel(model2)
+        for (k in 0 until 3) {
+            val src = smokeSrc[k]
+            v4b[0] = src[0]; v4b[1] = src[1]; v4b[2] = src[2]; v4b[3] = 1f
+            Matrix.multiplyMV(v4, 0, model2, 0, v4b, 0)
+            val a = smoke[k]
+            val o = smokeHead * 4
+            a[o] = v4[0]; a[o + 1] = v4[1]; a[o + 2] = v4[2]; a[o + 3] = 0f
+        }
+        smokeHead = (smokeHead + 1) % smokeN
+    }
+
+    /**
+     * Varování před nárazem: dráha letu na příští 1,4–2,6 s (i se zatáčkou)
+     * vede pod terén a ne jako mírné klesání na přistání.
+     */
+    private fun pullUpWarning(): Boolean {
+        val f = flight
+        if (aircraft.vertical || f.phase != FlightPhase.AIRBORNE || f.airTime < 2f) return false
+        val horizon = when (aircraft) {
+            AircraftType.FIGHTER -> 1.4f
+            AircraftType.SPORT -> 2f
+            else -> 2.6f
+        }
+        val cp = cos(f.pitch)
+        val hs = f.speed * cp
+        val turn = if (abs(f.bank) < 1.6f) {
+            FlightModel.rad(aircraft.maxTurnDeg) * sin(f.bank) /
+                sin(FlightModel.rad(aircraft.maxBankDeg)).coerceAtLeast(0.2f) * if (cp >= 0f) 1f else -1f
+        } else 0f
+        val agl = f.altitudeAgl
+        var px = f.x
+        var pz = f.z
+        var h = f.heading
+        val steps = 6
+        val st = horizon / steps
+        for (k in 1..steps) {
+            h += turn * st
+            px += sin(h) * hs * st
+            pz -= cos(h) * hs * st
+            val t = st * k
+            val clearance = f.y + f.verticalSpeed * t - aircraft.gearHeight - world.surfaceHeight(px, pz)
+            if (clearance < 2f) {
+                // mírný sestup na dráhu je přistání, ne nebezpečí
+                if (world.onRunway(px, pz) && f.verticalSpeed > -6f) return false
+                return (agl - clearance) / t > 5f
+            }
+        }
+        return false
     }
 
     private fun buildBatch() {
@@ -713,13 +942,23 @@ class GameRenderer(
                     -b.heading, 0f, sin(b.bob) * 0.05f)
             }
         }
-        chunks.forEachLoaded { cx, cz ->
-            for (t in world.content(cx, cz).turbines) {
-                if (!near(t.x, t.z, 3500f)) continue
-                batch.add(
-                    bladesT, t.x + World.TURBINE_DIR_X * 4.5f, t.y + t.hubHeight, t.z + World.TURBINE_DIR_Z * 4.5f,
-                    bladeYaw, 0f, time * 1.3f + t.phase,
-                )
+        for (t in turbines) {
+            if (!near(t.x, t.z, 3500f)) continue
+            batch.add(
+                bladesT, t.x + World.TURBINE_DIR_X * 4.5f, t.y + t.hubHeight, t.z + World.TURBINE_DIR_Z * 4.5f,
+                bladeYaw, 0f, time * 1.3f + t.phase,
+            )
+        }
+        // akrobatický kouř: roste, stoupá a na konci se rozplyne
+        for (k in 0 until 3) {
+            val a = smoke[k]
+            for (i in 0 until smokeN) {
+                val age = a[i * 4 + 3]
+                if (age > SMOKE_LIFE) continue
+                val u = age / SMOKE_LIFE
+                val size = (0.8f + 1.9f * sqrt(u)) * (1f - World.smoothstep(0.75f, 1f, u))
+                if (size < 0.05f || !near(a[i * 4], a[i * 4 + 2], 2500f)) continue
+                batch.add(smokeT[k], a[i * 4], a[i * 4 + 1] + age * 0.35f, a[i * 4 + 2], age * 0.7f + i, 0f, 0f, size)
             }
         }
         // cíle misí
@@ -766,52 +1005,59 @@ class GameRenderer(
         }
         dynamic.upload(batch)
 
-        decalBatch.clear()
-        for (m in combat.scorches) decalBatch.addMatrix(m, noRotation, 0f, 0f, 0f)
-        decals.upload(decalBatch)
+        // spálená zem se mění jen po výbuchu – nahrává se jen tehdy
+        val sc = combat.scorches
+        val last = sc.lastOrNull()
+        if (sc.size != scorchCount || last !== scorchLast) {
+            scorchCount = sc.size
+            scorchLast = last
+            decalBatch.clear()
+            for (m in sc) decalBatch.addMatrix(m, noRotation, 0f, 0f, 0f)
+            decals.upload(decalBatch)
+        }
     }
 
     // ------------------------------------------------------------------ vykreslení
 
+    private val spot = FloatArray(7)
+
     private fun setLighting(p: GlProgram) {
-        val n = night
-        val fog = if (n) nightFog else dayFog
-        val l = if (n) moon else sun
+        val sk = sky
+        val l = sk.dir
         p.set("uSunDir", l[0], l[1], l[2])
-        p.set("uFogColor", fog[0], fog[1], fog[2])
-        p.set("uFog", fogStart, fogEnd)
-        p.set("uNight", if (n) 1f else 0f)
-        if (n) {
-            p.set("uLightColor", 0.16f, 0.19f, 0.27f)
-            p.set("uAmbSky", 0.06f, 0.075f, 0.12f)
-            p.set("uAmbGround", 0.025f, 0.03f, 0.045f)
-            p.set("uSkyColor", 0.05f, 0.07f, 0.12f)
-        } else {
-            p.set("uLightColor", 0.78f, 0.75f, 0.69f)
-            p.set("uAmbSky", 0.50f, 0.58f, 0.70f)
-            p.set("uAmbGround", 0.30f, 0.29f, 0.27f)
-            p.set("uSkyColor", 0.62f, 0.76f, 0.90f)
-        }
+        p.set("uFogColor", curFog[0], curFog[1], curFog[2])
+        p.set("uFog", curFogStart, curFogEnd)
+        p.set("uNight", sk.nightK)
+        p.set("uLightColor", sk.light[0], sk.light[1], sk.light[2])
+        p.set("uAmbSky", sk.ambSky[0], sk.ambSky[1], sk.ambSky[2])
+        p.set("uAmbGround", sk.ambGround[0], sk.ambGround[1], sk.ambGround[2])
+        p.set("uSkyColor", sk.skyColor[0], sk.skyColor[1], sk.skyColor[2])
         val f = flight
-        if (n && f.phase != FlightPhase.CRASHED) {
+        if (tod > 0 && f.phase != FlightPhase.CRASHED) {
             // přistávací světlo míří kousek pod osu letadla
             planeModel(model2)
             v4b[0] = 0f; v4b[1] = -0.5f; v4b[2] = -3f * camScale; v4b[3] = 1f
             Matrix.multiplyMV(v4, 0, model2, 0, v4b, 0)
-            p.set("uSpot", v4[0], v4[1], v4[2], 1.8f)
+            spot[0] = v4[0]; spot[1] = v4[1]; spot[2] = v4[2]; spot[3] = if (tod == 2) 1.8f else 0.9f
             v4b[0] = 0f; v4b[1] = -0.22f; v4b[2] = -1f; v4b[3] = 0f
             Matrix.multiplyMV(v4, 0, model2, 0, v4b, 0)
             val l2 = sqrt(v4[0] * v4[0] + v4[1] * v4[1] + v4[2] * v4[2])
-            p.set("uSpotDir", v4[0] / l2, v4[1] / l2, v4[2] / l2)
+            spot[4] = v4[0] / l2; spot[5] = v4[1] / l2; spot[6] = v4[2] / l2
         } else {
-            p.set("uSpot", 0f, 0f, 0f, 0f)
-            p.set("uSpotDir", 0f, -1f, 0f)
+            spot[0] = 0f; spot[1] = 0f; spot[2] = 0f; spot[3] = 0f
+            spot[4] = 0f; spot[5] = -1f; spot[6] = 0f
         }
+        applySpot(p)
+    }
+
+    private fun applySpot(p: GlProgram) {
+        p.set("uSpot", spot[0], spot[1], spot[2], spot[3])
+        p.set("uSpotDir", spot[4], spot[5], spot[6])
     }
 
     private fun render() {
-        val n = night
-        val fog = if (n) nightFog else dayFog
+        val sk = sky
+        val fog = curFog
         GLES30.glClearColor(fog[0], fog[1], fog[2], 1f)
         GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT or GLES30.GL_DEPTH_BUFFER_BIT)
         Matrix.multiplyMM(viewProj, 0, proj, 0, view, 0)
@@ -825,11 +1071,16 @@ class GameRenderer(
         GLES30.glDepthMask(false)
         skyProg.use()
         skyProg.setMatrix("uInvViewProj", invSky)
-        val l = if (n) moon else sun
+        val l = sk.dir
         skyProg.set("uSunDir", l[0], l[1], l[2])
         skyProg.set("uFogColor", fog[0], fog[1], fog[2])
-        if (n) skyProg.set("uZenith", 0.008f, 0.015f, 0.045f) else skyProg.set("uZenith", 0.22f, 0.45f, 0.80f)
-        skyProg.set("uNight", if (n) 1f else 0f)
+        // v mraku je i obloha bílá (zenit se slije s mlhou)
+        val z = sk.zenith
+        skyProg.set("uZenith", z[0] + (fog[0] - z[0]) * cloudK, z[1] + (fog[1] - z[1]) * cloudK, z[2] + (fog[2] - z[2]) * cloudK)
+        // hvězdy a měsíc nejsou z mraku vidět
+        skyProg.set("uNight", if (cloudK > 0.5f) min(sk.nightK, 0.5f) else sk.nightK)
+        skyProg.set("uSunColor", sk.sunColor[0] * (1f - cloudK), sk.sunColor[1] * (1f - cloudK), sk.sunColor[2] * (1f - cloudK))
+        skyProg.set("uHalo", sk.halo)
         GLES30.glBindVertexArray(skyVao)
         GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, 3)
         GLES30.glEnable(GLES30.GL_DEPTH_TEST)
@@ -853,14 +1104,14 @@ class GameRenderer(
         p.set("uTint", 1f, 1f, 1f, 1f)
         p.set("uTime", time)
 
-        val maxDist = fogEnd + World.CHUNK
+        val maxDist = curFogEnd + World.CHUNK
         p.set("uMode", Shaders.MODE_TERRAIN)
-        chunks.drawTerrain(camX, camZ, fwdX, fwdZ, 1700f, maxDist)
+        chunks.drawTerrain(camX, camZ, fwdX, fwdZ, 1700f, maxDist, steep)
 
         p.set("uMode", Shaders.MODE_OBJECTS)
-        chunks.drawObjects(camX, camZ, fwdX, fwdZ, 2300f, maxDist)
+        chunks.drawObjects(camX, camZ, fwdX, fwdZ, 2300f, maxDist, steep)
         airport.draw()
-        chunks.drawClouds(camX, camZ, fwdX, fwdZ, maxDist)
+        chunks.drawClouds(camX, camZ, fwdX, fwdZ, maxDist, steep)
 
         p.set("uMode", Shaders.MODE_WATER)
         Matrix.setIdentityM(model, 0)
@@ -888,10 +1139,18 @@ class GameRenderer(
         val crashed = f.phase == FlightPhase.CRASHED
         val inCockpit = cockpit && !crashed
         if (!inCockpit && (!crashed || crashTime < 0.12f)) {
-            planeModel(model)
+            // vlastní letadlo v souřadnicích kolem kamery (malá čísla) – daleko od letiště
+            // by se jinak kvůli přesnosti čísel třáslo
+            bodyModel(model, droneLean(), camX, camY, camZ)
+            p.setMatrix("uViewProj", skyVP)
+            p.set("uCamPos", 0f, 0f, 0f)
+            p.set("uSpot", 0f, 0f, 0f, 0f)
             p.setMatrix("uModel", model)
             body.draw()
             drawRotors(p, rotors, f.propeller)
+            p.setMatrix("uViewProj", viewProj)
+            p.set("uCamPos", camX, camY, camZ)
+            applySpot(p)
         }
 
         GLES30.glEnable(GLES30.GL_BLEND)
@@ -909,13 +1168,10 @@ class GameRenderer(
         // stín pod letadlem
         val agl = f.altitudeAgl
         if (!crashed && agl < 220f) {
-            val gy = world.surfaceHeight(f.x, f.z)
-            Matrix.setIdentityM(model, 0)
-            Matrix.translateM(model, 0, f.x, gy + 0.2f, f.z)
-            Matrix.rotateM(model, 0, -deg(f.heading), 0f, 1f, 0f)
+            shadowModel(f.x, f.z, f.heading)
             p.setMatrix("uModel", model)
             p.set("uMode", Shaders.MODE_SHADOW)
-            p.set("uTint", 0f, 0f, 0f, 0.38f * (1f - agl / 220f) * if (n) 0.35f else 1f)
+            p.set("uTint", 0f, 0f, 0f, 0.38f * (1f - agl / 220f) * when (tod) { 2 -> 0.35f; 1 -> 0.7f; else -> 1f })
             GLES30.glEnable(GLES30.GL_POLYGON_OFFSET_FILL)
             GLES30.glPolygonOffset(-2f, -4f)
             shadow.draw()
@@ -929,9 +1185,41 @@ class GameRenderer(
         GLES30.glDisable(GLES30.GL_BLEND)
 
         if (inCockpit) drawCockpit(p)
-        if (weapon != app.letadlo.game.Weapon.NONE && !crashed) drawReticle(p)
+        if (weapon != Weapon.NONE && !crashed) drawReticle(p)
         if (!crashed) drawMarkers(p)
         GLES30.glBindVertexArray(0)
+    }
+
+    /** Stín leží na svahu: osa Y podle normály terénu, příď ve směru letu. */
+    private fun shadowModel(x: Float, z: Float, heading: Float) {
+        val gy = world.surfaceHeight(x, z)
+        var nx = 0f
+        var ny = 1f
+        var nz = 0f
+        if (world.groundHeight(x, z) > World.SEA_LEVEL) {
+            val e = 3f
+            val hx = world.groundHeight(x + e, z) - world.groundHeight(x - e, z)
+            val hz = world.groundHeight(x, z + e) - world.groundHeight(x, z - e)
+            nx = -hx / (2f * e); nz = -hz / (2f * e)
+            val l = sqrt(nx * nx + 1f + nz * nz)
+            nx /= l; ny = 1f / l; nz /= l
+        }
+        // dozadu (+Z modelu) = proti směru letu, promítnuté do roviny svahu
+        var bx = -sin(heading)
+        var by = 0f
+        var bz = cos(heading)
+        val d = bx * nx + bz * nz
+        bx -= nx * d; by -= ny * d; bz -= nz * d
+        val bl = sqrt(bx * bx + by * by + bz * bz).coerceAtLeast(1e-4f)
+        bx /= bl; by /= bl; bz /= bl
+        // doprava = Y × Z
+        val rx = ny * bz - nz * by
+        val ry = nz * bx - nx * bz
+        val rz = nx * by - ny * bx
+        model[0] = rx; model[1] = ry; model[2] = rz; model[3] = 0f
+        model[4] = nx; model[5] = ny; model[6] = nz; model[7] = 0f
+        model[8] = bx; model[9] = by; model[10] = bz; model[11] = 0f
+        model[12] = x + nx * 0.25f; model[13] = gy + ny * 0.25f; model[14] = z + nz * 0.25f; model[15] = 1f
     }
 
     private fun drawRotors(p: GlProgram, list: List<Pair<RotorSpec, GpuMesh>>, turns: Float) {
@@ -966,7 +1254,7 @@ class GameRenderer(
         Matrix.rotateM(rot, 0, deg(f.pitch), 1f, 0f, 0f)
         Matrix.rotateM(rot, 0, -deg(f.bank), 0f, 0f, 1f)
         Matrix.transposeM(rotT, 0, rot, 0)
-        val l = if (night) moon else sun
+        val l = sky.dir
         v4b[0] = l[0]; v4b[1] = l[1]; v4b[2] = l[2]; v4b[3] = 0f
         Matrix.multiplyMV(v4, 0, rotT, 0, v4b, 0)
         p.set("uSunDir", v4[0], v4[1], v4[2])
@@ -1038,7 +1326,10 @@ class GameRenderer(
         GLES30.glDisable(GLES30.GL_DEPTH_TEST)
         GLES30.glEnable(GLES30.GL_BLEND)
         GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
-        val nextGear = missions.goals.filter { it.kind == GoalKind.GEAR }.minOfOrNull { it.order } ?: -1
+        var nextGear = Int.MAX_VALUE
+        for (g in missions.goals) if (g.kind == GoalKind.GEAR && g.order < nextGear) nextGear = g.order
+        // značky za dalekou ořezovou rovinou se přisunou ke kameře (na obrazovce vypadají stejně)
+        val far = fogEnd * 0.9f
         for (g in missions.goals) {
             if (g.dead || g.preview) continue
             if (g.kind == GoalKind.GEAR && g.order != nextGear) continue
@@ -1056,12 +1347,13 @@ class GameRenderer(
             val dz = g.z - camZ
             val d = sqrt(dx * dx + dy * dy + dz * dz)
             if (d < 40f) continue
-            val s = d * 0.017f
+            val k = if (d > far) far / d else 1f
+            val s = d * k * 0.017f
             Matrix.setIdentityM(model, 0)
             model[0] = view[0] * s; model[1] = view[4] * s; model[2] = view[8] * s
             model[4] = view[1] * s; model[5] = view[5] * s; model[6] = view[9] * s
             model[8] = view[2] * s; model[9] = view[6] * s; model[10] = view[10] * s
-            model[12] = g.x; model[13] = my; model[14] = g.z
+            model[12] = camX + dx * k; model[13] = camY + dy * k; model[14] = camZ + dz * k
             p.setMatrix("uModel", model)
             when (g.kind) {
                 GoalKind.RING -> p.set("uTint", 1f, 0.82f, 0.2f, 0.85f)
@@ -1086,7 +1378,7 @@ class GameRenderer(
         p.setMatrix("uViewProj", viewProj)
         p.set("uCamPos", camX, camY, camZ)
         Matrix.setIdentityM(model, 0)
-        if (weapon == app.letadlo.game.Weapon.CANNON) {
+        if (weapon == Weapon.CANNON) {
             // dělo: kde bude koule za 2,4 s (oblouk dolů)
             combat.predictCannon(f, 2.4f, impact)
             val dx = impact[0] - camX
@@ -1097,16 +1389,22 @@ class GameRenderer(
             model[4] = view[1] * s; model[5] = view[5] * s; model[6] = view[9] * s
             model[8] = view[2] * s; model[9] = view[6] * s; model[10] = view[10] * s
             model[12] = impact[0]; model[13] = impact[1]; model[14] = impact[2]
-        } else if (weapon == app.letadlo.game.Weapon.BOMBS) {
-            // bombardér: kruh na zemi tam, kam by teď bomba dopadla (velikost = dosah ničení)
-            if (!combat.predictBombImpact(f, impact)) return
-            val s = Combat.BOMB_BLAST * 0.42f
+        } else if (weapon == Weapon.BOMBS) {
+            // bombardér: kruh na zemi tam, kam by teď bomba dopadla (velikost = dosah ničení);
+            // daleko za ořezovou rovinou se přisune ke kameře, na obrazovce vypadá stejně
+            if (!bombImpactValid) return
+            val dx = bombImpact[0] - camX
+            val dy = bombImpact[1] + 1f - camY
+            val dz = bombImpact[2] - camZ
+            val d = sqrt(dx * dx + dy * dy + dz * dz)
+            val k = if (d > fogEnd * 0.9f) fogEnd * 0.9f / d else 1f
+            val s = Combat.BOMB_BLAST * 0.42f * k
             model[0] = s
             model[5] = 0f
             model[6] = -s
             model[9] = s
             model[10] = 0f
-            model[12] = impact[0]; model[13] = impact[1] + 1f; model[14] = impact[2]
+            model[12] = camX + dx * k; model[13] = camY + dy * k; model[14] = camZ + dz * k
         } else {
             val d = 900f
             val cp = cos(f.pitch)
@@ -1124,8 +1422,9 @@ class GameRenderer(
             model[12] = ax; model[13] = ay; model[14] = az
         }
         p.setMatrix("uModel", model)
-        p.set("uMode", Shaders.MODE_EFFECT)
-        if (weapon == app.letadlo.game.Weapon.CANNON) p.set("uTint", 1f, 0.62f, 0.22f, 0.8f) else p.set("uTint", 0.35f, 1f, 0.45f, 0.72f)
+        // bez mlhy – zaměřovač musí být vidět i na dálku a v oparu
+        p.set("uMode", Shaders.MODE_GLOW)
+        if (weapon == Weapon.CANNON) p.set("uTint", 1f, 0.62f, 0.22f, 0.8f) else p.set("uTint", 0.35f, 1f, 0.45f, 0.72f)
         GLES30.glDisable(GLES30.GL_DEPTH_TEST)
         GLES30.glEnable(GLES30.GL_BLEND)
         GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
@@ -1153,7 +1452,7 @@ class GameRenderer(
             if (a <= 0.01f) continue
             val drift = i * 2.3f
             ballAt(p, bx + sin(i * 2.1f) * drift * s, by + 4f + st * 7f + i * 2f, bz + cos(i * 1.7f) * drift * s, (6f + st * 4.5f) * s)
-            if (night) p.set("uTint", 0.12f, 0.1f, 0.09f, a) else p.set("uTint", 0.22f, 0.21f, 0.2f, a)
+            if (tod == 2) p.set("uTint", 0.12f, 0.1f, 0.09f, a) else p.set("uTint", 0.22f, 0.21f, 0.2f, a)
             ball.draw()
         }
     }

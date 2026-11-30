@@ -109,6 +109,19 @@ class FlightModel(val world: World, val type: AircraftType = AircraftType.SPORT)
     /** Brzdění na zemi (dopravní letadlo po dokončeném letu). */
     var brake = false
 
+    /** Kurz, na který se stojící letadlo na dráze otočí (pojíždění před dalším vzletem); NaN = nic. */
+    var taxiTarget = Float.NaN
+
+    /**
+     * Skutečný směr letu: v půlce loopingu (nos přes svislici) míří uložený kurz
+     * opačně, než kam letadlo letí.
+     */
+    val travelHeading: Float get() = if (cos(pitch) < 0f) wrapPi(heading + PI.toFloat()) else heading
+
+    /** Kurz podél dráhy tím směrem, kde zbývá víc dráhy (na další rozjezd). */
+    fun bestTakeoffHeading(): Float =
+        if (z + World.RUNWAY_HALF_LENGTH >= World.RUNWAY_HALF_LENGTH - z) 0f else PI.toFloat()
+
     /** Pára vzducholodi 0..1 – tlačítkem se z ní zrychluje, ozubená kola ji doplňují. */
     var steam = 1f; private set
 
@@ -176,6 +189,11 @@ class FlightModel(val world: World, val type: AircraftType = AircraftType.SPORT)
         loops = 0
         rollAcc = 0f
         loopAcc = 0f
+        // po restartu nesmí zůstat staré přistání (mise by ho započítaly znovu)
+        landings = 0
+        touchdownVs = 0f
+        lastLandingOnRunway = false
+        taxiTarget = Float.NaN
     }
 
     /** Umístí letadlo rovnou do vzduchu (pro testy). */
@@ -238,6 +256,17 @@ class FlightModel(val world: World, val type: AircraftType = AircraftType.SPORT)
     // ------------------------------------------------------------------ letadla
 
     private fun updateGround(dt: Float, p: Float) {
+        if (!taxiTarget.isNaN() && speed < 3f) {
+            // pomalé otočení na místě do osy dráhy
+            val d = wrapPi(taxiTarget - heading)
+            val turn = rad(70f) * dt
+            if (abs(d) <= turn) {
+                heading = taxiTarget
+                taxiTarget = Float.NaN
+            } else {
+                heading = wrapPi(heading + sign(d) * turn)
+            }
+        }
         val accel = if (brake) -7f else type.groundThrust - type.drag * speed * speed - ROLL_FRICTION
         speed = max(0f, speed + accel * dt)
         bank = approach(bank, 0f, dt, 6f)
@@ -356,10 +385,37 @@ class FlightModel(val world: World, val type: AircraftType = AircraftType.SPORT)
         speed = approach(speed, 0f, dt, 1.5f)
         bank = approach(bank, 0f, dt, 6f)
         pitch = approach(pitch, 0f, dt, 4f)
+        val base = y - type.gearHeight
         x += sin(heading) * speed * dt
         z -= cos(heading) * speed * dt
-        y = landingHeight() + type.gearHeight
+        val lh = landingHeight()
+        if (lh > base + 1.2f) {
+            // ve skluzu narazil do zdi – nevyskočí na střechu
+            crash(CrashReason.BUILDING)
+            return
+        }
+        if (lh < base - 1.5f) {
+            // sjel ze střechy – zase letí
+            phase = FlightPhase.AIRBORNE
+            verticalSpeed = 0f
+            return
+        }
+        y = lh + type.gearHeight
         verticalSpeed = 0f
+        if (speed > 1f) {
+            // klouže po zemi – stromy a sloupy elektráren pořád překáží
+            val hit = when {
+                type.airship -> airshipHit()
+                type.drone -> world.hitObstacle(x, y, z, type.radius)
+                else -> world.hitObstacle(x, y + 1.5f, z, 3f)
+            }
+            when (hit) {
+                ObstacleKind.BUILDING -> { crash(CrashReason.BUILDING); return }
+                ObstacleKind.TREE -> { crash(CrashReason.TREE); return }
+                ObstacleKind.TURBINE -> { crash(CrashReason.TURBINE); return }
+                null -> Unit
+            }
+        }
         if (rotorSpin >= 1f && p > HELI_HOLD) {
             phase = FlightPhase.AIRBORNE
             hasTakenOff = true
@@ -378,8 +434,8 @@ class FlightModel(val world: World, val type: AircraftType = AircraftType.SPORT)
         if (y > type.ceiling) targetVy = min(targetVy, -1f)
         verticalSpeed = approach(verticalSpeed, targetVy, dt, 3.2f)
 
-        // u země se vrtulník vznáší a jen pomalu popojíždí, výš zrychlí na cestovní rychlost
-        val agl = altitudeAgl
+        // u země (i nad střechou) se vrtulník vznáší a jen pomalu popojíždí, výš zrychlí
+        val agl = heightAboveLanding()
         val targetSpeed = type.maxSpeed * World.smoothstep(2f, 25f, agl)
         speed = approach(speed, targetSpeed, dt, 0.35f)
 
@@ -414,7 +470,7 @@ class FlightModel(val world: World, val type: AircraftType = AircraftType.SPORT)
         verticalSpeed = approach(verticalSpeed, targetVy, dt, 1.1f)
 
         val cruise = if (boosting) AIRSHIP_BOOST else type.maxSpeed
-        val targetSpeed = cruise * World.smoothstep(3f, 20f, altitudeAgl)
+        val targetSpeed = cruise * World.smoothstep(3f, 20f, heightAboveLanding())
         speed = approach(speed, targetSpeed, dt, if (boosting) 0.6f else 0.3f)
 
         heading += maxTurn * (bank / maxBank) * dt
@@ -481,6 +537,9 @@ class FlightModel(val world: World, val type: AircraftType = AircraftType.SPORT)
 
     private fun lerpF(a: Float, b: Float, t: Float) = a + (b - a) * t
 
+    /** Výška nad místem, kam by svislý stroj dosedl (terén nebo střecha) – nad střechou jde zpomalit. */
+    private fun heightAboveLanding(): Float = y - landingHeight() - type.gearHeight
+
     /** Kam může dosednout: terén, u vrtulníku i rovné střechy. */
     private fun landingHeight(): Float {
         val gh = max(world.groundHeight(x, z), World.SEA_LEVEL)
@@ -497,10 +556,20 @@ class FlightModel(val world: World, val type: AircraftType = AircraftType.SPORT)
             crash(CrashReason.WATER)
             return
         }
+        if (roof != null && y - type.gearHeight < roof - 2.5f) {
+            // do budovy vletěl ze strany (hluboko pod střechou) – na střechu se nepřenese
+            crash(CrashReason.BUILDING)
+            return
+        }
         if (y - type.gearHeight <= gh) {
-            val gentle = verticalSpeed > -4.5f && abs(bank) < rad(15f) && (heli || pitch > -rad(8f))
+            // svislé stroje musí dosednout pomalu, zpříma a ne uprostřed salta
+            val upright = abs(bank) < rad(15f) && if (heli) abs(pitch) < rad(35f) else pitch > -rad(8f)
+            val slowEnough = !heli || speed * abs(cos(pitch)) <= verticalTouchdownSpeed
+            val gentle = verticalSpeed > -4.5f && upright && slowEnough && flipTime <= 0f
             if (gentle && (heli || world.onRunway(x, z))) {
                 // přistání – letadlo pokračuje po dráze (motor táhne dál), vrtulník stojí
+                flipTime = 0f
+                flipRoll = 0f
                 touchdownVs = verticalSpeed
                 lastLandingOnRunway = world.onRunway(x, z)
                 landings++
@@ -527,6 +596,14 @@ class FlightModel(val world: World, val type: AircraftType = AircraftType.SPORT)
             ObstacleKind.TURBINE -> crash(CrashReason.TURBINE)
             null -> Unit
         }
+    }
+
+    /** Nejvyšší vodorovná rychlost, při které svislý stroj ještě přistane (m/s). */
+    private val verticalTouchdownSpeed = when (type) {
+        AircraftType.HELICOPTER -> 25f
+        AircraftType.AIRSHIP -> 22f
+        AircraftType.DRONE -> 30f
+        else -> Float.MAX_VALUE
     }
 
     private fun crash(reason: CrashReason) {

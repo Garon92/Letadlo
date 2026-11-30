@@ -62,6 +62,20 @@ object Records {
         prefs(c).edit().putInt("sensitivity", v).apply()
     }
 
+    /** Krátké zavibrování při úspěchu a havárii. */
+    fun vibrate(c: Context): Boolean = prefs(c).getBoolean("vibrate", true)
+
+    fun setVibrate(c: Context, v: Boolean) {
+        prefs(c).edit().putBoolean("vibrate", v).apply()
+    }
+
+    /** Návod k ovládání se ukáže jen při úplně prvním letu. */
+    fun tutorialSeen(c: Context): Boolean = prefs(c).getBoolean("tutorial_seen", false)
+
+    fun setTutorialSeen(c: Context) {
+        prefs(c).edit().putBoolean("tutorial_seen", true).apply()
+    }
+
     fun invertPitch(c: Context): Boolean = prefs(c).getBoolean("invert_pitch", false)
 
     fun setInvertPitch(c: Context, v: Boolean) {

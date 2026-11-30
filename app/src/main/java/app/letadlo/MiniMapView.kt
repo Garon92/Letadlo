@@ -23,6 +23,8 @@ class MiniMapView @JvmOverloads constructor(
     attrs: AttributeSet? = null,
 ) : View(context, attrs) {
 
+    /** Tloušťky čar a velikosti teček v dp – na hustých displejích by jinak byly titěrné. */
+    private val dp = context.resources.displayMetrics.density
     private var bitmap: Bitmap? = null
     private var capX = 0f
     private var capZ = 0f
@@ -37,18 +39,18 @@ class MiniMapView @JvmOverloads constructor(
     private val rim = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.argb(200, 255, 255, 255)
         style = Paint.Style.STROKE
-        strokeWidth = 3f
+        strokeWidth = 1.5f * dp
     }
     private val runway = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.argb(230, 240, 240, 240)
-        strokeWidth = 5f
+        strokeWidth = 2.2f * dp
         strokeCap = Paint.Cap.ROUND
     }
     private val plane = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(255, 210, 60) }
     private val planeEdge = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.argb(200, 0, 0, 0)
         style = Paint.Style.STROKE
-        strokeWidth = 2f
+        strokeWidth = 1f * dp
     }
     private val north = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.WHITE
@@ -99,7 +101,7 @@ class MiniMapView @JvmOverloads constructor(
     override fun onDraw(canvas: Canvas) {
         val cx = width / 2f
         val cy = height / 2f
-        val r = min(cx, cy) - 2f
+        val r = min(cx, cy) - 1f * dp
         clip.reset()
         clip.addCircle(cx, cy, r, Path.Direction.CW)
         canvas.drawCircle(cx, cy, r, bg)
@@ -138,12 +140,12 @@ class MiniMapView @JvmOverloads constructor(
                 var mx = (wx * ch + wz * shh) * pxPerM
                 var my = (-wx * shh + wz * ch) * pxPerM
                 val len = kotlin.math.sqrt(mx * mx + my * my)
-                val edge = r - 7f
+                val edge = r - 3.5f * dp
                 val outside = len > edge
                 if (outside) { mx = mx / len * edge; my = my / len * edge }
                 markerPaint.color = markerColor(kind)
-                canvas.drawCircle(cx + mx, cy + my, if (outside) 6f else 5f, markerPaint)
-                if (outside) canvas.drawCircle(cx + mx, cy + my, 6f, planeEdge)
+                canvas.drawCircle(cx + mx, cy + my, if (outside) 3f * dp else 2.6f * dp, markerPaint)
+                if (outside) canvas.drawCircle(cx + mx, cy + my, 3f * dp, planeEdge)
             }
         }
         // letadlo uprostřed míří vždy nahoru

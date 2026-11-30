@@ -53,7 +53,8 @@ class MissionsTest {
         val cx = (b.minX + b.maxX) / 2f
         val cz = (b.minZ + b.maxZ) / 2f
         val f = FlightModel(w, AircraftType.HELICOPTER)
-        f.placeInAir(cx, b.top + f.gearHeight + 8f, cz, 0f, 0f)
+        // nad nejvyšší střechou v místě (budova může mít nástavbu)
+        f.placeInAir(cx, w.roofTop(cx, cz)!! + f.gearHeight + 3f, cz, 0f, 0f)
         var t = 0f
         while (t < 15f && f.phase == FlightPhase.AIRBORNE) {
             f.update(dt, 0f, -0.25f)

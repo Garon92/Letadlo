@@ -3,7 +3,9 @@ package app.letadlo
 import android.app.Activity
 import android.content.Intent
 import android.os.Bundle
+import android.os.SystemClock
 import android.view.View
+import android.view.ViewGroup
 import android.util.TypedValue
 import android.view.Gravity
 import android.widget.CheckBox
@@ -18,6 +20,8 @@ class MainActivity : Activity() {
 
     private val chips = ArrayList<TextView>()
     private var selected = AircraftType.SPORT
+    /** Čas posledního spuštění letu – dvojí klepnutí nesmí otevřít dvě hry naráz. */
+    private var launchedAt = 0L
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -84,11 +88,46 @@ class MainActivity : Activity() {
         val sound = findViewById<CheckBox>(R.id.sound)
         sound.isChecked = Records.sound(this)
         sound.setOnCheckedChangeListener { _, checked -> Records.setSound(this, checked) }
+
+        val vibrate = findViewById<CheckBox>(R.id.vibrate)
+        vibrate.isChecked = Records.vibrate(this)
+        vibrate.setOnCheckedChangeListener { _, checked -> Records.setVibrate(this, checked) }
+
+        // na nízkém displeji nebo s velkým písmem se z karet map vynechají popisky (a případně ikony)
+        val cards = findViewById<ViewGroup>(R.id.mapCards)
+        cards.addOnLayoutChangeListener { _, _, top, _, bottom, _, oldTop, _, oldBottom ->
+            if (bottom - top != oldBottom - oldTop) cards.post { fitCards(cards) }
+        }
     }
 
     override fun onResume() {
         super.onResume()
+        launchedAt = 0L
         refreshRecords()
+    }
+
+    private fun fitCards(row: ViewGroup) {
+        val cards = (0 until row.childCount).map { row.getChildAt(it) as ViewGroup }
+        if (cards.isEmpty() || cards[0].height <= 0) return
+        for (c in cards) for (tag in arrayOf("emoji", "desc")) c.findViewWithTag<View>(tag)?.visibility = View.VISIBLE
+        for (tag in arrayOf("desc", "emoji")) {
+            if (cards.all { contentHeight(it) <= it.height - it.paddingTop - it.paddingBottom }) return
+            for (c in cards) c.findViewWithTag<View>(tag)?.visibility = View.GONE
+        }
+    }
+
+    private fun contentHeight(card: ViewGroup): Int {
+        var h = 0
+        val w = View.MeasureSpec.makeMeasureSpec(card.width, View.MeasureSpec.AT_MOST)
+        val free = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+        for (i in 0 until card.childCount) {
+            val v = card.getChildAt(i)
+            if (v.visibility == View.GONE) continue
+            v.measure(w, free)
+            val lp = v.layoutParams as? ViewGroup.MarginLayoutParams
+            h += v.measuredHeight + (lp?.topMargin ?: 0) + (lp?.bottomMargin ?: 0)
+        }
+        return h
     }
 
     private fun refreshRecords() {
@@ -111,6 +150,9 @@ class MainActivity : Activity() {
 
     private fun bind(id: Int, map: MapType) {
         findViewById<View>(id).setOnClickListener {
+            val now = SystemClock.elapsedRealtime()
+            if (now - launchedAt < 1500L) return@setOnClickListener
+            launchedAt = now
             startActivity(
                 Intent(this, GameActivity::class.java)
                     .putExtra(GameActivity.EXTRA_MAP, map.name)

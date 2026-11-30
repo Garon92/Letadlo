@@ -73,6 +73,27 @@ class EngineSound(private val type: AircraftType = AircraftType.SPORT) {
         smallBoomRequested = true
     }
 
+    companion object {
+        const val CHIME_SMALL = 1
+        const val CHIME_BIG = 2
+        const val CHIME_BAD = 3
+        const val CHIME_COUNT = 4
+        const val CHIME_GO = 5
+    }
+
+    @Volatile private var chimeRequested = 0
+    @Volatile private var warnRequested = false
+
+    /** Krátká znělka: [CHIME_SMALL] kruh/brána, [CHIME_BIG] zásah/přistání, [CHIME_BAD] nezdar, odpočet. */
+    fun chime(kind: Int) {
+        chimeRequested = kind
+    }
+
+    /** Dvojí pípnutí varování „vytáhni". */
+    fun warn() {
+        warnRequested = true
+    }
+
     private fun loop() {
         val rate = 22050
         val min = AudioTrack.getMinBufferSize(rate, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT)
@@ -125,6 +146,12 @@ class EngineSound(private val type: AircraftType = AircraftType.SPORT) {
         var m4 = 0.0
         var pipe = 0.0
         var whistlePhase = 0.0
+        var chimeKind = 0
+        var chimeT = 0.0
+        var chimePhase = 0.0
+        var warnT = -1.0
+        var warnPhase = 0.0
+        val dtS = 1.0 / rate
         try {
             while (alive) {
                 if (boomRequested) {
@@ -142,6 +169,16 @@ class EngineSound(private val type: AircraftType = AircraftType.SPORT) {
                 if (whistleRequested) {
                     whistleRequested = false
                     whistle = 1.0
+                }
+                val ch = chimeRequested
+                if (ch != 0) {
+                    chimeRequested = 0
+                    chimeKind = ch
+                    chimeT = 0.0
+                }
+                if (warnRequested) {
+                    warnRequested = false
+                    if (warnT < 0.0) warnT = 0.0
                 }
                 val v = speed.toDouble()
                 val on = running
@@ -202,6 +239,43 @@ class EngineSound(private val type: AircraftType = AircraftType.SPORT) {
                     } else {
                         s *= 0.72 + 0.28 * sin(twoPi * chug)
                         out = s * vol + wind * windVol * 3.0
+                    }
+                    if (chimeKind != 0) {
+                        // znělky: jednoduché tóny s rychle doznívající obálkou
+                        val t = chimeT
+                        var f = 0.0
+                        var env = 0.0
+                        var dur = 0.3
+                        when (chimeKind) {
+                            CHIME_SMALL -> { f = if (t < 0.07) 1047.0 else 1568.0; env = kotlin.math.exp(-(if (t < 0.07) t else t - 0.07) * 11.0); dur = 0.4 }
+                            CHIME_BIG -> {
+                                // stoupající akord C–E–G–C
+                                val note = minOf(3, (t / 0.09).toInt())
+                                f = when (note) { 0 -> 523.0; 1 -> 659.0; 2 -> 784.0; else -> 1047.0 }
+                                env = kotlin.math.exp(-(t - note * 0.09) * (if (note == 3) 4.0 else 9.0))
+                                dur = 0.85
+                            }
+                            CHIME_BAD -> { f = 300.0 - 160.0 * t; env = kotlin.math.exp(-t * 4.5); dur = 0.55 }
+                            CHIME_COUNT -> { f = 784.0; env = kotlin.math.exp(-t * 16.0); dur = 0.22 }
+                            CHIME_GO -> { f = 1175.0; env = kotlin.math.exp(-t * 5.0); dur = 0.6 }
+                        }
+                        chimePhase += f / rate
+                        if (chimePhase >= 1.0) chimePhase -= 1.0
+                        val a = minOf(1.0, t * 400.0) * env
+                        out += (sin(twoPi * chimePhase) * 0.2 + sin(2 * twoPi * chimePhase) * 0.05) * a
+                        chimeT += dtS
+                        if (chimeT > dur) chimeKind = 0
+                    }
+                    if (warnT >= 0.0) {
+                        // dvě krátká ostrá pípnutí
+                        val on = warnT < 0.12 || (warnT > 0.19 && warnT < 0.31)
+                        if (on) {
+                            warnPhase += 1050.0 / rate
+                            if (warnPhase >= 1.0) warnPhase -= 1.0
+                            out += if (warnPhase < 0.5) 0.09 else -0.09
+                        }
+                        warnT += dtS
+                        if (warnT > 0.36) warnT = -1.0
                     }
                     if (whistle > 0.002) {
                         whistlePhase += (450.0 + 1000.0 * whistle) / rate

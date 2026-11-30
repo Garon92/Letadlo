@@ -5,9 +5,9 @@
     <string name="sensitivity">Citlivost</string>
     <string name="sound_short">Zvuk</string>
     <string name="view_toggle">Přepnout pohled z kabiny / zvenku</string>
-    <string name="time_toggle">Přepnout den / noc</string>
+    <string name="time_toggle">Přepnout denní dobu (den, západ slunce, noc)</string>
+    <string name="vibrate_short">Vibrace</string>
     <string name="fire">Palba raket</string>
-    <string name="back_to_menu">Zpět do menu</string>
     <string name="steam">Pára – zrychlení</string>
     <string name="invert_pitch">Obrátit výškovku</string>
     <string name="sound">Zvuk motoru</string>
@@ -20,4 +20,13 @@
     <string name="crash_title">Havárie – let skončil</string>
     <string name="again">Letět znovu</string>
     <string name="menu">Menu</string>
+    <string name="pause">Pauza</string>
+    <string name="pause_title">Pauza</string>
+    <string name="resume">Pokračovat</string>
+    <string name="restart">Znovu</string>
+    <string name="hold_still">Drž telefon v poloze, jak ti to vyhovuje – nastavuji rovný let</string>
+    <string name="pull_up">⚠ VYTÁHNI!</string>
+    <string name="tutorial_title">Jak se létá</string>
+    <string name="got_it">Rozumím, letíme!</string>
+    <string name="smoke">Kouř – akrobatická stopa</string>
 </resources>

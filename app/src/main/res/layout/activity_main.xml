@@ -50,6 +50,17 @@
             android:textSize="13sp" />
 
         <CheckBox
+            android:id="@+id/vibrate"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="6dp"
+            android:buttonTint="@color/white"
+            android:minHeight="0dp"
+            android:text="@string/vibrate_short"
+            android:textColor="@color/white"
+            android:textSize="13sp" />
+
+        <CheckBox
             android:id="@+id/invertPitch"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
@@ -69,6 +80,7 @@
         android:columnCount="4" />
 
     <LinearLayout
+        android:id="@+id/mapCards"
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_marginTop="6dp"
@@ -80,9 +92,9 @@
             style="@style/MapCard"
             android:background="@drawable/card_mountains">
 
-            <TextView style="@style/MapEmoji" android:text="🏔️" />
+            <TextView style="@style/MapEmoji" android:tag="emoji" android:text="🏔️" />
             <TextView style="@style/MapTitle" android:text="@string/map_mountains" />
-            <TextView style="@style/MapDesc" android:text="@string/map_mountains_desc" />
+            <TextView style="@style/MapDesc" android:tag="desc" android:text="@string/map_mountains_desc" />
             <TextView android:id="@+id/recordMountains" style="@style/MapRecord" />
         </LinearLayout>
 
@@ -91,9 +103,9 @@
             style="@style/MapCard"
             android:background="@drawable/card_city">
 
-            <TextView style="@style/MapEmoji" android:text="🏙️" />
+            <TextView style="@style/MapEmoji" android:tag="emoji" android:text="🏙️" />
             <TextView style="@style/MapTitle" android:text="@string/map_city" />
-            <TextView style="@style/MapDesc" android:text="@string/map_city_desc" />
+            <TextView style="@style/MapDesc" android:tag="desc" android:text="@string/map_city_desc" />
             <TextView android:id="@+id/recordCity" style="@style/MapRecord" />
         </LinearLayout>
 
@@ -102,9 +114,9 @@
             style="@style/MapCard"
             android:background="@drawable/card_countryside">
 
-            <TextView style="@style/MapEmoji" android:text="🌾" />
+            <TextView style="@style/MapEmoji" android:tag="emoji" android:text="🌾" />
             <TextView style="@style/MapTitle" android:text="@string/map_countryside" />
-            <TextView style="@style/MapDesc" android:text="@string/map_countryside_desc" />
+            <TextView style="@style/MapDesc" android:tag="desc" android:text="@string/map_countryside_desc" />
             <TextView android:id="@+id/recordCountryside" style="@style/MapRecord" />
         </LinearLayout>
     </LinearLayout>

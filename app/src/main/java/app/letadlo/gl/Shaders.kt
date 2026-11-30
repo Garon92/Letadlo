@@ -280,6 +280,8 @@ object Shaders {
         uniform vec3 uFogColor;
         uniform vec3 uZenith;
         uniform float uNight;
+        uniform vec3 uSunColor;
+        uniform float uHalo;
         out vec4 fragColor;
 
         float hash13(vec3 p3) {
@@ -294,7 +296,7 @@ object Shaders {
             float h = clamp(dir.y, 0.0, 1.0);
             vec3 col = mix(uFogColor, uZenith, pow(h, 0.5));
             float s = dot(dir, uSunDir);
-            if (uNight > 0.5) {
+            if (uNight > 0.9) {
                 // hvězdy
                 float star = step(0.9975, hash13(floor(dir * 600.0)));
                 col += vec3(0.85, 0.88, 1.0) * star * smoothstep(0.02, 0.2, h) * (0.5 + 0.5 * hash13(floor(dir * 600.0) + 7.0));
@@ -303,7 +305,9 @@ object Shaders {
                 col += vec3(0.25, 0.3, 0.45) * pow(max(s, 0.0), 80.0) * 0.5;
             } else {
                 s = max(s, 0.0);
-                col += vec3(1.0, 0.92, 0.75) * (pow(s, 700.0) * 1.6 + pow(s, 10.0) * 0.16);
+                col += uSunColor * (pow(s, 700.0) * 1.6 + pow(s, 10.0) * 0.16 * uHalo);
+                // při západu slunce se obzor kolem slunce rozzáří
+                col += uSunColor * (uHalo - 1.0) * 0.12 * pow(s, 3.0) * (1.0 - h);
             }
             fragColor = vec4(col, 1.0);
         }

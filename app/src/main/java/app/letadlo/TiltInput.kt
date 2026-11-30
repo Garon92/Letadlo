@@ -60,10 +60,17 @@ class TiltInput(private val activity: Activity) : SensorEventListener, Controls 
     private var calibSum = 0f
     private var calibCount = 0
     private var calibStart = 0L
+    private var calibFirst = 0L
+    private var calibMin = 0f
+    private var calibMax = 0f
     private var rotation = Surface.ROTATION_90
     private var events = 0
 
     fun start() {
+        // po návratu do hry nesmí filtr ani otočení vycházet ze starých hodnot
+        hasSample = false
+        events = 0
+        rotation = displayRotation()
         sensor?.let { sensorManager.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME) }
         calibrate()
     }
@@ -78,6 +85,7 @@ class TiltInput(private val activity: Activity) : SensorEventListener, Controls 
         calibSum = 0f
         calibCount = 0
         calibStart = 0L
+        calibFirst = 0L
     }
 
     @Suppress("DEPRECATION")
@@ -86,7 +94,14 @@ class TiltInput(private val activity: Activity) : SensorEventListener, Controls 
         else activity.windowManager.defaultDisplay.rotation
 
     override fun onSensorChanged(event: SensorEvent) {
-        if (events++ % 30 == 0) rotation = displayRotation()
+        if (events++ % 8 == 0) {
+            val rot = displayRotation()
+            if (rot != rotation) {
+                // telefon se otočil na druhou stranu – začít filtr znovu, ať neškubne
+                rotation = rot
+                hasSample = false
+            }
+        }
         val vx = event.values[0]
         val vy = event.values[1]
         val vz = event.values[2]
@@ -116,11 +131,27 @@ class TiltInput(private val activity: Activity) : SensorEventListener, Controls 
         val s = sensitivity
         roll = shape(rollDeg, fullRollDeg(s))
         if (calibrating) {
-            if (calibStart == 0L) calibStart = event.timestamp
+            // poloha se bere, až telefon ~0,8 s drží v klidu; když se hýbe, začne se znovu
+            // (nejdéle po 3 s se přijme i tak, aby se nečekalo věčně)
+            if (calibFirst == 0L) calibFirst = event.timestamp
+            if (calibStart == 0L) {
+                calibStart = event.timestamp
+                calibMin = pitchDeg
+                calibMax = pitchDeg
+            }
+            calibMin = minOf(calibMin, pitchDeg)
+            calibMax = maxOf(calibMax, pitchDeg)
             calibSum += pitchDeg
             calibCount++
             pitch = 0f
-            if (event.timestamp - calibStart > 600_000_000L && calibCount >= 5) {
+            val forced = event.timestamp - calibFirst > 3_000_000_000L
+            if (calibMax - calibMin > 6f && !forced) {
+                calibStart = 0L
+                calibSum = 0f
+                calibCount = 0
+                return
+            }
+            if ((event.timestamp - calibStart > 800_000_000L || forced) && calibCount >= 5) {
                 neutralPitch = calibSum / calibCount
                 calibrating = false
             }

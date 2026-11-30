@@ -1,14 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Tlustá zaoblená šipka zpět -->
+<!-- Pauza: dva zaoblené svislé pruhy -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="28dp"
     android:height="28dp"
     android:viewportWidth="24"
     android:viewportHeight="24">
     <path
-        android:pathData="M19.5,12H5.5M11.5,5.5L5,12L11.5,18.5"
-        android:strokeWidth="3.4"
+        android:pathData="M8.5,6L8.5,18M15.5,6L15.5,18"
+        android:strokeWidth="3.6"
         android:strokeColor="#FFFFFFFF"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round" />
+        android:strokeLineCap="round" />
 </vector>

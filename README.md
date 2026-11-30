@@ -13,7 +13,8 @@ Na telefonu povol instalaci z neznámých zdrojů a APK otevři. Vyžaduje Andro
 ## Jak se hraje
 
 1. V menu vyber **letadlo** a pak **mapu** (Hory, Město nebo Krajina).
-2. Drž telefon na šířku v pohodlné poloze – první půlvteřinu se kalibruje „rovný let".
+2. Drž telefon na šířku v pohodlné poloze – během odpočtu **3, 2, 1, LEŤ!** se tahle poloha uloží jako „rovný let".
+   Při úplně prvním letu se nejdřív ukáže krátký návod k ovládání.
 3. Letadlo se samo rozjede po dráze. Až ukazatel napíše *„Teď!"*, nakloň horní hranu telefonu k sobě a vzlétneš.
    Vrtulník nejdřív roztočí rotor a pak vzlétá svisle.
 4. Natáčení telefonu jako volantem (nebo náklon do strany) = zatáčka.
@@ -22,19 +23,27 @@ Na telefonu povol instalaci z neznámých zdrojů a APK otevři. Vyžaduje Andro
    do strany výkrut, k sobě looping (od sebe looping dolů). Čím víc za hranu, tím rychleji.
    Po povolení se samo srovná; z půl loopingu vznikne obrat o 180°. Stíhačka a dron jsou nejobratnější,
    dopravní letadlo a bombardér to zvládnou jen pomalu, vrtulník a vzducholoď vůbec.
-5. Ťuknutím na obrazovku telefon kdykoli znovu zkalibruješ.
-6. Kulatá tlačítka vpravo dole: **✈️ / 💺** přepíná pohled zvenku a z kabiny, **☀️ / 🌙** den a noc.
-   Vpravo nahoře je průhledná mapa okolí natočená ve směru letu.
-7. **Stíhačka** má vlevo tlačítko 🚀 – dokud ho držíš, neomezeně pálí rakety přesně do zeleného zaměřovače.
+5. **Podržením prstu** na obrazovce telefon kdykoli znovu zkalibruješ (obyčejné ťuknutí nic nedělá).
+6. Kulatá tlačítka vpravo dole: **✈️ / 💺** přepíná pohled zvenku a z kabiny, **☀️ / 🌅 / 🌙** den, západ slunce a noc.
+   Vpravo nahoře je průhledná mapa okolí natočená ve směru letu, pod ní tlačítko **⏸ pauza**.
+   Pauza se zapne i tlačítkem zpět a sama, když odejdeš z aplikace (hovor, oznámení); po návratu je zase odpočet.
+   V pauze jde let **dokončit do menu** (skóre i rekord se uloží) nebo začít **znovu**.
+7. **Sportovní letadlo** má vlevo tlačítko kouře – za křídly a ocasem táhne červenou, bílou a modrou stopu,
+   takže je na obloze vidět každý looping a výkrut.
+   **Stíhačka** má vlevo tlačítko 🚀 – dokud ho držíš, neomezeně pálí rakety přesně do zeleného zaměřovače.
    **Bombardér** má tlačítko 💣 – shazuje silné bomby, zelený kruh na zemi ukazuje, kam dopadnou.
    **Vzducholoď** má dělo (koule letí po oblouku do měděného zaměřovače) a tlačítko páry –
    dokud ho držíš, pluje rychleji a píská parní píšťala; páru doplňují sebraná ozubená kola.
    Výbuchy rozházejí auta a lidi, zbortí budovy a domy, spálí stromy a zanechají ohořelou zem a hořící trosky.
 8. Náraz do země, hory, budovy, stromů, elektrárny nebo pád do vody let ukončí.
-   Měkké dosednutí na dráhu je přistání – můžeš zase vzlétnout. Vrtulník přistane na jakékoli rovině.
+   Když míříš do terénu, zabliká **⚠ VYTÁHNI!** a ozve se varovné pípání.
+   Měkké dosednutí na dráhu je přistání – můžeš zase vzlétnout. Vrtulník přistane na jakékoli rovině i na střeše,
+   ale jen pomalu a zpříma (do ~90 km/h); nad střechou se dá zpomalit stejně jako nad zemí.
+9. Úspěchy (kruh, zásah, přistání, záchrana) doprovodí krátký zvuk a jemné zavibrování.
+   Když proletíš mrakem, všechno kolem zbělá.
 
 V menu je posuvník **citlivosti náklonu** (výchozí: plná zatáčka už při ~15° náklonu telefonu),
-volba **Obrátit výškovku** a vypínač **Zvuku motoru**.
+volba **Obrátit výškovku** a vypínače **Zvuku** a **Vibrací**.
 
 ## Hratelnost
 
@@ -42,7 +51,10 @@ Každý let sbírá **skóre** a **kombo** (násobitel až ×8, drží se, dokud
 
 - **Nízký let** – body přibývají podle rychlosti a toho, jak blízko země letíš.
 - **Těsně!** – bonus za průlet těsně kolem budovy, stromu nebo elektrárny.
-- **Přistání** – hodnocení ★–★★★ podle toho, jak měkce dosedneš na dráhu.
+- **Přistání** – hodnocení ★–★★★ podle toho, jak měkce dosedneš na dráhu. Další přistání se počítá,
+  až když mezitím letíš aspoň 15 s a vystoupáš nad 30 m (poskakováním po dráze se body nesbírají).
+- **Akrobacie** – looping a výkrut; opakovaný manévr v krátké době dává čím dál méně bodů
+  a ve výšce kombo neprodlužuje (nízko nad zemí ano – tam je to riskantní).
 
 A každé letadlo má vlastní úkol (zářící značky ukazují cíle přes celou obrazovku i v mapě):
 
@@ -56,7 +68,7 @@ A každé letadlo má vlastní úkol (zářící značky ukazují cíle přes ce
 | ⚙️ Vzducholoď | řetězy zlatých ozubených kol (doplňují páru), pirátské vzducholodě sestřelované dělem po oblouku |
 | 🎥 FPV dron | závod neonovými branami nízko v ulicích, mezi stromy a v údolích; úseky po 10 branách na čas, salta za body |
 
-Tlačítkem **↩** nahoře se vrátíš do menu. V menu je u každé mapy rekord pro vybrané letadlo.
+Do menu se vrátíš přes **⏸ pauzu** (nebo tlačítkem zpět). V menu je u každé mapy rekord pro vybrané letadlo.
 
 ## Letadla
 
@@ -78,8 +90,9 @@ Tlačítkem **↩** nahoře se vrátíš do menu. V menu je u každé mapy rekor
 | 🏙️ Město | Mrakodrapy, ulice s auty a chodci, předměstí, parky a řeka s loďkami |
 | 🌾 Krajina | Pole, lesy, vesnice s kostelem, jezera s plachetnicemi, krávy, větrné elektrárny |
 
-Všude létají hejna ptáků a plují mraky. V noci svítí okna, pouliční lampy, světla dráhy,
-světla aut i přistávací světlo letadla. Svět je procedurálně generovaný a nekonečný.
+Všude létají hejna ptáků a plují mraky. Při západu slunce je nebe oranžové a začínají se rozsvěcet okna,
+v noci svítí okna, pouliční lampy, světla dráhy, světla aut i přistávací světlo letadla.
+Svět je procedurálně generovaný a nekonečný.
 
 Výbuch letadla rozhází auta a lidi v okolí.
 
@@ -88,6 +101,9 @@ Výbuch letadla rozhází auta a lidi v okolí.
 - Kotlin + OpenGL ES 3.0, bez herního enginu a bez závislostí (jen Android SDK).
 - Terén se generuje po čtvercích 640 × 640 m na pozadí, se dvěma úrovněmi detailu.
 - Kolize používají přesně stejnou triangulaci jako vykreslený terén.
+- Na GL vlákně se nic negeneruje: hledání míst pro cíle i zásahy střel se ptají jen na už spočítané okolí
+  (dřív to občas zaseklo obraz); vlastní letadlo se kreslí v souřadnicích kolem kamery, aby se ani stovky
+  kilometrů od letiště netřáslo.
 - Letový model je arkádový: náklon telefonu → cílový náklon křídel a sklon nosu, motor táhne pořád.
 
 ```

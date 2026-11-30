@@ -24,13 +24,15 @@ class GpuMesh(data: MeshData) {
             ibo = ids[2]
             GLES30.glBindVertexArray(vao)
 
+            // glBufferData data hned zkopíruje, takže stačí jeden sdílený nativní buffer
+            // (nové direct buffery pro každý chunk zatěžovaly paměť a GC)
             val floats = data.vertexCount * MeshBuilder.STRIDE
-            val vb = ByteBuffer.allocateDirect(floats * 4).order(ByteOrder.nativeOrder()).asFloatBuffer()
+            val vb = scratch(floats * 4).asFloatBuffer()
             vb.put(data.vertices, 0, floats).position(0)
             GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, vbo)
             GLES30.glBufferData(GLES30.GL_ARRAY_BUFFER, floats * 4, vb, GLES30.GL_STATIC_DRAW)
 
-            val ib = ByteBuffer.allocateDirect(indexCount * 4).order(ByteOrder.nativeOrder()).asIntBuffer()
+            val ib = scratch(indexCount * 4).asIntBuffer()
             ib.put(data.indices, 0, indexCount).position(0)
             GLES30.glBindBuffer(GLES30.GL_ELEMENT_ARRAY_BUFFER, ibo)
             GLES30.glBufferData(GLES30.GL_ELEMENT_ARRAY_BUFFER, indexCount * 4, ib, GLES30.GL_STATIC_DRAW)
@@ -50,6 +52,19 @@ class GpuMesh(data: MeshData) {
         if (indexCount == 0) return
         GLES30.glBindVertexArray(vao)
         GLES30.glDrawElements(GLES30.GL_TRIANGLES, indexCount, GLES30.GL_UNSIGNED_INT, 0)
+    }
+
+    companion object {
+        private var shared: ByteBuffer = ByteBuffer.allocateDirect(1 shl 20).order(ByteOrder.nativeOrder())
+
+        /** Sdílený buffer pro nahrávání (jen z GL vlákna). */
+        private fun scratch(bytes: Int): ByteBuffer {
+            if (shared.capacity() < bytes) {
+                shared = ByteBuffer.allocateDirect(bytes + bytes / 2).order(ByteOrder.nativeOrder())
+            }
+            shared.clear()
+            return shared
+        }
     }
 
     fun release() {
