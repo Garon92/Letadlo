@@ -86,6 +86,10 @@ class GameActivity : Activity(), GameRenderer.Listener {
     private val downTime = LongArray(10)
     private val downX = FloatArray(10)
     private val downY = FloatArray(10)
+    private val downOnControl = BooleanArray(10)
+    /** Prst, který drží tlačítko střelby / páry (puštění jiného prstu ho neuvolní, ale puštění tohoto ano). */
+    private var firePointer = -1
+    private var steamPointer = -1
     private var tapSlop2 = 400f
     private var lastTapTime = 0L
     private var lastTapX = 0f
@@ -283,27 +287,9 @@ class GameActivity : Activity(), GameRenderer.Listener {
         }
         // ťuknutí se počítají pro každý prst zvlášť: palec, který jen leží na okraji
         // displeje, nic nespustí ani nezablokuje (krátké ťuknutí jiným prstem projde)
+        // ťuknutí se rozpoznávají pro celé okno (dispatchTouchEvent) – i když jiný prst
+        // drží tlačítko střelby nebo páry, které si jinak bere všechny další prsty
         tapSlop2 = (android.view.ViewConfiguration.get(this).scaledTouchSlop * 2f).let { it * it }
-        glView.setOnTouchListener { v, e ->
-            val idx = e.actionIndex
-            val id = e.getPointerId(idx)
-            when (e.actionMasked) {
-                MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> if (id in 0 until 10) {
-                    downTime[id] = e.eventTime
-                    downX[id] = e.getX(idx)
-                    downY[id] = e.getY(idx)
-                }
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> {
-                    if (id in 0 until 10) {
-                        val dx = e.getX(idx) - downX[id]
-                        val dy = e.getY(idx) - downY[id]
-                        if (e.eventTime - downTime[id] < 250L && dx * dx + dy * dy < tapSlop2) onTap(e.eventTime, e.getX(idx), e.getY(idx))
-                    }
-                    if (e.actionMasked == MotionEvent.ACTION_UP) v.performClick()
-                }
-            }
-            true
-        }
         // ťuknutí na mapu = přiblížit / oddálit (v pauze se obraz překreslí hned)
         miniMap.setOnClickListener {
             renderer.zoomMap()
@@ -368,10 +354,18 @@ class GameActivity : Activity(), GameRenderer.Listener {
             findViewById<View>(R.id.btnSteam).setOnTouchListener { v, e ->
                 when (e.actionMasked) {
                     MotionEvent.ACTION_DOWN -> {
+                        steamPointer = e.getPointerId(0)
                         renderer.flight.boostInput = true
                         v.isPressed = true
                     }
+                    MotionEvent.ACTION_POINTER_UP -> if (e.getPointerId(e.actionIndex) == steamPointer) {
+                        // pustil prst, který držel páru (jiný prst je ještě na displeji)
+                        steamPointer = -1
+                        renderer.flight.boostInput = false
+                        v.isPressed = false
+                    }
                     MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                        steamPointer = -1
                         renderer.flight.boostInput = false
                         v.isPressed = false
                         if (e.actionMasked == MotionEvent.ACTION_UP) v.performClick()
@@ -423,10 +417,18 @@ class GameActivity : Activity(), GameRenderer.Listener {
                 btnFire.setOnTouchListener { v, e ->
                     when (e.actionMasked) {
                         MotionEvent.ACTION_DOWN -> {
+                            firePointer = e.getPointerId(0)
                             renderer.combat.trigger = true
                             v.isPressed = true
                         }
+                        MotionEvent.ACTION_POINTER_UP -> if (e.getPointerId(e.actionIndex) == firePointer) {
+                            // pustil prst, který střílel (druhý prst je ještě na displeji)
+                            firePointer = -1
+                            renderer.combat.trigger = false
+                            v.isPressed = false
+                        }
                         MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                            firePointer = -1
                             renderer.combat.trigger = false
                             v.isPressed = false
                             if (e.actionMasked == MotionEvent.ACTION_UP) v.performClick()
@@ -716,6 +718,43 @@ class GameActivity : Activity(), GameRenderer.Listener {
         val b = confirming ?: return
         (b.tag as? CharSequence)?.let { b.text = it }
         confirming = null
+    }
+
+    override fun dispatchTouchEvent(e: MotionEvent): Boolean {
+        trackTaps(e)
+        return super.dispatchTouchEvent(e)
+    }
+
+    private val hitRect = android.graphics.Rect()
+
+    /** Leží bod na viditelném ovládacím prvku (tlačítko, mapa, panel)? Takové doteky nejsou ťuknutí do hry. */
+    private fun overControl(x: Float, y: Float): Boolean {
+        for (v in arrayOf(btnFire, steamBox, btnPause, btnView, btnTime, miniMap, pausePanel, crashPanel, tutorialPanel)) {
+            if (v.visibility == View.VISIBLE && v.getGlobalVisibleRect(hitRect) && hitRect.contains(x.toInt(), y.toInt())) return true
+        }
+        return false
+    }
+
+    /** Rozpoznávání ťuknutí po jednotlivých prstech (položený palec nic nespustí ani nezablokuje). */
+    private fun trackTaps(e: MotionEvent) {
+        val idx = e.actionIndex
+        val id = e.getPointerId(idx)
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> if (id in 0 until 10) {
+                downTime[id] = e.eventTime
+                downX[id] = e.getX(idx)
+                downY[id] = e.getY(idx)
+                downOnControl[id] = overControl(e.getX(idx), e.getY(idx))
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> if (id in 0 until 10 && !downOnControl[id]) {
+                // prst zrušený systémem (odmítnutá dlaň, FLAG_CANCELED) není ťuknutí
+                if ((e.flags and 0x20) != 0) return
+                val dx = e.getX(idx) - downX[id]
+                val dy = e.getY(idx) - downY[id]
+                if (e.eventTime - downTime[id] < 250L && dx * dx + dy * dy < tapSlop2) onTap(e.eventTime, e.getX(idx), e.getY(idx))
+            }
+            MotionEvent.ACTION_CANCEL -> for (i in 0 until 10) downTime[i] = 0L
+        }
     }
 
     /** Krátké ťuknutí: během odpočtu ho přeskočí, za letu dvě rychle po sobě = nová kalibrace. */
