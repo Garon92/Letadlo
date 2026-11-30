@@ -973,7 +973,7 @@ class Missions(private val world: World, val type: AircraftType, seed: Long = 5L
                 }
             }
             -1 -> {
-                breakCombo("Minul jsi bránu")
+                breakCombo("Brána minuta")
                 startGates(f)
             }
             else -> Unit

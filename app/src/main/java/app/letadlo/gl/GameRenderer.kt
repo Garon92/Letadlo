@@ -107,6 +107,8 @@ class GameRenderer(
         fun onQuality(level: Int)
         /** Hra stojí, ale ještě se načítá okolí – je potřeba překreslit další snímek. */
         fun onRequestRedraw()
+        /** První snímek je na obrazovce (odpočet může začít, svět je vidět). */
+        fun onFirstFrame()
     }
 
     val world = World(map).apply {
@@ -184,10 +186,11 @@ class GameRenderer(
             skyColor = floatArrayOf(0.62f, 0.48f, 0.56f), zenith = floatArrayOf(0.17f, 0.22f, 0.46f),
             sunColor = floatArrayOf(1f, 0.55f, 0.24f), halo = 3.5f, nightK = 0.6f,
         ),
+        // noc: o kus světlejší měsíční světlo a obzor, ať je terén vidět a dá se v ní létat
         SkyLight(
-            fog = floatArrayOf(0.045f, 0.06f, 0.1f),
-            dir = norm(0.35f, 0.5f, -0.79f), light = floatArrayOf(0.16f, 0.19f, 0.27f),
-            ambSky = floatArrayOf(0.06f, 0.075f, 0.12f), ambGround = floatArrayOf(0.025f, 0.03f, 0.045f),
+            fog = floatArrayOf(0.06f, 0.08f, 0.13f),
+            dir = norm(0.35f, 0.5f, -0.79f), light = floatArrayOf(0.22f, 0.26f, 0.36f),
+            ambSky = floatArrayOf(0.085f, 0.10f, 0.16f), ambGround = floatArrayOf(0.04f, 0.045f, 0.06f),
             skyColor = floatArrayOf(0.05f, 0.07f, 0.12f), zenith = floatArrayOf(0.008f, 0.015f, 0.045f),
             sunColor = floatArrayOf(0.92f, 0.94f, 1f), halo = 1f, nightK = 1f,
         ),
@@ -314,6 +317,7 @@ class GameRenderer(
     private var flySide = 1f
     private var lastVm = -1
     private var snapFov = true
+    private var firstFrameReported = false
 
     // šipka k cíli kolem středu obrazovky
     private lateinit var arrowMesh: GpuMesh
@@ -611,6 +615,10 @@ class GameRenderer(
         buildBatch()
         buildTrails()
         render()
+        if (!firstFrameReported) {
+            firstFrameReported = true
+            listener.onFirstFrame()
+        }
         // stojící hra se kreslí jen na požádání – dokud se dočítá okolí, požádat o další snímek
         if (!running && chunks.busy) listener.onRequestRedraw()
 

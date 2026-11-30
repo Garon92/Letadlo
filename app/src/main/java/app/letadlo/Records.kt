@@ -76,6 +76,13 @@ object Records {
         prefs(c).edit().putBoolean("intro_${a.name}", true).apply()
     }
 
+    /** Návod i karty letadel se při dalším letu ukážou znovu. */
+    fun resetTutorials(c: Context) {
+        val e = prefs(c).edit().putBoolean("tutorial_seen", false)
+        for (a in AircraftType.entries) e.putBoolean("intro_${a.name}", false)
+        e.apply()
+    }
+
     /** Návod k ovládání se ukáže jen při úplně prvním letu. */
     fun tutorialSeen(c: Context): Boolean = prefs(c).getBoolean("tutorial_seen", false)
 

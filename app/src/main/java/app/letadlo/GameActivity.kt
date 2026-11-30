@@ -63,6 +63,26 @@ class GameActivity : Activity(), GameRenderer.Listener {
     private var resumed = false
     /** Letadlo právě narazilo a za chvíli se ukáže konec letu – teď už se nedá pauzovat. */
     private var crashing = false
+    /** První snímek už je na obrazovce; odpočet může čekat, než se objeví. */
+    private var firstFrame = false
+    private var pendingCountdown = false
+    private val startPending = object : Runnable {
+        override fun run() {
+            handler.removeCallbacks(this)
+            if (pendingCountdown) {
+                pendingCountdown = false
+                startCountdown()
+            }
+        }
+    }
+    private lateinit var btnPauseRestart: Button
+    private lateinit var btnPauseMenu: Button
+    /** Tlačítko čekající na potvrzení druhým ťuknutím. */
+    private var confirming: Button? = null
+    private val resetConfirm = Runnable { clearConfirm() }
+    private var hintFlash = ""
+    private var hintFlashUntil = 0L
+
     /** Poslední „hratelný" pohled (bez filmového průletu). */
     private var normalView = 0
     /** Na obrazovce je karta konkrétního letadla (ne obecný návod). */
@@ -157,6 +177,9 @@ class GameActivity : Activity(), GameRenderer.Listener {
         hudPopup = findViewById(R.id.hudPopup)
         hint = findViewById(R.id.hint)
         attitude = findViewById(R.id.attitude)
+        // tečka v umělém horizontu ukazuje aktuální náklon telefonu
+        attitude.input = tilt
+        attitude.aerobatic = aircraft.rollRateDeg > 0f
         miniMap = findViewById(R.id.miniMap)
         countdownBox = findViewById(R.id.countdownBox)
         countdown = findViewById(R.id.countdown)
@@ -240,7 +263,11 @@ class GameActivity : Activity(), GameRenderer.Listener {
         }
         // dvojí ťuknutí = nová kalibrace; palce, které jen leží na okraji displeje, nic nespustí
         val gestures = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
-            override fun onDown(e: MotionEvent): Boolean = true
+            override fun onDown(e: MotionEvent): Boolean {
+                // během odpočtu ťuknutí rovnou spustí let (když je poloha telefonu už uložená)
+                if (overlay == Overlay.COUNTDOWN && !tilt.calibrating) skipCountdown()
+                return true
+            }
 
             override fun onDoubleTap(e: MotionEvent): Boolean {
                 recalibrate()
@@ -259,8 +286,10 @@ class GameActivity : Activity(), GameRenderer.Listener {
         }
 
         findViewById<Button>(R.id.btnResume).setOnClickListener { startCountdown() }
-        findViewById<Button>(R.id.btnPauseRestart).setOnClickListener { restartFlight() }
-        findViewById<Button>(R.id.btnPauseMenu).setOnClickListener { goToMenu() }
+        btnPauseRestart = findViewById(R.id.btnPauseRestart)
+        btnPauseMenu = findViewById(R.id.btnPauseMenu)
+        btnPauseRestart.setOnClickListener { confirmThen(btnPauseRestart, "Opravdu znovu?") { restartFlight() } }
+        btnPauseMenu.setOnClickListener { confirmThen(btnPauseMenu, "Opravdu do menu?") { goToMenu() } }
         btnAgain = findViewById(R.id.btnAgain)
         btnMenu = findViewById(R.id.btnMenu)
         btnAgain.setOnClickListener { restartFlight() }
@@ -339,12 +368,16 @@ class GameActivity : Activity(), GameRenderer.Listener {
                 // sportovní: akrobatický kouř – zapnout / vypnout
                 btnFire.visibility = View.VISIBLE
                 btnFire.setImageResource(R.drawable.ic_smoke)
-                btnFire.setBackgroundResource(R.drawable.steam_button)
+                btnFire.setBackgroundResource(R.drawable.smoke_button)
                 btnFire.contentDescription = getString(R.string.smoke)
-                btnFire.alpha = 0.6f
+                btnFire.alpha = 0.75f
+                btnFire.isActivated = false
                 btnFire.setOnClickListener {
                     renderer.smokeOn = !renderer.smokeOn
-                    btnFire.alpha = if (renderer.smokeOn) 1f else 0.6f
+                    // zapnutý kouř: rozsvícené tlačítko (a krátká hláška, ať je jasné, co se stalo)
+                    btnFire.isActivated = renderer.smokeOn
+                    btnFire.alpha = if (renderer.smokeOn) 1f else 0.75f
+                    flashHint(if (renderer.smokeOn) "Kouř zapnutý" else "Kouř vypnutý")
                     buzz(15, 60)
                 }
             }
@@ -403,6 +436,8 @@ class GameActivity : Activity(), GameRenderer.Listener {
 
     private fun setOverlay(o: Overlay) {
         overlay = o
+        clearConfirm()
+        if (o != Overlay.COUNTDOWN) pendingCountdown = false
         pausePanel.visibility = if (o == Overlay.PAUSED) View.VISIBLE else View.GONE
         tutorialPanel.visibility = if (o == Overlay.TUTORIAL) View.VISIBLE else View.GONE
         crashPanel.visibility = if (o == Overlay.CRASHED) View.VISIBLE else View.GONE
@@ -598,6 +633,42 @@ class GameActivity : Activity(), GameRenderer.Listener {
         handleBack()
     }
 
+    /** Ukončit rozehraný let jde až druhým ťuknutím (prvním se jen zeptá). */
+    private fun confirmThen(button: Button, question: String, action: () -> Unit) {
+        val progress = renderer.flight.airTime > 10f || renderer.missions.score > 0
+        if (!progress || confirming === button) {
+            clearConfirm()
+            action()
+            return
+        }
+        clearConfirm()
+        confirming = button
+        button.tag = button.text
+        button.text = question
+        handler.postDelayed(resetConfirm, 3000)
+    }
+
+    private fun clearConfirm() {
+        handler.removeCallbacks(resetConfirm)
+        val b = confirming ?: return
+        (b.tag as? CharSequence)?.let { b.text = it }
+        confirming = null
+    }
+
+    /** Odpočet doběhne hned (poloha telefonu je už uložená). */
+    private fun skipCountdown() {
+        if (overlay != Overlay.COUNTDOWN || pendingCountdown) return
+        handler.removeCallbacks(countdownTick)
+        countdownStep = 1
+        tickCountdown()
+    }
+
+    /** Krátká hláška v nápovědě dole (např. po přepnutí kouře). */
+    private fun flashHint(text: String) {
+        hintFlash = text
+        hintFlashUntil = SystemClock.uptimeMillis() + 1500
+    }
+
     private fun recalibrate() {
         if (overlay != Overlay.NONE) return
         tilt.calibrate()
@@ -618,7 +689,15 @@ class GameActivity : Activity(), GameRenderer.Listener {
             when {
                 !Records.tutorialSeen(this) -> showTutorial()
                 !Records.aircraftIntroSeen(this, aircraft) -> showAircraftIntro()
-                else -> startCountdown()
+                firstFrame -> startCountdown()
+                else -> {
+                    // „3" nesmí běžet nad černou obrazovkou – počká se na první snímek (nejdéle 2 s)
+                    pendingCountdown = true
+                    setOverlay(Overlay.COUNTDOWN)
+                    countdown.text = ""
+                    countdownSub.text = "Načítám krajinu…"
+                    handler.postDelayed(startPending, 2000)
+                }
             }
         } else {
             updateSound()
@@ -740,6 +819,7 @@ class GameActivity : Activity(), GameRenderer.Listener {
 
         val text: String? = when {
             overlay != Overlay.NONE || s.phase == FlightPhase.CRASHED -> null
+            now < hintFlashUntil -> hintFlash
             now < calibratedMessageUntil -> if (s.calibrating) "Kalibruji… drž telefon v klidu" else "Rovný let nastaven ✓"
             s.calibrating -> "Drž telefon v klidu – nastavuji rovný let…"
             s.phase == FlightPhase.ROLLING && s.readyForTakeoff && s.hasTakenOff -> "Přistání! Nakloň telefon k sobě a leť dál."
@@ -833,6 +913,13 @@ class GameActivity : Activity(), GameRenderer.Listener {
 
     override fun onRequestRedraw() {
         glView.requestRender()
+    }
+
+    override fun onFirstFrame() {
+        runOnUiThread {
+            firstFrame = true
+            startPending.run()
+        }
     }
 
     override fun onSonicBoom() {

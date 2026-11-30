@@ -18,7 +18,8 @@ import kotlin.math.sqrt
 /**
  * Čte gravitaci z telefonu držného na šířku.
  *  - natočení jako volantem (nebo náklon do strany) = zatáčení
- *  - horní hrana k sobě = stoupání, od sebe = klesání (vůči kalibrované poloze)
+ *  - horní hrana k sobě = stoupání, od sebe = klesání
+ * Obojí vůči poloze uložené při kalibraci (jak hráč telefon pohodlně drží).
  */
 class TiltInput(private val activity: Activity) : SensorEventListener, Controls {
 
@@ -57,6 +58,11 @@ class TiltInput(private val activity: Activity) : SensorEventListener, Controls 
     private var gz = 0f
     private var hasSample = false
     private var neutralPitch = 0f
+    /** Náklon do strany, ve kterém hráč drží telefon „rovně" (ať letadlo samo nezatáčí). */
+    private var neutralRoll = 0f
+    private var calibRollSum = 0f
+    private var rollMin = 0f
+    private var rollMax = 0f
     private var calibSum = 0f
     private var calibCount = 0
     private var calibStart = 0L
@@ -83,6 +89,7 @@ class TiltInput(private val activity: Activity) : SensorEventListener, Controls 
     fun calibrate() {
         calibrating = true
         calibSum = 0f
+        calibRollSum = 0f
         calibCount = 0
         calibStart = 0L
         calibFirst = 0L
@@ -129,7 +136,7 @@ class TiltInput(private val activity: Activity) : SensorEventListener, Controls 
         val pitchDeg = Math.toDegrees(atan2(gz, sqrt(gx * gx + gy * gy)).toDouble()).toFloat()
 
         val s = sensitivity
-        roll = shape(rollDeg, fullRollDeg(s))
+        roll = shape(rollDeg - neutralRoll, fullRollDeg(s))
         if (calibrating) {
             // poloha se bere, až telefon ~0,8 s drží v klidu; když se hýbe, začne se znovu
             // (nejdéle po 3 s se přijme i tak, aby se nečekalo věčně)
@@ -138,21 +145,29 @@ class TiltInput(private val activity: Activity) : SensorEventListener, Controls 
                 calibStart = event.timestamp
                 calibMin = pitchDeg
                 calibMax = pitchDeg
+                rollMin = rollDeg
+                rollMax = rollDeg
             }
             calibMin = minOf(calibMin, pitchDeg)
             calibMax = maxOf(calibMax, pitchDeg)
+            rollMin = minOf(rollMin, rollDeg)
+            rollMax = maxOf(rollMax, rollDeg)
             calibSum += pitchDeg
+            calibRollSum += rollDeg
             calibCount++
             pitch = 0f
             val forced = event.timestamp - calibFirst > 3_000_000_000L
-            if (calibMax - calibMin > 6f && !forced) {
+            if ((calibMax - calibMin > 6f || rollMax - rollMin > 6f) && !forced) {
                 calibStart = 0L
                 calibSum = 0f
+                calibRollSum = 0f
                 calibCount = 0
                 return
             }
             if ((event.timestamp - calibStart > 800_000_000L || forced) && calibCount >= 5) {
                 neutralPitch = calibSum / calibCount
+                // rovně = jak hráč telefon drží (nejvýš ±25°, ať se nedá zkalibrovat do zatáčky)
+                neutralRoll = (calibRollSum / calibCount).coerceIn(-25f, 25f)
                 calibrating = false
             }
             return

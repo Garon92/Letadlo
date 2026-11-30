@@ -13,14 +13,14 @@ import kotlin.math.sqrt
 enum class FlightPhase { ROLLING, AIRBORNE, CRASHED }
 
 enum class CrashReason(val text: String) {
-    TERRAIN("Narazil jsi do země."),
-    MOUNTAIN("Narazil jsi do hory."),
-    BUILDING("Narazil jsi do budovy."),
-    TREE("Zachytil jsi o stromy."),
-    TURBINE("Narazil jsi do větrné elektrárny."),
-    WATER("Spadl jsi do vody."),
-    OFF_RUNWAY("Sjel jsi z dráhy."),
-    MIDAIR("Srazil ses s jiným letadlem."),
+    TERRAIN("Náraz do země."),
+    MOUNTAIN("Náraz do hory."),
+    BUILDING("Náraz do budovy."),
+    TREE("Zachycení o stromy."),
+    TURBINE("Náraz do větrné elektrárny."),
+    WATER("Pád do vody."),
+    OFF_RUNWAY("Sjetí z dráhy."),
+    MIDAIR("Srážka s jiným letadlem."),
 }
 
 /**

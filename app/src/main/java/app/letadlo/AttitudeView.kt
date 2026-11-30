@@ -7,6 +7,9 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.util.AttributeSet
 import android.view.View
+import app.letadlo.game.Controls
+import app.letadlo.game.FlightModel
+import kotlin.math.abs
 import kotlin.math.min
 
 /** Malý umělý horizont – ukazuje náklon křídel a sklon nosu. */
@@ -39,6 +42,17 @@ class AttitudeView @JvmOverloads constructor(
     }
     private val clip = Path()
 
+    /** Náklon telefonu – tečka ukazuje, kde v rozsahu ovládání zrovna je (kruh = plná výchylka). */
+    var input: Controls? = null
+    /** Za plnou výchylkou se tečka obarví (výkrut / looping) – jen u letadel, která to umí. */
+    var aerobatic = true
+    private val inputRing = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.argb(120, 255, 255, 255)
+        strokeWidth = 1f * dp
+        style = Paint.Style.STROKE
+    }
+    private val inputDot = Paint(Paint.ANTI_ALIAS_FLAG)
+
     fun set(bank: Float, pitch: Float) {
         if (kotlin.math.abs(bank - bankDeg) < 0.2f && kotlin.math.abs(pitch - pitchDeg) < 0.2f) return
         bankDeg = bank
@@ -69,5 +83,19 @@ class AttitudeView @JvmOverloads constructor(
         canvas.drawLine(cx + r * 0.18f, cy, cx + r * 0.6f, cy, plane)
         canvas.drawCircle(cx, cy, 2f * dp, plane)
         canvas.drawCircle(cx, cy, r, rim)
+        val c = input
+        if (c != null) {
+            if (!c.calibrating) {
+                val k = r * 0.5f
+                canvas.drawCircle(cx, cy, k, inputRing)
+                val ix = c.roll.coerceIn(-FlightModel.MAX_INPUT, FlightModel.MAX_INPUT)
+                val iy = c.pitch.coerceIn(-FlightModel.MAX_INPUT, FlightModel.MAX_INPUT)
+                val over = aerobatic && (abs(ix) > FlightModel.FREE_START || abs(iy) > FlightModel.FREE_START)
+                inputDot.color = if (over) Color.rgb(255, 150, 40) else Color.rgb(90, 230, 255)
+                canvas.drawCircle(cx + ix * k, cy - iy * k, 3.2f * dp, inputDot)
+            }
+            // tečka se hýbe plynule (~30× za sekundu), nezávisle na HUD
+            postInvalidateDelayed(33)
+        }
     }
 }

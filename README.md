@@ -13,8 +13,10 @@ Na telefonu povol instalaci z neznámých zdrojů a APK otevři. Vyžaduje Andro
 ## Jak se hraje
 
 1. V menu vyber **letadlo** a pak **mapu** (Hory, Město nebo Krajina).
-2. Drž telefon na šířku v pohodlné poloze – během odpočtu **3, 2, 1, LEŤ!** se tahle poloha uloží jako „rovný let".
-   Při úplně prvním letu se nejdřív ukáže krátký návod k ovládání.
+2. Drž telefon na šířku v pohodlné poloze – během odpočtu **3, 2, 1, LEŤ!** se tahle poloha (sklon i náklon do strany)
+   uloží jako „rovný let", takže letadlo samo nezatáčí, ani když telefon držíš trochu nakřivo.
+   Jakmile je poloha uložená, ťuknutím odpočet přeskočíš. Při úplně prvním letu se nejdřív ukáže krátký návod
+   a karta s úkolem letadla; kdykoli je najdeš i pod **?** v menu.
 3. Letadlo se samo rozjede po dráze. Až ukazatel napíše *„Teď!"*, nakloň horní hranu telefonu k sobě a vzlétneš.
    Vrtulník nejdřív roztočí rotor a pak vzlétá svisle.
 4. Natáčení telefonu jako volantem (nebo náklon do strany) = zatáčka.
@@ -32,11 +34,12 @@ Na telefonu povol instalaci z neznámých zdrojů a APK otevři. Vyžaduje Andro
    Vpravo nahoře je průhledná mapa okolí natočená ve směru letu (ťuknutím se přepíná 1,5 / 3 / 6 km),
    vedle ní tlačítko **⏸ pauza** – nahoře, kam při držení telefonu nedosáhnou palce.
    Pauza se zapne i tlačítkem zpět a sama, když odejdeš z aplikace (hovor, oznámení); po návratu je zase odpočet.
-   V pauze jde let **dokončit do menu** (skóre i rekord se uloží) nebo začít **znovu**
+   V pauze jde let **dokončit do menu** (skóre i rekord se uloží) nebo začít **znovu** – rozehraný let
+   se ukončí až druhým ťuknutím, ať o něj nepřijdeš omylem –
    a dá se tam doladit **citlivost** i **obrácená výškovka** bez odchodu z letu.
    Tlačítka hlasitosti ovládají zvuk hry; tlačítka na konci letu reagují až po chvilce, ať je omylem nezmáčkneš.
-7. **Sportovní letadlo** má vlevo tlačítko kouře – za křídly a ocasem táhne červenou, bílou a modrou stopu,
-   takže je na obloze vidět každý looping a výkrut.
+7. **Sportovní letadlo** má vlevo tlačítko kouře (zapnuté svítí) – za křídly a ocasem táhne červenou, bílou
+   a modrou stopu, takže je na obloze vidět každý looping a výkrut.
    **Stíhačka** má vlevo tlačítko 🚀 – dokud ho držíš, neomezeně pálí rakety přesně do zeleného zaměřovače.
    **Bombardér** má tlačítko 💣 – shazuje silné bomby, zelený kruh na zemi ukazuje, kam dopadnou.
    **Vzducholoď** má dělo (koule letí po oblouku do měděného zaměřovače) a tlačítko páry –
@@ -46,7 +49,9 @@ Na telefonu povol instalaci z neznámých zdrojů a APK otevři. Vyžaduje Andro
    Když míříš do terénu, zabliká **⚠ VYTÁHNI!** a ozve se varovné pípání.
    Měkké dosednutí na dráhu je přistání – můžeš zase vzlétnout. Vrtulník přistane na jakékoli rovině i na střeše,
    ale jen pomalu a zpříma (do ~90 km/h); nad střechou se dá zpomalit stejně jako nad zemí.
-9. Úspěchy (kruh, zásah, přistání, záchrana) doprovodí krátký zvuk a jemné zavibrování.
+9. Tečka v umělém horizontu vlevo dole ukazuje, jak je telefon nakloněný: kruh = plná výchylka,
+   oranžová = akrobacie (výkrut, looping).
+   Úspěchy (kruh, zásah, přistání, záchrana) doprovodí krátký zvuk a jemné zavibrování.
    Když proletíš mrakem, všechno kolem zbělá. Při ostrém manévru se z konců křídel táhne **kondenzovaná pára**,
    stíhačka nad 1 225 km/h **prorazí zvukovou bariéru** (třesk, kužel páry, ukazatel Machova čísla).
 10. Na obloze létají **cizí letadla** – dopravní vysoko, sportovní a vrtulníky nízko, občas stíhačka.

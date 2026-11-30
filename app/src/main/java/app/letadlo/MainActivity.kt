@@ -90,6 +90,8 @@ class MainActivity : Activity() {
         sound.isChecked = Records.sound(this)
         sound.setOnCheckedChangeListener { _, checked -> Records.setSound(this, checked) }
 
+        findViewById<View>(R.id.btnHelp).setOnClickListener { showHelp() }
+
         val vibrate = findViewById<CheckBox>(R.id.vibrate)
         vibrate.isChecked = Records.vibrate(this)
         vibrate.setOnCheckedChangeListener { _, checked -> Records.setVibrate(this, checked) }
@@ -172,6 +174,33 @@ class MainActivity : Activity() {
                     .putExtra(GameActivity.EXTRA_AIRCRAFT, selected.name)
             )
         }
+    }
+
+    /** Přehled ovládání a úkolů všech letadel; návod jde zapnout i znovu do hry. */
+    private fun showHelp() {
+        val text = listOf(
+            "Telefon drž na šířku jako volant.",
+            "• Natočení do strany = zatáčení, horní hrana k sobě = stoupání.",
+            "• Za plnou výchylkou: výkrut a looping (tečka v umělém horizontu zoranžoví).",
+            "• Při odpočtu se uloží poloha telefonu jako rovný let, znovu ji nastavíš dvojím ťuknutím.",
+            "• ⏸ nebo zpět = pauza – tam jde měnit i citlivost a obrácená výškovka.",
+            "• Tlačítko pohledu vpravo dole: ťuknutí = zvenku / z kabiny, podržení = filmový průlet.",
+            "• Ťuknutí na mapu ji přiblíží, šipka u středu obrazovky ukazuje k cíli.",
+            "",
+            "🛩️ Sportovní – kruhy nízko nad zemí, akrobatický kouř",
+            "⚡ Stíhačka – kruhy, balony a pozemní cíle pro rakety",
+            "✈️ Dopravní – trasa, koridor a přistání (PAPI: 2 bílá + 2 červená)",
+            "🚁 Vrtulník – záchrana zraněných do nemocnice na letišti",
+            "💣 Bombardér – továrny, sklady a radary",
+            "⚙️ Vzducholoď – ozubená kola a pirátské vzducholodě",
+            "🎥 FPV dron – závod neonovými branami",
+        ).joinToString("\n")
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Jak se létá")
+            .setMessage(text)
+            .setPositiveButton("Rozumím", null)
+            .setNeutralButton("Návod i ve hře") { _, _ -> Records.resetTutorials(this) }
+            .show()
     }
 
     private fun showRecord(id: Int, map: MapType) {
