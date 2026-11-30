@@ -137,6 +137,23 @@
                 android:textSize="12sp" />
         </LinearLayout>
 
+        <!-- varování před terénem: místo má vyhrazené (INVISIBLE), takže při blikání nic neposouvá -->
+        <TextView
+            android:id="@+id/hudWarn"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:background="@drawable/warn_pill"
+            android:fontFamily="sans-serif-black"
+            android:paddingStart="14dp"
+            android:paddingTop="2dp"
+            android:paddingEnd="14dp"
+            android:paddingBottom="2dp"
+            android:text="@string/pull_up"
+            android:textColor="@color/white"
+            android:textSize="16sp"
+            android:visibility="invisible" />
+
         <TextView
             android:id="@+id/hudLow"
             android:layout_width="wrap_content"
@@ -165,24 +182,6 @@
             android:textColor="#FFFFE066"
             android:textSize="19sp" />
     </LinearLayout>
-
-    <!-- varování před terénem: samostatně, ať při blikání neposouvá ostatní hlášky -->
-    <TextView
-        android:id="@+id/hudWarn"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_gravity="top|center_horizontal"
-        android:layout_marginTop="146dp"
-        android:background="@drawable/warn_pill"
-        android:fontFamily="sans-serif-black"
-        android:paddingStart="14dp"
-        android:paddingTop="3dp"
-        android:paddingEnd="14dp"
-        android:paddingBottom="3dp"
-        android:text="@string/pull_up"
-        android:textColor="@color/white"
-        android:textSize="18sp"
-        android:visibility="gone" />
 
     <!-- pauza nahoře vlevo od minimapy – mimo místa, kde při držení leží palce -->
     <ImageView
@@ -356,7 +355,8 @@
         android:layout_gravity="center"
         android:clickable="true"
         android:focusable="true"
-        android:scrollbars="none"
+        android:fadeScrollbars="false"
+        android:scrollbars="vertical"
         android:visibility="gone">
 
     <LinearLayout
@@ -487,7 +487,8 @@
         android:layout_gravity="center"
         android:clickable="true"
         android:focusable="true"
-        android:scrollbars="none"
+        android:fadeScrollbars="false"
+        android:scrollbars="vertical"
         android:visibility="gone">
 
     <LinearLayout
@@ -544,7 +545,8 @@
         android:layout_gravity="center"
         android:clickable="true"
         android:focusable="true"
-        android:scrollbars="none"
+        android:fadeScrollbars="false"
+        android:scrollbars="vertical"
         android:visibility="gone">
 
     <LinearLayout

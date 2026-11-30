@@ -648,7 +648,8 @@ class Missions(private val world: World, val type: AircraftType, seed: Long = 5L
         var innerD = 0f
         var innerY = world.airportHeight + 12f
         for ((i, d) in dists.withIndex()) {
-            var y = max(world.airportHeight + d * 0.0524f + 35f, world.groundHeight(0f, threshold + d) + 70f)
+            // na 3° sestupové ose mířící 300 m za práh – tam, kam míří i světla PAPI (2 bílá + 2 červená)
+            var y = max(world.airportHeight + (d + 300f) * 0.0524f + type.gearHeight + 1.2f, world.groundHeight(0f, threshold + d) + 70f)
             var s = innerD + 100f
             while (s < d) {
                 val margin = (12f + s * 0.025f).coerceAtMost(45f)

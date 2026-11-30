@@ -63,6 +63,10 @@ class GameActivity : Activity(), GameRenderer.Listener {
     private var resumed = false
     /** Letadlo právě narazilo a za chvíli se ukáže konec letu – teď už se nedá pauzovat. */
     private var crashing = false
+    /** Poslední „hratelný" pohled (bez filmového průletu). */
+    private var normalView = 0
+    /** Na obrazovce je karta konkrétního letadla (ne obecný návod). */
+    private var introCard = false
 
     private lateinit var map: MapType
     private lateinit var aircraft: AircraftType
@@ -176,14 +180,33 @@ class GameActivity : Activity(), GameRenderer.Listener {
         btnView = findViewById(R.id.btnView)
         btnTime = findViewById(R.id.btnTime)
         updateToggleIcons()
+        normalView = renderer.viewMode
         btnView.setOnClickListener {
-            // zvenku → z kabiny → (bombardér) pohled dolů → filmový průlet → zvenku
-            val modes = if (aircraft == AircraftType.BOMBER) intArrayOf(0, 1, 2, 3) else intArrayOf(0, 1, 3)
-            val i = modes.indexOf(renderer.viewMode)
-            renderer.viewMode = modes[(i + 1) % modes.size]
-            if (!aircraft.drone) Records.setCockpit(this, renderer.viewMode == 1)
+            // ťuknutí: zvenku ↔ z kabiny (bombardér i pohled dolů); z filmového průletu zpět
+            val next = if (renderer.viewMode == 3) {
+                normalView
+            } else {
+                val modes = if (aircraft == AircraftType.BOMBER) intArrayOf(0, 1, 2) else intArrayOf(0, 1)
+                modes[(modes.indexOf(renderer.viewMode) + 1) % modes.size]
+            }
+            renderer.viewMode = next
+            normalView = next
+            if (!aircraft.drone) Records.setCockpit(this, next == 1)
             updateToggleIcons()
             refreshFrozenFrame()
+        }
+        // podržení: filmový průlet 🎬 (a zpět) – omylem se do něj uprostřed závodu nepřepne
+        btnView.setOnLongClickListener {
+            if (renderer.viewMode == 3) {
+                renderer.viewMode = normalView
+            } else {
+                normalView = renderer.viewMode
+                renderer.viewMode = 3
+            }
+            updateToggleIcons()
+            refreshFrozenFrame()
+            buzz(20, 80)
+            true
         }
         btnTime.setOnClickListener {
             // den → západ slunce → noc → den
@@ -386,7 +409,7 @@ class GameActivity : Activity(), GameRenderer.Listener {
         if (o != Overlay.COUNTDOWN) handler.removeCallbacks(countdownTick)
         if (o != Overlay.NONE) {
             hint.visibility = View.GONE
-            hudWarn.visibility = View.GONE
+            hudWarn.visibility = View.INVISIBLE
         }
         countdownBox.visibility = if (o == Overlay.COUNTDOWN) View.VISIBLE else View.GONE
         val flying = o == Overlay.NONE || o == Overlay.COUNTDOWN
@@ -423,22 +446,13 @@ class GameActivity : Activity(), GameRenderer.Listener {
     }
 
     private fun showTutorial() {
+        introCard = false
         findViewById<TextView>(R.id.tutorialTitle).text = getString(R.string.tutorial_title)
-        val special = when {
-            aircraft == AircraftType.SPORT -> "• Tlačítko vlevo dole pouští kouř – nakresli na obloze looping"
-            aircraft == AircraftType.FIGHTER -> "• Drž tlačítko vlevo dole – rakety letí do zeleného zaměřovače"
-            aircraft == AircraftType.BOMBER -> "• Tlačítko vlevo dole shodí bombu, 🎯 pohled ukáže, kam dopadne"
-            aircraft.airship -> "• Pára = zrychlení, dělo vlevo dole střílí na piráty"
-            aircraft.drone -> "• Tlačítko vlevo = salto, leť neonovými branami"
-            aircraft.helicopter -> "• Přistávej u zraněných a vez je do nemocnice na letišti"
-            else -> "• Leť po trase a co nejměkčeji přistaň"
-        }
         findViewById<TextView>(R.id.tutorialText).text = listOf(
             "Telefon drž na šířku jako volant.",
             "• Natočení do strany = zatáčení",
             "• Horní hrana k sobě = stoupání, od sebe = klesání",
             "• Nakloň ještě víc za plnou výchylku = výkrut nebo looping",
-            special,
             "• Dvakrát ťukni na obrazovku = nové nastavení rovného letu",
             "• Šipka kolem středu ukazuje k cíli, ťuknutí na mapu ji přiblíží",
             "• Tlačítko ⏸ nebo zpět = pauza (tam jde měnit i citlivost)",
@@ -447,14 +461,22 @@ class GameActivity : Activity(), GameRenderer.Listener {
     }
 
     private fun dismissTutorial() {
-        Records.setTutorialSeen(this)
-        // obecný návod už obsahuje i řádek pro tohle letadlo
-        Records.setAircraftIntroSeen(this, aircraft)
+        if (!introCard) {
+            Records.setTutorialSeen(this)
+            // po obecném návodu ještě karta s úkolem tohohle letadla (třeba legenda PAPI u dopravního)
+            if (!Records.aircraftIntroSeen(this, aircraft)) {
+                showAircraftIntro()
+                return
+            }
+        } else {
+            Records.setAircraftIntroSeen(this, aircraft)
+        }
         startCountdown()
     }
 
     /** Krátká karta při prvním letu s daným letadlem (obecný návod už hráč viděl). */
     private fun showAircraftIntro() {
+        introCard = true
         findViewById<TextView>(R.id.tutorialTitle).text = "${aircraft.emoji} ${aircraft.title}"
         findViewById<TextView>(R.id.tutorialText).text = when (aircraft) {
             AircraftType.SPORT -> "Leť zlatými kruhy nízko nad krajinou – čím níž, tím víc bodů.\n" +
@@ -467,12 +489,13 @@ class GameActivity : Activity(), GameRenderer.Listener {
             AircraftType.HELICOPTER -> "Najdi zraněného (zelený kruh), přistaň u něj a odvez ho do nemocnice na letišti.\n" +
                 "K sobě = stoupání, od sebe = klesání. U země i nad střechou zpomalíš."
             AircraftType.BOMBER -> "Zbombarduj továrny, sklady a radary.\n" +
-                "Tlačítko vlevo dole shodí bombu, zelený kruh ukazuje dopad.\nPohled 🎯 se dívá dolů na bomby."
+                "Tlačítko vlevo dole shodí bombu, zelený kruh ukazuje dopad.\n" +
+                "Tlačítkem pohledu (vpravo dole) se podíváš i dolů na bomby."
             AircraftType.AIRSHIP -> "Sbírej zlatá ozubená kola (doplňují páru) a sestřel piráty dělem.\n" +
                 "Drž tlačítko páry = zrychlení."
             AircraftType.DRONE -> "Proleť neonovými branami co nejrychleji – 10 bran je jeden úsek na čas.\n" +
                 "Tlačítko vlevo = salto. Pozor, dron je malý a hodně rychlý!"
-        } + "\n\nŠipka uprostřed ukazuje k cíli, 🎬 přepne na filmový průlet."
+        } + "\n\nŠipka uprostřed ukazuje k cíli. Podržením tlačítka pohledu (vpravo dole) se zapne filmový průlet."
         setOverlay(Overlay.TUTORIAL)
     }
 
@@ -527,21 +550,31 @@ class GameActivity : Activity(), GameRenderer.Listener {
     }
 
     private fun restartFlight() {
+        if (overlay == Overlay.PAUSED) announceMedal()
         crashing = false
         saveProgress()
         bestBefore = Records.bestScore(this, map, aircraft)
         recentPopups.clear()
         hudPopup.animate().cancel()
         hudPopup.text = ""
-        hudWarn.visibility = View.GONE
+        hudWarn.visibility = View.INVISIBLE
         sound?.running = true
         glView.queueEvent { renderer.restart() }
         startCountdown()
     }
 
     private fun goToMenu() {
+        if (overlay == Overlay.PAUSED) announceMedal()
         saveProgress()
         finish()
+    }
+
+    /** Medaile získaná v letu, který končí z pauzy (konec letu po havárii ji ohlásí sám). */
+    private fun announceMedal() {
+        val m = Medals.medal(aircraft, renderer.missions.score)
+        if (m > Medals.medal(aircraft, bestBefore)) {
+            Toast.makeText(this, "${Medals.emoji(m)} Nová ${Medals.name(m)} medaile – ${aircraft.title}, ${map.title}!", Toast.LENGTH_LONG).show()
+        }
     }
 
     /** Průběžné uložení rekordů – nic se neztratí ani při odchodu z rozehraného letu. */
@@ -702,7 +735,7 @@ class GameActivity : Activity(), GameRenderer.Listener {
                 sound?.warn()
             }
         } else {
-            hudWarn.visibility = View.GONE
+            hudWarn.visibility = View.INVISIBLE
         }
 
         val text: String? = when {
@@ -793,7 +826,7 @@ class GameActivity : Activity(), GameRenderer.Listener {
             if (steamBox.visibility != View.GONE) steamBox.visibility = View.INVISIBLE
             renderer.combat.trigger = false
             renderer.flight.boostInput = false
-            hudWarn.visibility = View.GONE
+            hudWarn.visibility = View.INVISIBLE
             buzz(320, 255)
         }
     }
@@ -841,13 +874,18 @@ class GameActivity : Activity(), GameRenderer.Listener {
         }
         val best = Records.bestScore(this, r.map, r.aircraft)
         val medalBefore = Medals.medal(r.aircraft, bestBefore)
-        val toNext = Medals.toNext(r.aircraft, r.score)
+        // další medaile se počítá od rekordu (stejně jako v menu), ne od tohoto letu
+        val bestMedal = Medals.medal(r.aircraft, best)
+        val toNext = Medals.toNext(r.aircraft, best)
         crashRecord.text = when {
             medal > medalBefore -> "${Medals.emoji(medal)} Nová ${Medals.name(medal)} medaile – ${r.aircraft.title}, ${r.map.title}!"
             newRecord -> "🏆 Nový rekord: ${r.aircraft.title} na mapě ${r.map.title}!"
-            best > 0 && toNext > 0 && r.tookOff ->
-                String.format(Locale.ROOT, "Rekord %,d · do %s medaile chybí %,d", best, Medals.genitive(medal + 1), toNext).replace(',', ' ')
-            best > 0 -> String.format(Locale.ROOT, "Rekord %s / %s: %,d", r.aircraft.title, r.map.title, best).replace(',', ' ')
+            best > 0 && toNext > 0 ->
+                String.format(
+                    Locale.ROOT, "Rekord %,d %s· do %s medaile chybí %,d",
+                    best, Medals.emoji(bestMedal).let { if (it.isEmpty()) "" else "$it " }, Medals.genitive(bestMedal + 1), toNext,
+                ).replace(',', ' ')
+            best > 0 -> String.format(Locale.ROOT, "Rekord %s / %s: %,d 🥇", r.aircraft.title, r.map.title, best).replace(',', ' ')
             else -> ""
         }
         crashRecord.visibility = if (crashRecord.text.isEmpty()) View.GONE else View.VISIBLE

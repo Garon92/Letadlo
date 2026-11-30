@@ -25,8 +25,9 @@ Na telefonu povol instalaci z neznámých zdrojů a APK otevři. Vyžaduje Andro
    dopravní letadlo a bombardér to zvládnou jen pomalu, vrtulník a vzducholoď vůbec.
 5. **Dvojím ťuknutím** na obrazovku telefon kdykoli znovu zkalibruješ (palce, které jen leží na okraji
    displeje, nic nespustí).
-6. Kulatá tlačítka vpravo dole: **✈️ / 💺 / 🎬** přepíná pohled zvenku, z kabiny a **filmový průlet**
-   (kamera počká před letadlem a nechá ho prosvištět kolem), **☀️ / 🌅 / 🌙** den, západ slunce a noc.
+6. Kulatá tlačítka vpravo dole: ťuknutí na **✈️ / 💺** přepíná pohled zvenku a z kabiny, **podržení**
+   zapne **🎬 filmový průlet** (kamera počká před letadlem a nechá ho prosvištět kolem);
+   **☀️ / 🌅 / 🌙** přepíná den, západ slunce a noc.
    Když cíl není vidět, ukazuje k němu **šipka kolem středu obrazovky**.
    Vpravo nahoře je průhledná mapa okolí natočená ve směru letu (ťuknutím se přepíná 1,5 / 3 / 6 km),
    vedle ní tlačítko **⏸ pauza** – nahoře, kam při držení telefonu nedosáhnou palce.
@@ -51,6 +52,7 @@ Na telefonu povol instalaci z neznámých zdrojů a APK otevři. Vyžaduje Andro
 10. Na obloze létají **cizí letadla** – dopravní vysoko, sportovní a vrtulníky nízko, občas stíhačka.
     Těsný průlet kolem nich dá body, srážka let ukončí. V minimapě jsou jako malé bílé tečky.
 11. U obou konců dráhy svítí **PAPI** – čtyři světla sestupu: 2 bílá a 2 červená = správně, víc červených = moc nízko.
+    Ukážou se, když letíš k dráze; brány přistávacího koridoru dopravního letadla leží přesně na téhle ose.
 
 V menu je posuvník **citlivosti náklonu** (výchozí: plná zatáčka už při ~15° náklonu telefonu),
 volba **Obrátit výškovku** a vypínače **Zvuku** a **Vibrací**.

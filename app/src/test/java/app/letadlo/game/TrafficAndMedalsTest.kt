@@ -31,7 +31,7 @@ class TrafficAndMedalsTest {
                     assertTrue("$map ${p.type} nad terénem (${p.y - ground} m)", p.y > ground + 10f)
                     val dx = p.x - f.x
                     val dz = p.z - f.z
-                    assertTrue("$map provoz v okolí hráče", dx * dx + dz * dz < AirTraffic.DESPAWN * AirTraffic.DESPAWN * 1.01f)
+                    assertTrue("$map provoz v okolí hráče", dx * dx + dz * dz < t.despawn * t.despawn * 1.01f)
                 }
                 if (f.phase == FlightPhase.CRASHED) break
                 time += dt
@@ -102,6 +102,87 @@ class TrafficAndMedalsTest {
         f.reset()
         assertEquals(0, f.machCrossings)
         assertEquals(0f, f.maxSpeed)
+    }
+
+    @Test
+    fun flyingThroughTheWingIsACrashEvenAtLowFrameRate() {
+        val w = World(MapType.COUNTRYSIDE)
+        val f = FlightModel(w, AircraftType.FIGHTER)
+        // stíhačka letí na západ (-X), dopravní letadlo proti ní na východ, 12 m stranou:
+        // trup mine, ale křídlo (rozpětí 34 m) ne – dřív to byla jen koule o poloměru ~6 m
+        f.placeInAir(400f, 1500f, -8000f, -1.5708f, 600f)
+        val t = AirTraffic(w)
+        val p = t.planes[0]
+        assertEquals(AircraftType.AIRLINER, p.type)
+        t.spawn(p, f)
+        p.heading = 1.5708f; p.speed = 180f; p.agl = 100000f; p.turn = 0f; p.turnTimer = 100f
+        p.x = 0f; p.y = f.y; p.z = f.z + 12f
+        val slow = 1f / 30f
+        var time = 0f
+        while (time < 1.5f && f.phase != FlightPhase.CRASHED) {
+            f.update(slow, 0f, 0f)
+            p.y = f.y
+            t.update(slow, f)
+            time += slow
+        }
+        assertEquals("křídlo se nedá proletět", CrashReason.MIDAIR, f.crashReason)
+        assertTrue("sražené letadlo zmizí", !p.active)
+        // o 30 m stranou je to jen těsný průlet
+        val f2 = FlightModel(w, AircraftType.FIGHTER)
+        f2.placeInAir(400f, 1500f, -8000f, -1.5708f, 600f)
+        val t2 = AirTraffic(w)
+        val p2 = t2.planes[0]
+        t2.spawn(p2, f2)
+        p2.heading = 1.5708f; p2.speed = 180f; p2.agl = 100000f; p2.turn = 0f; p2.turnTimer = 100f
+        p2.x = 0f; p2.y = f2.y; p2.z = f2.z + 30f
+        time = 0f
+        while (time < 1.5f) {
+            f2.update(slow, 0f, 0f)
+            p2.y = f2.y
+            t2.update(slow, f2)
+            time += slow
+        }
+        assertEquals(FlightPhase.AIRBORNE, f2.phase)
+    }
+
+    @Test
+    fun trafficSpawnsBeyondTheFogAndClearsTowers() {
+        val w = World(MapType.CITY)
+        val t = AirTraffic(w)
+        t.setViewDistance(3968f)
+        assertTrue(t.spawnMin >= 3968f + 200f)
+        val f = FlightModel(w, AircraftType.SPORT)
+        f.placeInAir(World.CITY_X, 500f, World.CITY_Z + 2500f, 0f, 60f)
+        repeat(40) {
+            val p = t.planes[it % t.planes.size]
+            t.spawn(p, f)
+            val dx = p.x - f.x
+            val dz = p.z - f.z
+            assertTrue("rodí se za mlhou", sqrt(dx * dx + dz * dz) >= t.spawnMin - 1f)
+            if (w.distToCity(p.x, p.z) < World.CITY_RADIUS) {
+                assertTrue("nad městem výš než mrakodrapy (${p.y})", p.y >= World.CITY_HEIGHT + 400f)
+            }
+        }
+    }
+
+    @Test
+    fun approachGatesSitOnThePapiGlidePath() {
+        val w = World(MapType.COUNTRYSIDE)
+        val f = FlightModel(w, AircraftType.AIRLINER)
+        val m = Missions(w, AircraftType.AIRLINER)
+        f.placeInAir(0f, 800f, -3000f, 0f, 150f)
+        m.update(dt, f, null)
+        repeat(Missions.ROUTE_RINGS) {
+            val g = m.goals.first { it.kind == GoalKind.RING && !it.preview }
+            f.placeInAir(g.x - g.nx * 60f, g.y, g.z - g.nz * 60f, kotlin.math.atan2(g.nx, -g.nz), 150f)
+            g.prevSide = Float.NaN
+            repeat(60) { f.update(dt, 0f, 0f); m.update(dt, f, null) }
+        }
+        val papiZ = World.RUNWAY_HALF_LENGTH - 300f
+        for (g in m.goals.filter { it.kind == GoalKind.RING }) {
+            val angle = Math.toDegrees(kotlin.math.atan2((g.y - f.gearHeight - w.airportHeight - 1.2f).toDouble(), (g.z - papiZ).toDouble()))
+            assertEquals("brána na 3° ose PAPI (2 bílá + 2 červená)", 3.0, angle, 0.12)
+        }
     }
 
     @Test

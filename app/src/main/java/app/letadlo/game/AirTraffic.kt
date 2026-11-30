@@ -27,6 +27,10 @@ class AiPlane(val type: AircraftType) {
     var propeller = 0f
     /** Hráč kolem něj už těsně proletěl (body jen jednou za přiblížení). */
     var passed = false
+    // poloha na začátku kroku (srážka se hledá na celé uletěné dráze)
+    var px = 0f
+    var py = 0f
+    var pz = 0f
 }
 
 /**
@@ -41,32 +45,58 @@ class AirTraffic(private val world: World, seed: Long = 23L) {
             AircraftType.AIRLINER, AircraftType.SPORT, AircraftType.HELICOPTER,
             AircraftType.AIRLINER, AircraftType.FIGHTER,
         )
-        const val SPAWN_MIN = 2600f
-        const val SPAWN_MAX = 5200f
-        const val DESPAWN = 7500f
         /** Těsný průlet kolem cizího letadla (m). */
         const val NEAR_PASS = 80f
+        private val GEOM_AIRLINER = floatArrayOf(19f, 3f, 17f, 1.2f, -2f)
+        private val GEOM_FIGHTER = floatArrayOf(7.7f, 1.1f, 5f, 0.8f, -3.5f)
+        private val GEOM_HELI = floatArrayOf(5f, 1.3f, 5.6f, 0.4f, 0f)
+        private val GEOM_SPORT = floatArrayOf(3.8f, 0.9f, 5.2f, 0.6f, 0.3f)
+    }
+
+    /** Letadla se rodí až za mlhou, ať se neobjevují z ničeho nic (nastaví renderer podle dohledu). */
+    var spawnMin = 2600f
+        private set
+    var spawnMax = 5200f
+        private set
+    var despawn = 7500f
+        private set
+
+    fun setViewDistance(fogEnd: Float) {
+        spawnMin = max(2600f, fogEnd + 250f)
+        spawnMax = spawnMin + 2600f
+        despawn = spawnMax + 2300f
     }
 
     val planes = Array(TYPES.size) { AiPlane(TYPES[it]) }
     private val rnd = Random(seed)
     private var spawnTimer = 1.5f
+    private var lastFx = Float.NaN
+    private var lastFy = 0f
+    private var lastFz = 0f
 
     fun reset() {
         for (p in planes) p.active = false
         spawnTimer = 1.5f
+        lastFx = Float.NaN
     }
 
     fun activeCount(): Int = planes.count { it.active }
 
     fun update(dt: Float, f: FlightModel) {
         if (dt <= 0f) return
+        val fx0 = if (lastFx.isNaN()) f.x else lastFx
+        val fy0 = if (lastFx.isNaN()) f.y else lastFy
+        val fz0 = if (lastFx.isNaN()) f.z else lastFz
+        lastFx = f.x
+        lastFy = f.y
+        lastFz = f.z
         for (p in planes) {
             if (!p.active) continue
+            p.px = p.x; p.py = p.y; p.pz = p.z
             step(p, dt)
             val dx = p.x - f.x
             val dz = p.z - f.z
-            if (dx * dx + dz * dz > DESPAWN * DESPAWN) p.active = false
+            if (dx * dx + dz * dz > despawn * despawn) p.active = false
         }
         spawnTimer -= dt
         if (spawnTimer <= 0f) {
@@ -84,16 +114,59 @@ class AirTraffic(private val world: World, seed: Long = 23L) {
         if (f.phase == FlightPhase.AIRBORNE) {
             for (p in planes) {
                 if (!p.active) continue
-                val dx = p.x - f.x
-                val dy = p.y - f.y
-                val dz = p.z - f.z
-                val r = p.type.radius * 0.8f + f.type.radius
-                if (dx * dx + dy * dy + dz * dz < r * r) {
+                // vzájemná poloha na začátku a na konci kroku – i rychlé míjení se projde po kouscích
+                val r0x = fx0 - p.px
+                val r0y = fy0 - p.py
+                val r0z = fz0 - p.pz
+                val r1x = f.x - p.x
+                val r1y = f.y - p.y
+                val r1z = f.z - p.z
+                val ddx = r1x - r0x
+                val ddy = r1y - r0y
+                val ddz = r1z - r0z
+                val len = sqrt(ddx * ddx + ddy * ddy + ddz * ddz)
+                val n = (len / 2.5f).toInt().coerceIn(1, 24)
+                var hit = false
+                for (k in 0..n) {
+                    val t = k.toFloat() / n
+                    if (hits(p, r0x + ddx * t, r0y + ddy * t, r0z + ddz * t, f.type.radius)) {
+                        hit = true
+                        break
+                    }
+                }
+                if (hit) {
+                    // obě letadla jsou v jednom výbuchu
+                    p.active = false
                     f.collideMidAir()
                     break
                 }
             }
         }
+    }
+
+    /**
+     * Zasáhla koule hráče (poloměr [pr], poloha [rx],[ry],[rz] vůči středu cizího
+     * letadla) jeho trup nebo křídla? Trup i křídla jsou „tobolky" podle skutečných rozměrů.
+     */
+    fun hits(p: AiPlane, rx: Float, ry: Float, rz: Float, pr: Float): Boolean {
+        val fx = sin(p.heading)
+        val fz = -cos(p.heading)
+        val along = rx * fx + rz * fz
+        val side = -rx * fz + rz * fx
+        // (půl délky trupu, poloměr trupu, půl rozpětí, tloušťka křídla, poloha křídla podél trupu)
+        val g = when (p.type) {
+            AircraftType.AIRLINER -> GEOM_AIRLINER
+            AircraftType.FIGHTER -> GEOM_FIGHTER
+            AircraftType.HELICOPTER -> GEOM_HELI
+            else -> GEOM_SPORT
+        }
+        val a = along.coerceIn(-g[0], g[0])
+        val body = (along - a) * (along - a) + side * side + ry * ry
+        if (body < (g[1] + pr) * (g[1] + pr)) return true
+        val wa = along - g[4]
+        val sc = side.coerceIn(-g[2], g[2])
+        val wing = wa * wa + (side - sc) * (side - sc) + ry * ry
+        return wing < (g[3] + pr) * (g[3] + pr)
     }
 
     /** Vzdálenost nejbližšího cizího letadla (pro mise). */
@@ -107,7 +180,7 @@ class AirTraffic(private val world: World, seed: Long = 23L) {
     /** Postaví letadlo do mlhy před hráče s kurzem, který mu zkříží cestu. */
     fun spawn(p: AiPlane, f: FlightModel) {
         val base = f.travelHeading + (rnd.nextFloat() - 0.5f) * 2.6f
-        val d = SPAWN_MIN + rnd.nextFloat() * (SPAWN_MAX - SPAWN_MIN)
+        val d = spawnMin + rnd.nextFloat() * (spawnMax - spawnMin)
         p.x = f.x + sin(base) * d
         p.z = f.z - cos(base) * d
         val tx = f.x + (rnd.nextFloat() - 0.5f) * 2400f
@@ -134,14 +207,26 @@ class AirTraffic(private val world: World, seed: Long = 23L) {
         p.active = true
     }
 
-    /** Výška nad nejvyšším terénem pod letadlem a kus před ním (stoupá s předstihem). */
+    /**
+     * Výška nad nejvyšším terénem pod letadlem a kus před ním (stoupá s předstihem);
+     * nad městem vždy nad mrakodrapy.
+     */
     private fun safeHeight(p: AiPlane): Float {
         val fx = sin(p.heading)
         val fz = -cos(p.heading)
         var top = world.surfaceHeight(p.x, p.z)
         top = max(top, world.surfaceHeight(p.x + fx * 500f, p.z + fz * 500f))
         top = max(top, world.surfaceHeight(p.x + fx * 1000f, p.z + fz * 1000f))
-        return min(top + p.agl, p.type.ceiling - 50f).coerceAtLeast(top + 40f)
+        var floor = top + p.agl
+        if (world.hasCity) {
+            val dc = minOf(
+                world.distToCity(p.x, p.z),
+                world.distToCity(p.x + fx * 500f, p.z + fz * 500f),
+                world.distToCity(p.x + fx * 1000f, p.z + fz * 1000f),
+            )
+            if (dc < World.CITY_RADIUS + 400f) floor = max(floor, World.CITY_HEIGHT + 420f)
+        }
+        return min(floor, p.type.ceiling - 50f).coerceAtLeast(top + 40f)
     }
 
     private fun step(p: AiPlane, dt: Float) {
