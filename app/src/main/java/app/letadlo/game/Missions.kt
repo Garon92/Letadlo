@@ -1224,7 +1224,7 @@ class Missions(private val world: World, val type: AircraftType, seed: Long = 5L
 
     /** Vzdálenost s desetinnou čárkou, jak se píše česky (1,2 km). */
     private fun fmtDist(d: Float): String =
-        if (d >= 1000f) String.format(Locale.ROOT, "%.1f km", d / 1000f).replace('.', ',') else "${d.toInt()} m"
+        if (d >= 1000f) String.format(Locale.ROOT, "%.1f\u00a0km", d / 1000f).replace('.', ',') else "${d.toInt()}\u00a0m"
 
     private fun nearest(f: FlightModel, kind: GoalKind): Goal? {
         var best: Goal? = null
@@ -1246,7 +1246,7 @@ class Missions(private val world: World, val type: AircraftType, seed: Long = 5L
                 when {
                     winch > 0.05f -> "Naviják… ${(winch * 100f).toInt()} %"
                     drop != null -> "Do nemocnice na letišti · ${d(drop)}"
-                    pick != null -> "Přistaň u zraněného nebo nad ním vis · ${d(pick)}"
+                    pick != null -> "Zastav nad zraněným · ${d(pick)}"
                     else -> "Hledám zraněné…"
                 }
             }

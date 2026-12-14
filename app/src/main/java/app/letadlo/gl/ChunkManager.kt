@@ -37,12 +37,12 @@ class ChunkManager(private val world: World, radius: Int) {
     }
 
     private val loaded = HashMap<Long, GpuChunk>()
-    private val pending = HashSet<Long>()
+    /** Nejnovější zakázka pro každé právě načítané místo. */
+    private val pending = HashMap<Long, Int>()
     /** Hotová síť s pořadovým číslem zakázky – starší výsledek nesmí přepsat novější. */
     private class Built(val meshes: ChunkMeshes, val gen: Int)
     private val ready = ConcurrentLinkedQueue<Built>()
-    /** Číslo poslední zakázky pro chunk (nikdy se nemaže, aby se nespletla stará a nová čísla). */
-    private val generation = HashMap<Long, Int>()
+    private var sequence = 0
     private val executor: ExecutorService = Executors.newFixedThreadPool(2) { r ->
         Thread(r, "letadlo-chunky").apply {
             isDaemon = true
@@ -53,6 +53,8 @@ class ChunkManager(private val world: World, radius: Int) {
     private var centerCx = Int.MIN_VALUE
     private var centerCz = Int.MIN_VALUE
     private val wanted = ArrayList<LongArray>()
+    private var nextWanted = 0
+    private var scheduledRadius = 0
 
     val loadedCount: Int get() = loaded.size
 
@@ -82,15 +84,9 @@ class ChunkManager(private val world: World, radius: Int) {
         }
     }
 
-    private fun nextGen(k: Long): Int {
-        val g = (generation[k] ?: 0) + 1
-        generation[k] = g
-        return g
-    }
-
     private fun order(cx: Int, cz: Int, k: Long): Boolean {
-        val gen = nextGen(k)
-        pending.add(k)
+        val gen = ++sequence
+        pending[k] = gen
         return try {
             executor.execute {
                 val m = try {
@@ -152,9 +148,12 @@ class ChunkManager(private val world: World, radius: Int) {
             val m = b.meshes
             val k = World.key(m.cx, m.cz)
             // mezitím objednaná novější verze (např. po dalším výbuchu) má přednost
-            if (b.gen != generation[k]) continue
+            if (b.gen != pending[k]) continue
             pending.remove(k)
-            if (m.terrainNear.isEmpty) continue // generování selhalo – zkusí se znovu
+            if (m.terrainNear.isEmpty) {
+                scheduledRadius = 0 // při příštím seřazení zkusit neúspěšný chunk znovu
+                continue
+            }
             if (Math.abs(m.cx - ccx) > radius + 1 || Math.abs(m.cz - ccz) > radius + 1) continue
             loaded.remove(k)?.release()
             loaded[k] = upload(m)
@@ -163,7 +162,9 @@ class ChunkManager(private val world: World, radius: Int) {
         }
 
         // 2) objednat chybějící (nejbližší první)
-        if (!executor.isShutdown && (ccx != centerCx || ccz != centerCz || frame % 20 == 0)) {
+        if (ccx != centerCx || ccz != centerCz || radius != scheduledRadius) {
+            scheduledRadius = radius
+            nextWanted = 0
             centerCx = ccx
             centerCz = ccz
             wanted.clear()
@@ -172,16 +173,20 @@ class ChunkManager(private val world: World, radius: Int) {
                 val d2 = dx * dx + dz * dz
                 if (d2 > r2) continue
                 val k = World.key(ccx + dx, ccz + dz)
-                if (loaded.containsKey(k) || pending.contains(k)) continue
+                if (loaded.containsKey(k)) continue
                 wanted.add(longArrayOf(d2.toLong(), (ccx + dx).toLong(), (ccz + dz).toLong()))
             }
             wanted.sortBy { it[0] }
-            for (w in wanted) {
-                if (pending.size >= 12) break
-                val cx = w[1].toInt()
-                val cz = w[2].toInt()
-                if (!order(cx, cz, World.key(cx, cz))) break
-            }
+        }
+        // Po nahrání blízkých chunků hned doplnit frontu. Dříve se čekalo až
+        // 20 snímků, i když ještě chyběl kus obzoru nebo podklad minimapy.
+        while (!executor.isShutdown && nextWanted < wanted.size && pending.size < 12) {
+            val w = wanted[nextWanted++]
+            val cx = w[1].toInt()
+            val cz = w[2].toInt()
+            val k = World.key(cx, cz)
+            if (pending.containsKey(k) || loaded.containsKey(k)) continue
+            if (!order(cx, cz, k)) break
         }
 
         // 3) uvolnit vzdálené

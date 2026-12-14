@@ -10,6 +10,18 @@ Nejnovější APK je vždy tady: **[Letadlo.apk](https://github.com/Garon92/Leta
 
 Na telefonu povol instalaci z neznámých zdrojů a APK otevři. Vyžaduje Android 8.0+ a OpenGL ES 3.0.
 
+## Co je nového ve verzi 1.2
+
+- Všech sedm strojů má nové 3D modely, stejné jako v náhledech v menu. Při rozjezdu se kamera
+  přesune ze šikmého záběru za ocas. U dopravního letadla, stíhačky a bombardéru se po vzletu zasune podvozek.
+- V šesti kabinách fungují přístroje. Vlevo čteš rychlost v km/h, vpravo nadmořskou výšku v metrech.
+  Vzducholoď má uprostřed kormidlo a ukazatel páry, dron má vlastní FPV kameru.
+- **Za letu** táhni prstem přes scénu a rozhlédni se kolem stroje. Po puštění se vnější kamera sama vrátí.
+  **V pauze** klepni na **Volná kamera**. Let zůstane zastavený, ovládací prvky zmizí a pohled si upravíš
+  tažením a přiblížením dvěma prsty. Klepnutím nebo tlačítkem Zpět se vrátíš do pauzy.
+- Přibyly prostorové stíny, odlesky kabin a vody, zasněžené horské svahy, pojezdové cesty, větrný rukáv,
+  detailnější lesy a vesnice. Ve městě uvidíš panorama už z dráhy. Na minimapě najdeš ulice, parky i řeku.
+
 ## Jak se hraje
 
 1. V menu vyber **letadlo** dole v řadě, šipkami nebo přejetím přes velký náhled.
@@ -133,7 +145,9 @@ Výbuch letadla rozhází auta a lidi v okolí.
 - Kolize používají přesně stejnou triangulaci jako vykreslený terén.
 - **Adaptivní kvalita:** když obraz dlouhodobě nestíhá, zkrátí se dohled a ubude detailů (v nejhorším
   případě i rozlišení); na displejích 90/120 Hz se kreslí 60 snímků za sekundu, ať telefon zbytečně nehřeje.
-- Na GL vlákně se nic negeneruje: hledání míst pro cíle i zásahy střel se ptají jen na už spočítané okolí
+- Modely se nahrávají do GPU jednou pro každý typ letadla. Jemná mapa stínu stroje se obnovuje každý snímek,
+  okolní krajina má vlastní mapu, která se přepočítá při posunu kamery, změně světla nebo načtení krajiny.
+- Hledání míst pro cíle i zásahy střel se ptají jen na už spočítané okolí
   (dřív to občas zaseklo obraz); vlastní letadlo se kreslí v souřadnicích kolem kamery, aby se ani stovky
   kilometrů od letiště netřáslo.
 - Letový model je arkádový: náklon telefonu → cílový náklon křídel a sklon nosu, motor táhne pořád.
@@ -143,9 +157,12 @@ app/src/main/java/app/letadlo/
 ├── MainActivity.kt      výběr letadla a mapy, spuštění letu
 ├── MenuDialog.kt        nastavení, přehled úspěchů a nápověda
 ├── GameActivity.kt      hra, HUD, obrazovka havárie
+├── FreeCameraView.kt    ovládání kamery v pauze
 ├── TiltInput.kt         čtení náklonu (gravitační senzor) a kalibrace
 ├── game/                čistá logika bez Androidu (testovatelná na JVM)
 │   ├── World.kt         terén, mapy, stromy, budovy, kolize
+│   ├── AircraftMeshes.kt, CockpitMeshes.kt   modely strojů a přístroje
+│   ├── ChaseCamera.kt    kompozice pohledu a otáčení kolem stroje
 │   ├── FlightModel.kt   letový model
 │   └── ...
 └── gl/                  vykreslování (shadery, chunky, renderer)

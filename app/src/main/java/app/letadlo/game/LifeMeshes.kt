@@ -14,34 +14,127 @@ object LifeMeshes {
         floatArrayOf(0.6f, 0.62f, 0.66f),
     )
 
-    /** Varianty: 0..5 osobní auta, 6 autobus. */
+    // U stovek instancí se každý vrchol každý snímek transformuje na CPU.
+    // Osm sdílených rohů místo šesti samostatných stěn. Nakloněné normály zaoblí hrany.
+    private fun MeshBuilder.taper(
+        x: Float, y0: Float, z0: Float, w0: Float, l0: Float,
+        y1: Float, z1: Float, w1: Float, l1: Float, c: FloatArray,
+        roof: FloatArray? = null,
+    ) {
+        if (c === glass) {
+            // Skla mají vlastní rovinné normály kvůli odlesku obzoru.
+            for (s in -1..1 step 2) {
+                quad(x - w0 * s, y0, z0 + l0 * s, x + w0 * s, y0, z0 + l0 * s,
+                    x + w1 * s, y1, z1 + l1 * s, x - w1 * s, y1, z1 + l1 * s, c[0], c[1], c[2], c[3])
+                quad(x + w0 * s, y0, z0 + l0 * s, x + w0 * s, y0, z0 - l0 * s,
+                    x + w1 * s, y1, z1 - l1 * s, x + w1 * s, y1, z1 + l1 * s, c[0], c[1], c[2], c[3])
+            }
+        } else {
+            val base = vertexCount
+            for (row in 0..1) {
+                val top = row == 1
+                for (k in 0..3) {
+                    val sx = if (k == 1 || k == 2) 1f else -1f
+                    val sz = if (k < 2) -1f else 1f
+                    vertex(
+                        x + sx * (if (top) w1 else w0), if (top) y1 else y0,
+                        if (top) z1 + sz * l1 else z0 + sz * l0,
+                        0.68f * sx, if (top) 0.48f else -0.15f, 0.56f * sz,
+                        c[0], c[1], c[2],
+                    )
+                }
+            }
+            for (k in 0..3) {
+                val a = base + k
+                val b = base + (k + 1) % 4
+                tri(a, a + 4, b + 4)
+                tri(a, b + 4, b)
+            }
+            if (roof == null) {
+                tri(base + 4, base + 7, base + 6)
+                tri(base + 4, base + 6, base + 5)
+            }
+        }
+        if (roof != null) {
+            quad(x - w1, y1, z1 + l1, x + w1, y1, z1 + l1, x + w1, y1, z1 - l1, x - w1, y1, z1 - l1,
+                roof[0], roof[1], roof[2])
+        }
+    }
+
+    private val glass = floatArrayOf(0.06f, 0.17f, 0.26f, 0.94f)
+    private val cream = floatArrayOf(0.95f, 0.94f, 0.87f)
+    private val charcoal = floatArrayOf(0.09f, 0.11f, 0.14f)
+
+    /** Varianty: kupé, hatchback, kombi, sedan, taxi, SUV a městský autobus. */
     fun car(variant: Int): MeshData {
-        val mb = MeshBuilder(160)
+        val mb = MeshBuilder(128)
         if (variant >= carColors.size) {
-            // autobus
-            val c = floatArrayOf(0.85f, 0.15f, 0.12f)
-            mb.box(-1.25f, 0.4f, -5.5f, 1.25f, 3.0f, 5.5f, c[0], c[1], c[2], 1f, 0.9f, 0.9f, 0.9f, bottom = false)
-            mb.box(-1.27f, 1.6f, -5.3f, 1.27f, 2.6f, 5.3f, 0.15f, 0.2f, 0.26f, bottom = false)
+            val paint = floatArrayOf(0.91f, 0.18f, 0.11f)
+            mb.taper(0f, 0.39f, 0f, 1.16f, 5.42f, 1.48f, 0f, 1.25f, 5.5f, paint)
+            mb.taper(0f, 1.48f, 0f, 1.25f, 5.5f, 2.85f, 0.12f, 1.2f, 5.34f, glass, cream)
+            mb.taper(0f, 2.85f, 0.9f, 0.89f, 1.52f, 3.04f, 0.9f, 0.8f, 1.39f, charcoal, cream)
+            for (s in -1..1 step 2) {
+                val x = 1.265f * s
+                mb.quad(x, 1.25f, 5.45f, x, 1.25f, -5.45f, x, 1.48f, -5.45f, x, 1.48f, 5.45f,
+                    1f, 0.76f, 0.22f)
+                for (j in -1..1) {
+                    val z = j * 2.64f
+                    mb.quad(x, 1.48f, z + 0.10f, x, 1.48f, z - 0.10f, x * 0.96f, 2.85f, z - 0.10f, x * 0.96f, 2.85f, z + 0.10f,
+                        0.08f, 0.11f, 0.16f)
+                }
+            }
             wheels(mb, 1.25f, 3.6f, 0.5f)
-            lights(mb, 0.8f, 5.51f, 0.8f)
+            lights(mb, 0.85f, 5.51f, 0.85f)
             return mb.build()
         }
+
         val c = carColors[variant]
-        mb.box(-0.85f, 0.32f, -2.1f, 0.85f, 1.0f, 2.1f, c[0], c[1], c[2], bottom = false)
-        mb.hexa8(
-            -0.8f, 1.0f, -0.95f, 0.8f, 1.0f, -0.95f, 0.8f, 1.0f, 1.25f, -0.8f, 1.0f, 1.25f,
-            -0.7f, 1.52f, -0.45f, 0.7f, 1.52f, -0.45f, 0.7f, 1.52f, 0.95f, -0.7f, 1.52f, 0.95f,
-            0.16f, 0.2f, 0.26f,
-        )
-        mb.box(-0.7f, 1.52f, -0.45f, 0.7f, 1.57f, 0.95f, c[0], c[1], c[2], bottom = false)
+        val estate = variant == 1 || variant == 2 || variant == 5
+        val h = when (variant) { 0 -> 1.33f; 5 -> 1.78f; else -> 1.55f }
+        val rear = if (estate) 1.75f else 0.89f
+        val nose = if (variant == 0) -0.25f else -0.53f
+        val sill = if (variant == 5) 1.09f else 0.94f
+        mb.taper(0f, 0.31f, 0f, 0.78f, 2.03f, sill, 0f, 0.86f, 2.1f, c, c)
+        mb.taper(0f, sill, if (estate) 0.37f else 0.16f, 0.8f, if (estate) 1.59f else 1.29f,
+            h, (rear + nose) / 2f, 0.68f, (rear - nose) / 2f, glass, if (variant == 1) cream else c)
+        for (s in -1..1 step 2) {
+            val x = s * 0.816f
+            val tx = s * 0.696f
+            mb.quad(x, sill, 0.37f, x, sill, 0.22f, tx, h, 0.23f, tx, h, 0.38f, 0.09f, 0.12f, 0.16f)
+        }
+        if (variant == 0) {
+            mb.quad(-0.15f, h + 0.012f, rear, 0.15f, h + 0.012f, rear, 0.15f, h + 0.012f, nose, -0.15f, h + 0.012f, nose,
+                0.96f, 0.94f, 0.87f)
+            mb.quad(-0.15f, sill + 0.012f, -1.13f, 0.15f, sill + 0.012f, -1.13f,
+                0.15f, sill + 0.012f, -2.1f, -0.15f, sill + 0.012f, -2.1f, 0.96f, 0.94f, 0.87f)
+        }
+        if (variant == 4) mb.taper(0f, h, 0f, 0.34f, 0.19f, h + 0.17f, 0f, 0.28f, 0.13f, charcoal, cream)
+        mb.quad(-0.4f, 0.41f, -2.09f, -0.38f, 0.72f, -2.11f, 0.38f, 0.72f, -2.11f, 0.4f, 0.41f, -2.09f,
+            0.08f, 0.11f, 0.15f)
         wheels(mb, 0.85f, 1.35f, 0.34f)
-        lights(mb, 0.5f, 2.11f, 0.65f)
+        lights(mb, 0.61f, 2.11f, 0.73f)
         return mb.build()
     }
 
     private fun wheels(mb: MeshBuilder, halfW: Float, axle: Float, r: Float) {
-        for (z in floatArrayOf(-axle, axle)) {
-            mb.box(-halfW - 0.06f, 0f, z - r, halfW + 0.06f, 2 * r, z + r, 0.08f, 0.08f, 0.08f, bottom = false)
+        for (side in -1..1 step 2) for (end in -1..1 step 2) {
+            val z = end * axle
+            val x = side * (halfW + 0.031f)
+            val hub = mb.vertex(x, r, z, side.toFloat(), 0f, 0f, 0.68f, 0.72f, 0.79f)
+            for (i in 0..7) {
+                val a = i * PI.toFloat() / 4f
+                val j = mb.vertex(x, r * (1f - kotlin.math.cos(a)), z + r * kotlin.math.sin(a),
+                    side.toFloat(), 0f, 0f, 0.035f, 0.042f, 0.053f)
+                mb.tri(hub, j, if (i == 7) hub + 1 else j + 1)
+            }
+            // Z čela i zezadu je pod lemem karoserie vidět běhoun.
+            val i = mb.vertex(x - 0.21f * side, 0f, z, 0f, -1f, 0f, 0.04f, 0.05f, 0.06f)
+            for (k in -1..1 step 2) {
+                val j = mb.vertex(x - 0.21f * side, r, z + k * r, 0f, 0f, k.toFloat(), 0.04f, 0.05f, 0.06f)
+                val edge = if (k < 0) hub + 7 else hub + 3
+                mb.tri(i, j, edge)
+                mb.tri(i, edge, hub + 1)
+            }
         }
     }
 
@@ -74,29 +167,52 @@ object LifeMeshes {
         val mb = MeshBuilder(64)
         val shirt = shirts[variant % shirts.size]
         val skin = skins[variant % skins.size]
-        val pants = if (variant % 2 == 0) floatArrayOf(0.15f, 0.17f, 0.28f) else floatArrayOf(0.25f, 0.22f, 0.2f)
-        mb.box(-0.18f, 0f, -0.11f, 0.18f, 0.88f, 0.11f, pants[0], pants[1], pants[2], bottom = false)
-        mb.box(-0.27f, 0.88f, -0.14f, 0.27f, 1.5f, 0.14f, shirt[0], shirt[1], shirt[2], bottom = false)
-        mb.box(-0.12f, 1.52f, -0.12f, 0.12f, 1.8f, 0.12f, skin[0], skin[1], skin[2])
+        val pants = if (variant % 2 == 0) floatArrayOf(0.14f, 0.19f, 0.31f) else floatArrayOf(0.25f, 0.22f, 0.2f)
+        val stride = if (variant % 2 == 0) 0.15f else -0.13f
+        for (s in -1..1 step 2) {
+            mb.taper(s * 0.102f, 0f, s * stride, 0.078f, 0.107f, 0.88f, 0f, 0.093f, 0.105f, pants)
+            mb.taper(s * 0.255f, 0.84f, -s * stride, 0.048f, 0.065f, 1.415f, 0f, 0.069f, 0.09f, skin)
+        }
+        mb.taper(0f, 0.81f, 0f, 0.181f, 0.126f, 1.465f, 0f, 0.25f, 0.14f, shirt)
+        mb.taper(0f, 1.465f, -0.024f, 0.107f, 0.11f, 1.715f, -0.013f, 0.141f, 0.14f, skin)
+        val cap = variant == 1 || variant == 3
+        val hair = if (cap) shirt else if (variant == 4) floatArrayOf(0.84f, 0.55f, 0.21f) else charcoal
+        mb.taper(0f, 1.685f, 0f, 0.149f, 0.151f, 1.817f, 0f, 0.115f, 0.12f, hair)
+        if (cap) mb.quad(-0.135f, 1.69f, -0.14f, 0.135f, 1.69f, -0.14f, 0.118f, 1.67f, -0.25f, -0.118f, 1.67f, -0.25f,
+            shirt[0], shirt[1], shirt[2])
         return mb.build()
     }
 
     fun boat(sail: Boolean): MeshData {
-        val mb = MeshBuilder(128)
-        val hull = if (sail) floatArrayOf(0.92f, 0.92f, 0.9f) else floatArrayOf(0.95f, 0.95f, 0.95f)
+        val mb = MeshBuilder(144)
+        // Klínová příď, modrý trup a paluba se světlým lemem.
         mb.hexa8(
-            -0.55f, -0.3f, -2.6f, 0.55f, -0.3f, -2.6f, 0.55f, -0.3f, 2.4f, -0.55f, -0.3f, 2.4f,
-            -1.1f, 0.8f, -3.3f, 1.1f, 0.8f, -3.3f, 1.1f, 0.8f, 2.6f, -1.1f, 0.8f, 2.6f,
-            hull[0], hull[1], hull[2],
+            -0.08f, -0.22f, -2.6f, 0.08f, -0.22f, -2.6f, 0.68f, -0.22f, 2.3f, -0.68f, -0.22f, 2.3f,
+            -0.16f, 0.56f, -3.2f, 0.16f, 0.56f, -3.2f, 1.08f, 0.56f, 2.56f, -1.08f, 0.56f, 2.56f,
+            0.055f, 0.27f, 0.47f,
         )
-        mb.box(-1.12f, 0.15f, -3.2f, 1.12f, 0.35f, 2.62f, 0.1f, 0.25f, 0.55f, bottom = false)
+        mb.hexa8(
+            -0.16f, 0.56f, -3.2f, 0.16f, 0.56f, -3.2f, 1.08f, 0.56f, 2.56f, -1.08f, 0.56f, 2.56f,
+            -0.18f, 0.83f, -3.35f, 0.18f, 0.83f, -3.35f, 1.14f, 0.83f, 2.63f, -1.14f, 0.83f, 2.63f,
+            cream[0], cream[1], cream[2],
+        )
+        mb.quad(-0.92f, 0.84f, 2.43f, 0.92f, 0.84f, 2.43f, 0.22f, 0.84f, -2.34f, -0.22f, 0.84f, -2.34f,
+            0.69f, 0.42f, 0.23f)
         if (sail) {
-            mb.box(-0.06f, 0.8f, -0.36f, 0.06f, 9.5f, -0.24f, 0.8f, 0.8f, 0.8f)
-            mb.triangle(0f, 1.6f, -0.2f, 0f, 9.2f, -0.2f, 0f, 1.6f, 2.8f, 0.97f, 0.97f, 0.95f)
-            mb.triangle(0f, 1.6f, -0.4f, 0f, 7.5f, -0.4f, 0f, 1.4f, -3.0f, 0.95f, 0.93f, 0.9f)
+            mb.taper(0f, 0.84f, -0.3f, 0.065f, 0.065f, 9.5f, -0.3f, 0.048f, 0.048f, cream)
+            // Vítr vyklání plachty stranou. Barevné pásy zůstávají patrné i z výšky.
+            mb.quad(0f, 1.6f, -0.23f, 1.24f, 1.6f, 2.86f, 1.05f, 2.7f, 2.45f, 0f, 2.7f, -0.23f,
+                0.06f, 0.67f, 0.77f)
+            mb.quad(0f, 2.7f, -0.23f, 1.05f, 2.7f, 2.45f, 0.48f, 6.32f, 0.95f, 0f, 6.32f, -0.23f,
+                0.99f, 0.99f, 0.94f)
+            mb.triangle(0f, 6.32f, -0.23f, 0.48f, 6.32f, 0.95f, 0f, 9.23f, -0.23f, 1f, 0.4f, 0.1f)
+            mb.triangle(0f, 1.5f, -0.38f, 0f, 7.5f, -0.38f, 0.81f, 1.4f, -3.0f, 0.97f, 0.93f, 0.81f)
+            mb.triangle(0f, 9.05f, -0.3f, 0f, 9.52f, -0.3f, -0.22f, 9.28f, 0.75f, 0.96f, 0.16f, 0.11f)
         } else {
-            mb.box(-0.75f, 0.8f, -0.6f, 0.75f, 1.8f, 1.5f, 0.9f, 0.9f, 0.88f, 1f, 0.3f, 0.3f, 0.32f, bottom = false)
-            mb.box(-0.77f, 1.25f, -0.62f, 0.77f, 1.65f, 1.0f, 0.15f, 0.2f, 0.26f, bottom = false)
+            mb.taper(0f, 0.84f, 0.57f, 0.54f, 1.10f, 1.18f, 0.57f, 0.54f, 1.10f, cream)
+            mb.taper(0f, 1.18f, 0.57f, 0.54f, 1.10f, 1.78f, 0.69f, 0.51f, 0.72f, glass, cream)
+            mb.taper(0f, 1.78f, 0.69f, 0.58f, 0.78f, 1.89f, 0.69f, 0.58f, 0.78f, cream)
+            mb.taper(0f, 0.36f, 2.74f, 0.25f, 0.23f, 1.03f, 2.74f, 0.22f, 0.24f, charcoal)
         }
         return mb.build()
     }
@@ -187,26 +303,6 @@ object LifeMeshes {
         return mb.build()
     }
 
-    /** Kruh k průletu: prstenec v rovině XY o poloměru 1 (barví se v shaderu, svítí). */
-    fun ring(): MeshData {
-        val mb = MeshBuilder(512)
-        val seg = 48
-        val t = 0.075f
-        for (k in 0 until seg) {
-            val a0 = (2 * PI * k / seg).toFloat()
-            val a1 = (2 * PI * (k + 1) / seg).toFloat()
-            val c0 = kotlin.math.cos(a0); val s0 = kotlin.math.sin(a0)
-            val c1 = kotlin.math.cos(a1); val s1 = kotlin.math.sin(a1)
-            // čelní, zadní, vnější a vnitřní plocha prstence
-            for (z in floatArrayOf(-t, t)) {
-                mb.quad(c0 * (1 - t), s0 * (1 - t), z, c0 * (1 + t), s0 * (1 + t), z, c1 * (1 + t), s1 * (1 + t), z, c1 * (1 - t), s1 * (1 - t), z, 1f, 1f, 1f)
-            }
-            mb.quad(c0 * (1 + t), s0 * (1 + t), -t, c0 * (1 + t), s0 * (1 + t), t, c1 * (1 + t), s1 * (1 + t), t, c1 * (1 + t), s1 * (1 + t), -t, 1f, 1f, 1f)
-            mb.quad(c0 * (1 - t), s0 * (1 - t), -t, c1 * (1 - t), s1 * (1 - t), -t, c1 * (1 - t), s1 * (1 - t), t, c0 * (1 - t), s0 * (1 - t), t, 1f, 1f, 1f)
-        }
-        return mb.build()
-    }
-
     /** Zlaté ozubené kolo v rovině XY (svítí), poloměr ~6 m. */
     fun gear(): MeshData {
         val mb = MeshBuilder(512)
@@ -253,20 +349,6 @@ object LifeMeshes {
         val mb = MeshBuilder(64)
         mb.puff(0f, -0.35f, 0f, 0.55f, 0.55f, 0.18f)
         mb.blob(0f, -0.35f, 0f, 0.5f, 0.42f, 6, 0.16f, 0.16f, 0.17f)
-        return mb.build()
-    }
-
-    /** Závodní brána pro dron: čtvercový rám v rovině XY (polovina strany = 1) s nohama. Barví se v shaderu. */
-    fun gate(): MeshData {
-        val mb = MeshBuilder(128)
-        val t = 0.07f
-        mb.box(-1f - t, 1f - t, -t, 1f + t, 1f + t, t, 1f, 1f, 1f)
-        mb.box(-1f - t, -1f - t, -t, 1f + t, -1f + t, t, 1f, 1f, 1f)
-        mb.box(-1f - t, -1f + t, -t, -1f + t, 1f - t, t, 1f, 1f, 1f)
-        mb.box(1f - t, -1f + t, -t, 1f + t, 1f - t, t, 1f, 1f, 1f)
-        // tmavé nohy dolů do země
-        mb.box(-1f - t * 0.6f, -5f, -t * 0.6f, -1f + t * 0.6f, -1f - t, t * 0.6f, 0.3f, 0.3f, 0.3f)
-        mb.box(1f - t * 0.6f, -5f, -t * 0.6f, 1f + t * 0.6f, -1f - t, t * 0.6f, 0.3f, 0.3f, 0.3f)
         return mb.build()
     }
 

@@ -28,4 +28,6 @@
     <string name="settings">Nastavení</string>
     <string name="launch">Vzlétnout</string>
     <string name="close">Zavřít</string>
+    <string name="free_camera">Volná kamera</string>
+    <string name="orbit_tip">Tažením otáčíš, dvěma prsty přibližuješ. Klepnutím se vrátíš do pauzy.</string>
 </resources>

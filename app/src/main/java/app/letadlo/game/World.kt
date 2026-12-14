@@ -234,9 +234,14 @@ class World(val map: MapType) {
     // ------------------------------------------------------------------ vzhled
 
     fun forestMask(x: Float, z: Float): Float {
-        if (airportWeight(x, z) > 0f) return 0f
         if (abs(x) < 240f && abs(z) < CORRIDOR_Z) return 0f // volný koridor pro vzlet
         val f = Noise.fbm(x / 1400f, z / 1400f, 3, 91)
+        // Lesy lemují i letištní údolí. Kolem osy dráhy je stále volný pás 480 m.
+        val apron = airportWeight(x, z)
+        if (apron > 0f) {
+            val edge = smoothstep(240f, 360f, abs(x))
+            return edge * smoothstep(-0.18f, 0.12f, f + 0.18f * Noise.noise(x / 180f, z / 180f, 22))
+        }
         return when (map) {
             MapType.MOUNTAINS -> smoothstep(-0.08f, 0.08f, f)
             MapType.COUNTRYSIDE -> smoothstep(0.12f, 0.22f, f)
@@ -476,7 +481,11 @@ class World(val map: MapType) {
         floatArrayOf(0.36f, 0.50f, 0.52f),
     )
 
-    private fun placeBlock(bx: Int, bz: Int, buildings: MutableList<Box>, trees: MutableList<Tree>, houses: MutableList<House>) {
+    /** Vzdálené panorama potřebuje jen budovy. Při stavbě chunku doplníme i parky a předměstí. */
+    internal fun placeBlock(
+        bx: Int, bz: Int, buildings: MutableList<Box>,
+        trees: MutableList<Tree>? = null, houses: MutableList<House>? = null,
+    ) {
         val minX = CITY_X + bx * BLOCK + ROAD + 4f
         val minZ = CITY_Z + bz * BLOCK + ROAD + 4f
         val inner = BLOCK - ROAD - 8f
@@ -488,6 +497,7 @@ class World(val map: MapType) {
         if (airportWeight(centerX, centerZ) > 0f) return
         if (dc > CITY_RADIUS - 120f) {
             // předměstí: rodinné domky na menších parcelách
+            if (houses == null) return
             for (j in 0 until 3) for (i in 0 until 3) {
                 if (i == 1 && j == 1) continue
                 val hx = bx * 3 + i
@@ -499,20 +509,27 @@ class World(val map: MapType) {
             }
             return
         }
-        val t = 1f - dc / CITY_RADIUS
-        val ground = CITY_HEIGHT
 
         // park
         if (Noise.hash01(bx, bz, 7) < 0.07f) {
+            if (trees == null) return
             for (j in 0 until 4) for (i in 0 until 4) {
                 val tx = minX + 15f + i * 30f + (Noise.hash01(bx * 4 + i, bz * 4 + j, 8) - 0.5f) * 10f
                 val tz = minZ + 15f + j * 30f + (Noise.hash01(bx * 4 + i, bz * 4 + j, 9) - 0.5f) * 10f
                 val th = 8f + 6f * Noise.hash01(bx * 4 + i, bz * 4 + j, 10)
-                trees.add(Tree(tx, ground - 0.5f, tz, th, th * 0.38f, PropKind.DECIDUOUS, 0.9f))
+                trees.add(Tree(tx, CITY_HEIGHT - 0.5f, tz, th, th * 0.38f, PropKind.DECIDUOUS, 0.9f))
             }
             return
         }
 
+        placeTowers(bx, bz, minX, minZ, inner, 1f - dc / CITY_RADIUS, buildings)
+    }
+
+    private fun placeTowers(
+        bx: Int, bz: Int, minX: Float, minZ: Float, inner: Float, t: Float, buildings: MutableList<Box>,
+    ) {
+        val ground = CITY_HEIGHT
+        val scale = t.pow(2.2f) * 240f
         val single = t > 0.55f && Noise.hash01(bx, bz, 11) < 0.4f
         val n = if (single) 1 else 2
         val lot = inner / n
@@ -529,7 +546,7 @@ class World(val map: MapType) {
             val lz0 = minZ + j * lot + mz
             val lx1 = minX + (i + 1) * lot - mx
             val lz1 = minZ + (j + 1) * lot - mz
-            val tall = t.pow(2.2f) * 240f * (0.3f + 0.7f * r3)
+            val tall = scale * (0.3f + 0.7f * r3)
             val height = 8f + 16f * r4 + tall
             val color = if (height > 70f) glassPalette[(r1 * glassPalette.size).toInt().coerceAtMost(glassPalette.size - 1)]
             else facadePalette[(r2 * facadePalette.size).toInt().coerceAtMost(facadePalette.size - 1)]

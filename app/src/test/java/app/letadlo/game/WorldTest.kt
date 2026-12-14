@@ -154,7 +154,7 @@ class WorldTest {
         val meshes = ArrayList<MeshData>()
         for (t in AircraftType.entries) {
             meshes += AircraftMeshes.body(t)
-            meshes += AircraftMeshes.cockpit(t)
+            if (!t.drone) meshes += CockpitMeshes(t).panel()
             meshes += AircraftMeshes.shadow(t)
             meshes += AircraftMeshes.rotors(t).map { it.mesh }
         }
@@ -164,7 +164,8 @@ class WorldTest {
         meshes += LifeMeshes.boat(true)
         meshes += LifeMeshes.boat(false)
         meshes += LifeMeshes.turbineBlades(34f)
-        meshes += LifeMeshes.ring()
+        meshes += CourseMeshes.ring()
+        meshes += CourseMeshes.gate()
         meshes += LifeMeshes.diamond()
         meshes += LifeMeshes.helipad()
         meshes += LifeMeshes.rocket()

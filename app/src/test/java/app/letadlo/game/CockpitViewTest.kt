@@ -44,7 +44,7 @@ class CockpitViewTest {
         // FPV dron nekreslí vlastní tělo ani kabinu – jen obraz z kamery
         if (!type.drone) {
             add(AircraftMeshes.body(type), true)
-            add(AircraftMeshes.cockpit(type), false)
+            add(CockpitMeshes(type).panel(), false)
         }
         return out
     }

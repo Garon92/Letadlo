@@ -459,9 +459,24 @@
                 android:layout_height="wrap_content"
                 android:gravity="center_horizontal"
                 android:orientation="vertical">
-                <TextView
-                    style="@style/PanelTitle"
-                    android:text="@string/pause_title" />
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+                    <TextView
+                        style="@style/PanelTitle"
+                        android:layout_width="0dp"
+                        android:layout_weight="1"
+                        android:text="@string/pause_title" />
+                    <Button
+                        android:id="@+id/btnFreeCamera"
+                        style="@style/Action"
+                        android:drawableStart="@drawable/ic_hud_camera"
+                        android:drawablePadding="6dp"
+                        android:paddingHorizontal="12dp"
+                        android:text="@string/free_camera" />
+                </LinearLayout>
                 <TextView
                     android:id="@+id/pauseInfo"
                     style="@style/PanelText"
@@ -623,4 +638,25 @@
     </LinearLayout>
 
     </FrameLayout>
+
+    <app.letadlo.FreeCameraView
+        android:id="@+id/freeCamera"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:clickable="true"
+        android:focusable="true"
+        android:contentDescription="@string/orbit_tip"
+        android:visibility="gone">
+        <TextView
+            style="@style/HudLabel"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_margin="16dp"
+            android:layout_gravity="bottom|center_horizontal"
+            android:gravity="center"
+            android:paddingHorizontal="16dp"
+            android:paddingVertical="10dp"
+            android:background="@drawable/hud_pill"
+            android:text="@string/orbit_tip" />
+    </app.letadlo.FreeCameraView>
 </FrameLayout>

@@ -86,6 +86,7 @@ class GameActivity : Activity(), GameRenderer.Listener {
     private var firePointer = -1
     private var steamPointer = -1
     private var tapSlop2 = 400f
+    private var orbitPointer = -1
     private var lastTapTime = 0L
     private var lastTapX = 0f
     private var lastTapY = 0f
@@ -104,6 +105,7 @@ class GameActivity : Activity(), GameRenderer.Listener {
 
     private lateinit var map: MapType
     private lateinit var aircraft: AircraftType
+    private lateinit var freeCamera: FreeCameraView
     private lateinit var glView: GLSurfaceView
     private lateinit var renderer: GameRenderer
     private lateinit var tilt: TiltInput
@@ -267,6 +269,10 @@ class GameActivity : Activity(), GameRenderer.Listener {
         setupActionButton()
 
         glView = findViewById(R.id.glView)
+        glView.addOnLayoutChangeListener { _, _, top, _, bottom, _, _, _, _ ->
+            countdownBox.translationY = -(bottom - top) * 0.08f
+            positionHint()
+        }
         glView.setEGLContextClientVersion(3)
         glView.setEGLConfigChooser(DepthConfigChooser())
         glView.preserveEGLContextOnPause = true
@@ -301,6 +307,21 @@ class GameActivity : Activity(), GameRenderer.Listener {
         // dlouhé podržení tlačítka pohledu nemá vibrovat samo od systému (vibrace se řídí volbou v menu)
         btnView.isHapticFeedbackEnabled = false
 
+        freeCamera = findViewById(R.id.freeCamera)
+        freeCamera.onPosition = { orbit ->
+            renderer.freeView = orbit
+            refreshFrozenFrame()
+        }
+        freeCamera.setOnClickListener { closeFreeCamera() }
+        findViewById<Button>(R.id.btnFreeCamera).setOnClickListener {
+            if (overlay == Overlay.PAUSED) {
+                clearConfirm()
+                findViewById<View>(R.id.hudLayer).visibility = View.INVISIBLE
+                findViewById<View>(R.id.shade).visibility = View.GONE
+                fpvOverlay.visibility = View.GONE
+                freeCamera.open()
+            }
+        }
         findViewById<Button>(R.id.btnResume).setOnClickListener { startCountdown() }
         btnPauseRestart = findViewById(R.id.btnPauseRestart)
         btnPauseMenu = findViewById(R.id.btnPauseMenu)
@@ -435,8 +456,16 @@ class GameActivity : Activity(), GameRenderer.Listener {
         }
     }
 
+    /** Text končí nad přístrojovou deskou i po přepnutí pohledu za letu. */
+    private fun positionHint() {
+        if (!::glView.isInitialized) return
+        hint.translationY = if (renderer.viewMode == 1 && !aircraft.drone) -glView.height * 0.23f else 0f
+    }
+
     /** Ikona i čtečka obrazovky popisují aktuální stav pohledu a počasí. */
     private fun updateToggleIcons() {
+        if (renderer.viewMode != 0) stopOrbit()
+        positionHint()
         fpvOverlay.visibility = if (aircraft.drone && renderer.viewMode == 1) View.VISIBLE else View.GONE
         val (camera, perspective) = when (renderer.viewMode) {
             1 -> if (aircraft.drone) R.drawable.ic_hud_fpv to "FPV" else R.drawable.ic_hud_cockpit to "Z kabiny"
@@ -464,7 +493,9 @@ class GameActivity : Activity(), GameRenderer.Listener {
     // ---------------------------------------------------------------- stavy hry
 
     private fun setOverlay(o: Overlay) {
+        if (o != Overlay.PAUSED && freeCamera.visibility == View.VISIBLE) closeFreeCamera()
         overlay = o
+        if (o != Overlay.NONE) stopOrbit()
         clearConfirm()
         if (o != Overlay.COUNTDOWN) pendingCountdown = false
         pausePanel.visibility = if (o == Overlay.PAUSED) View.VISIBLE else View.GONE
@@ -528,7 +559,7 @@ class GameActivity : Activity(), GameRenderer.Listener {
         findViewById<TextView>(R.id.tutorialText).text = listOf(
             "Při odpočtu drž telefon na šířku v klidu. Tuhle polohu si hra zapamatuje pro rovný let.",
             "Zatáčej jako volantem. " + pitchHelp(tilt.invertPitch),
-            "Dvojím klepnutím nastavíš rovný let znovu. Pauzu najdeš nahoře vedle mapy.",
+            "Tažením prstu otočíš kameru kolem stroje. Dvojím klepnutím znovu nastavíš rovný let.",
         ).joinToString("\n\n")
         setOverlay(Overlay.TUTORIAL)
     }
@@ -681,7 +712,15 @@ class GameActivity : Activity(), GameRenderer.Listener {
         Records.submitScore(this, r.map, r.aircraft, r.score)
     }
 
+    private fun closeFreeCamera() {
+        freeCamera.close()
+        findViewById<View>(R.id.hudLayer).visibility = View.VISIBLE
+        findViewById<View>(R.id.shade).visibility = View.VISIBLE
+        updateToggleIcons()
+    }
+
     private fun handleBack() {
+        if (freeCamera.visibility == View.VISIBLE) return closeFreeCamera()
         when (overlay) {
             Overlay.NONE, Overlay.COUNTDOWN -> pauseGame()
             // zpět z návodu = do menu (návod se ukáže příště znovu)
@@ -722,7 +761,7 @@ class GameActivity : Activity(), GameRenderer.Listener {
     }
 
     override fun dispatchTouchEvent(e: MotionEvent): Boolean {
-        trackTaps(e)
+        if (freeCamera.visibility != View.VISIBLE) trackTaps(e)
         return super.dispatchTouchEvent(e)
     }
 
@@ -736,6 +775,28 @@ class GameActivity : Activity(), GameRenderer.Listener {
         return false
     }
 
+    private fun stopOrbit() {
+        if (orbitPointer < 0) return
+        renderer.chase.release()
+        orbitPointer = -1
+    }
+
+    /** Tažení volným prstem otáčí kamerou, palce na ovladačích zůstávají nezávislé. */
+    private fun trackOrbit(e: MotionEvent) {
+        if (overlay != Overlay.NONE || crashing || renderer.viewMode != 0) return
+        for (i in 0 until e.pointerCount) {
+            val id = e.getPointerId(i)
+            if (id !in downTime.indices || downOnControl[id] || (orbitPointer != -1 && orbitPointer != id)) continue
+            val dx = e.getX(i) - downX[id]
+            val dy = e.getY(i) - downY[id]
+            if (orbitPointer == -1 && dx * dx + dy * dy < tapSlop2) continue
+            orbitPointer = id
+            lastTapTime = 0L
+            renderer.chase.drag(dx / glView.width.coerceAtLeast(1), dy / glView.height.coerceAtLeast(1))
+            break
+        }
+    }
+
     /** Rozpoznávání ťuknutí po jednotlivých prstech (položený palec nic nespustí ani nezablokuje). */
     private fun trackTaps(e: MotionEvent) {
         val idx = e.actionIndex
@@ -745,16 +806,24 @@ class GameActivity : Activity(), GameRenderer.Listener {
                 downTime[id] = e.eventTime
                 downX[id] = e.getX(idx)
                 downY[id] = e.getY(idx)
-                downOnControl[id] = overControl(e.getX(idx), e.getY(idx))
+                downOnControl[id] = overControl(e.getX(idx), e.getY(idx)) || (overlay != Overlay.NONE && overlay != Overlay.COUNTDOWN)
             }
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> if (id in 0 until 10 && !downOnControl[id]) {
+            MotionEvent.ACTION_MOVE -> trackOrbit(e)
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> if (id in downTime.indices && !downOnControl[id]) {
+                if (orbitPointer == id) {
+                    stopOrbit()
+                    return
+                }
                 // prst zrušený systémem (odmítnutá dlaň, FLAG_CANCELED) není ťuknutí
                 if ((e.flags and 0x20) != 0) return
                 val dx = e.getX(idx) - downX[id]
                 val dy = e.getY(idx) - downY[id]
                 if (e.eventTime - downTime[id] < 250L && dx * dx + dy * dy < tapSlop2) onTap(e.eventTime, e.getX(idx), e.getY(idx))
             }
-            MotionEvent.ACTION_CANCEL -> for (i in 0 until 10) downTime[i] = 0L
+            MotionEvent.ACTION_CANCEL -> {
+                stopOrbit()
+                downTime.fill(0L)
+            }
         }
     }
 
@@ -1176,6 +1245,7 @@ class GameActivity : Activity(), GameRenderer.Listener {
                 if (!egl.eglChooseConfig(display, spec, null, 0, count) || count[0] <= 0) continue
                 val configs = arrayOfNulls<EGLConfig>(count[0])
                 if (!egl.eglChooseConfig(display, spec, configs, count[0], count)) continue
+                var fallback: EGLConfig? = null
                 for (c in configs) {
                     if (c == null) continue
                     val v = IntArray(1)
@@ -1184,8 +1254,14 @@ class GameActivity : Activity(), GameRenderer.Listener {
                     }
                     if (attr(EGL10.EGL_RED_SIZE) == a[0] && attr(EGL10.EGL_GREEN_SIZE) == a[1] &&
                         attr(EGL10.EGL_BLUE_SIZE) == a[2] && attr(EGL10.EGL_DEPTH_SIZE) >= a[4]
-                    ) return c
+                    ) {
+                        // Hladší hrany křídel a rámů kabiny. Přednost má levnější 2× MSAA.
+                        val samples = attr(EGL10.EGL_SAMPLES)
+                        if (samples == 2) return c
+                        if (samples == 4 || fallback == null) fallback = c
+                    }
                 }
+                fallback?.let { return it }
                 configs.firstOrNull { it != null }?.let { return it }
             }
             throw IllegalStateException("Nenalezena vhodná EGL konfigurace")

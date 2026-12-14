@@ -1,0 +1,148 @@
+package app.letadlo.game
+
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
+import kotlin.math.sqrt
+
+/** Malé opakované objekty. Sdílené vrcholy drží spotřebu paměti nízko i v hustém lese. */
+internal object LandscapeMeshes {
+    private const val SIDES = 6
+    private const val DIRECTIONS = SIDES * 4
+    private val dx = FloatArray(DIRECTIONS) { cos(2 * PI * it / DIRECTIONS).toFloat() }
+    private val dz = FloatArray(DIRECTIONS) { sin(2 * PI * it / DIRECTIONS).toFloat() }
+
+    fun add(mb: MeshBuilder, t: Tree) {
+        val key = Noise.hash(t.x.toInt(), t.z.toInt(), 392)
+        val start = (key ushr 1) % DIRECTIONS
+        val warmth = (key and 255) / 255f
+        val s = t.shade
+        when (t.kind) {
+            PropKind.CONIFER -> {
+                trunk(mb, t, false)
+                // Tři patra s pootočenými cípy. Na slunci se barva mění od modrozelené ke smrkové.
+                val r = (0.075f + 0.075f * warmth) * s
+                val g = (0.34f + 0.06f * warmth) * s
+                val b = (0.26f - 0.09f * warmth) * s
+                branches(mb, t, start, 0.20f, 0.66f, 1f, r, g, b)
+                branches(mb, t, start + 2, 0.41f, 0.82f, 0.79f, r * 1.16f, g * 1.12f, b)
+                branches(mb, t, start, 0.61f, 1f, 0.57f, r * 1.53f, g * 1.28f, b)
+            }
+            PropKind.DECIDUOUS -> {
+                trunk(mb, t, false)
+                crown(mb, t, start, 0.23f, (0.16f + 0.19f * warmth) * s, (0.47f + 0.10f * warmth) * s, 0.16f * s)
+            }
+            PropKind.BIRCH -> {
+                trunk(mb, t, true)
+                crown(mb, t, start, 0.34f, (0.45f + 0.17f * warmth) * s, 0.66f * s, 0.20f * s)
+            }
+            PropKind.BUSH -> crown(mb, t, start, 0f, 0.29f * s, 0.49f * s, 0.16f * s)
+            PropKind.ROCK -> crown(mb, t, start, -0.22f, 0.48f * s, 0.49f * s, 0.50f * s)
+            else -> Unit
+        }
+    }
+
+    private fun trunk(mb: MeshBuilder, t: Tree, birch: Boolean) {
+        val radius = 0.16f + t.height * 0.018f
+        val r = if (birch) 0.87f else 0.34f
+        val g = if (birch) 0.85f else 0.22f
+        val b = if (birch) 0.78f else 0.15f
+        val first = mb.vertexCount
+        for (i in 0..3) {
+            val x = dx[i * 6]
+            val z = dz[i * 6]
+            mb.vertex(t.x + x * radius, t.y, t.z + z * radius, x, 0f, z, r, g, b)
+            mb.vertex(t.x + x * radius * 0.5f, t.y + t.height * 0.51f, t.z + z * radius * 0.5f, x, 0f, z, r, g, b)
+        }
+        for (i in 0..3) {
+            val a = first + i * 2
+            val b0 = first + (i + 1) % 4 * 2
+            mb.tri(a, a + 1, b0)
+            mb.tri(a + 1, b0 + 1, b0)
+        }
+    }
+
+    private fun branches(
+        mb: MeshBuilder, t: Tree, start: Int, bottom: Float, top: Float, width: Float,
+        r: Float, g: Float, b: Float,
+    ) {
+        val apex = mb.vertex(t.x, t.y + t.height * top, t.z, 0f, 1f, 0f, r * 1.2f, g, b)
+        val base = mb.vertex(t.x, t.y + t.height * bottom, t.z, 0f, -1f, 0f, r * 0.5f, g * 0.5f, b * 0.5f)
+        val first = mb.vertexCount
+        for (i in 0 until SIDES) {
+            val k = (start + i * 4) % DIRECTIONS
+            val cr = t.radius * width
+            val y = t.y + t.height * (bottom + if (i % 2 == 0) 0.035f else 0f)
+            val s = if (i % 2 == 0) 0.95f else 0.77f
+            mb.vertex(t.x + dx[k] * cr, y, t.z + dz[k] * cr,
+                dx[k] * 0.89f, 0.456f, dz[k] * 0.89f, r * s, g * s, b * s)
+            val next = first + (i + 1) % SIDES
+            mb.tri(next, first + i, apex)
+            mb.tri(first + i, next, base)
+        }
+    }
+
+    /** Nepravidelná koruna i obroušený balvan. Dva prstence, každý má jiný obrys a posun. */
+    private fun crown(mb: MeshBuilder, t: Tree, start: Int, bottom: Float, r: Float, g: Float, b: Float) {
+        val stone = t.kind == PropKind.ROCK
+        val h = t.height * (1f - bottom)
+        val y = t.y + bottom * t.height
+        val xOff = dx[start] * t.radius * 0.24f
+        val zOff = dz[start] * t.radius * 0.24f
+        val apex = mb.vertex(t.x + xOff, t.y + t.height, t.z + zOff, 0f, 1f, 0f, r * 1.18f, g * 1.03f, b)
+        val base = mb.vertex(t.x, y, t.z, 0f, -1f, 0f, r * 0.62f, g * 0.68f, b * 0.74f)
+        val first = mb.vertexCount
+        for (i in 0 until SIDES) {
+            val k = (start + i * 4) % DIRECTIONS
+            val n = (k + 1) % DIRECTIONS
+            val low = if (stone) 0.25f else 0.32f
+            val rr = t.radius * if (i % 2 == 0) 1f else 0.89f
+            val shade = 0.74f + 0.10f * dz[k]
+            mb.vertex(t.x + dx[k] * rr, y + h * (low + 0.08f * dx[n]), t.z + dz[k] * rr,
+                dx[k] * 0.98f, -0.20f, dz[k] * 0.98f, r * shade, g * shade, b * shade)
+            val cr = t.radius * (0.70f + 0.08f * dx[k])
+            mb.vertex(t.x + xOff + dx[n] * cr, y + h * (0.77f + 0.10f * dz[n]), t.z + zOff + dz[n] * cr,
+                dx[n] * 0.79f, 0.61f, dz[n] * 0.79f, r, g, b)
+            val a = first + i * 2
+            val next = first + (i + 1) % SIDES * 2
+            mb.tri(a, next, base)
+            mb.tri(a, a + 1, next)
+            mb.tri(a + 1, next + 1, next)
+            mb.tri(next + 1, a + 1, apex)
+        }
+    }
+
+    private val levels = floatArrayOf(0.90f, 0.62f, 0.23f, -0.15f, -0.37f)
+    private const val CLOUD_SIDES = 12
+
+    /** Zploštělá kupa. Vodorovná základna odpovídá mezní výšce mlhy v GameRenderer. */
+    fun cloud(mb: MeshBuilder, c: Cloud) {
+        val top = mb.vertex(c.x, c.y + c.ry, c.z, 0f, 1f, 0f, c.shade, c.shade, c.shade)
+        val y = c.y - 0.37f * c.ry
+        val base = mb.vertex(c.x, y, c.z, 0f, -1f, 0f, c.shade * 0.73f, c.shade * 0.80f, c.shade * 0.92f)
+        for (i in levels.indices) {
+            val h = levels[i]
+            val r = sqrt(1f - h * h)
+            val foot = i == levels.lastIndex
+            val radius = if (foot) 0.82f else r
+            val ny = if (foot) -0.85f else h * c.rx / c.ry
+            val inv = 1f / sqrt(r * r + ny * ny)
+            val light = c.shade * (0.90f + 0.12f * h)
+            val first = mb.vertexCount
+            for (s in 0 until CLOUD_SIDES) {
+                val k = 2 * s
+                mb.vertex(c.x + c.rx * radius * dx[k], c.y + c.ry * h, c.z + c.rx * radius * dz[k],
+                    r * dx[k] * inv, ny * inv, r * dz[k] * inv, light, light * 1.01f, light * 1.06f)
+                val a = first + s
+                val b = first + (s + 1) % CLOUD_SIDES
+                if (i == 0) {
+                    mb.tri(top, b, a)
+                } else {
+                    mb.tri(a - CLOUD_SIDES, b - CLOUD_SIDES, b)
+                    mb.tri(a - CLOUD_SIDES, b, a)
+                }
+                if (foot) mb.tri(a, b, base)
+            }
+        }
+    }
+}

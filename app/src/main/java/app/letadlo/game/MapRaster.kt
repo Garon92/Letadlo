@@ -1,0 +1,145 @@
+package app.letadlo.game
+
+import kotlin.math.abs
+import kotlin.math.ceil
+import kotlin.math.floor
+import kotlin.math.max
+import kotlin.math.min
+
+/** Sever nahoře, jeden pixel odpovídá [step] metrům. Používá jen hotové chunky. */
+object MapRaster {
+    private const val WATER = 0xFF2085B8.toInt()
+    private const val ROAD = 0xFF182F47.toInt()
+    private const val PARK = 0xFF49AD73.toInt()
+    private const val SUBURB = 0xFF88A690.toInt()
+    private const val PAVEMENT = 0xFF688197.toInt()
+    private const val ROOF = 256
+
+    fun draw(world: World, px: IntArray, size: Int, centerX: Float, centerZ: Float, step: Float) {
+        val x0 = centerX + (0.5f - size * 0.5f) * step
+        val z0 = centerZ + (0.5f - size * 0.5f) * step
+        if (world.hasCity) {
+            px.fill(0, 0, size * size)
+            skyline(world, px, size, x0, z0, step)
+        }
+        for (j in 0 until size) {
+            val z = z0 + j * step
+            val cz = World.chunkOf(z)
+            val row = ((z - cz * World.CHUNK) / World.CELL + 0.5f).toInt().coerceIn(0, World.CELLS)
+            var lastX = Int.MIN_VALUE
+            var chunk: ChunkContent? = null
+            for (i in 0 until size) {
+                val x = x0 + i * step
+                val cx = World.chunkOf(x)
+                // Většina sousedních pixelů patří do stejného chunku.
+                if (cx != lastX) {
+                    chunk = world.cachedContent(cx, cz)
+                    lastX = cx
+                }
+                val p = j * size + i
+                val c = chunk
+                if (c == null) {
+                    px[p] = 0
+                    continue
+                }
+                val col = ((x - cx * World.CHUNK) / World.CELL + 0.5f).toInt().coerceIn(0, World.CELLS)
+                val idx = row * World.VERTS + col
+                val h = c.heights[idx]
+                px[p] = when {
+                    h < World.SEA_LEVEL -> WATER
+                    world.hasCity && abs(h - World.CITY_HEIGHT) < 0.6f &&
+                        world.distToCity(x, z) < World.CITY_ROAD_RADIUS + 40f -> city(x, z, step, px[p])
+                    else -> terrain(c, idx, world.inVillage(x, z, 0f))
+                }
+            }
+        }
+    }
+
+    /**
+     * Dočasně použijeme cílové pole jako výškovou mapu. Při oddálení zastupuje celý
+     * blok jeho nejvyšší dům. Při přiblížení odlišíme i jednotlivé střechy od dvorů.
+     * Chunk vlastní blok podle jeho severozápadního rohu, i když přesahuje hranici.
+     */
+    private fun skyline(world: World, px: IntArray, size: Int, x0: Float, z0: Float, step: Float) {
+        val detail = step < World.BLOCK / 4f
+        val lastX = World.chunkOf(x0 + (size - 1) * step)
+        val lastZ = World.chunkOf(z0 + (size - 1) * step)
+        for (cz in World.chunkOf(z0 - World.BLOCK)..lastZ) {
+            for (cx in World.chunkOf(x0 - World.BLOCK)..lastX) {
+                val boxes = world.cachedContent(cx, cz)?.buildings ?: continue
+                for (n in boxes.indices) {
+                    val b = boxes[n]
+                    val height = (b.top - World.CITY_HEIGHT).toInt().coerceIn(1, ROOF - 1)
+                    val x = block(b.minX - World.CITY_X) + World.CITY_X - x0
+                    val z = block(b.minZ - World.CITY_Z) + World.CITY_Z - z0
+                    val left = max(0, ceil(x / step).toInt())
+                    val right = min(size, ceil((x + World.BLOCK) / step).toInt())
+                    val top = max(0, ceil(z / step).toInt())
+                    val bottom = min(size, ceil((z + World.BLOCK) / step).toInt())
+                    for (j in top until bottom) {
+                        val wz = z0 + step * j
+                        val onRow = detail && wz >= b.minZ && wz <= b.maxZ
+                        for (i in left until right) {
+                            val wx = x0 + step * i
+                            val roof = !detail || onRow && wx >= b.minX && wx <= b.maxX
+                            val p = j * size + i
+                            px[p] = max(px[p], if (roof) ROOF + height else height)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun block(v: Float): Float = floor(v / World.BLOCK) * World.BLOCK
+
+    private fun city(x: Float, z: Float, step: Float, h: Int): Int {
+        val dx = x - World.CITY_X
+        val dz = z - World.CITY_Z
+        val bx = block(dx)
+        val bz = block(dz)
+        // Bez zástavby je v centru park a za centrem zahrady s domky.
+        val land = when {
+            h >= ROOF -> mix(0xFF93B2CB.toInt(), 0xFFFFE6B4.toInt(), min(1f, (h - ROOF) / 180f))
+            h > 0 -> PAVEMENT
+            dx * dx + dz * dz < World.CITY_RADIUS * World.CITY_RADIUS -> PARK
+            else -> SUBURB
+        }
+        // Ulice je v obou měřítkách užší než pixel. Filtrovaná stopa zamezí
+        // mizení a blikání jednotlivých ulic při posunu mapy.
+        val rx = abs(dx - bx - World.ROAD * 0.5f)
+        val rz = abs(dz - bz - World.ROAD * 0.5f)
+        val d = min(min(rx, World.BLOCK - rx), min(rz, World.BLOCK - rz))
+        val width = max(World.ROAD, step * 0.88f)
+        return mix(land, ROAD, (0.5f + (width * 0.5f - d) / step).coerceIn(0f, 1f))
+    }
+
+    private fun mix(a: Int, b: Int, t: Float): Int {
+        val k = (t * 256f).toInt()
+        val rb = ((a and 0xFF00FF) * (256 - k) + (b and 0xFF00FF) * k) ushr 8
+        val g = ((a and 0xFF00) * (256 - k) + (b and 0xFF00) * k) ushr 8
+        return 0xFF000000.toInt() or (rb and 0xFF00FF) or (g and 0xFF00)
+    }
+
+    private fun terrain(c: ChunkContent, idx: Int, village: Boolean): Int {
+        val i = idx * 4
+        var r = c.colors[i]
+        var g = c.colors[i + 1]
+        var b = c.colors[i + 2]
+        if (c.colors[i + 3] < 0.5f) {
+            r = r * 0.6f + 0.3f
+            g = g * 0.6f + 0.25f
+            b = b * 0.6f + 0.08f
+        }
+        if (village) {
+            r = 0.78f
+            g = 0.42f
+            b = 0.32f
+        }
+        val n = idx * 3
+        val light = -0.55f * c.normals[n] + 0.7f * c.normals[n + 1] - 0.45f * c.normals[n + 2]
+        val shade = (0.55f + 0.6f * light).coerceIn(0.45f, 1.25f) * 255f
+        return 0xFF000000.toInt() or ((r * shade).toInt().coerceIn(0, 255) shl 16) or
+            ((g * shade).toInt().coerceIn(0, 255) shl 8) or (b * shade).toInt().coerceIn(0, 255)
+    }
+}

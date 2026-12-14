@@ -93,8 +93,8 @@ internal class MenuDialog(private val activity: Activity) : Dialog(activity, and
         line("Za plnou výchylkou začne výkrut nebo looping. Tečka na umělém horizontu zoranžoví.")
         heading("Během letu")
         line("Šipka vede k cíli. Klepnutím na mapu změníš přiblížení.")
-        line("Vpravo dole přepneš pohled a počasí. Podržením tlačítka pohledu zapneš filmový průlet.")
-        line("Pauzu otevřeš nahoře u mapy nebo tlačítkem Zpět. I v pauze můžeš upravit citlivost.")
+        line("Tažením přes scénu si stroj zvenku prohlédneš ze všech stran. Po puštění se kamera sama vrátí. Vpravo dole přepneš pohled a počasí. Podržením tlačítka pohledu zapneš filmový průlet.")
+        line("Pauzu otevřeš nahoře u mapy nebo tlačítkem Zpět. V pauze můžeš upravit citlivost nebo zvolit Volnou kameru. V ní tažením změníš úhel, dvěma prsty přiblížení a klepnutím se vrátíš do pauzy.")
         heading("Úkoly")
         for (type in AircraftType.entries) line("${type.title}  ·  ${type.mission}")
         content.addView(Button(context, null, 0, R.style.Action_Primary).apply {
