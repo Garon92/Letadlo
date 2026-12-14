@@ -1,200 +1,199 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Menu na jednu obrazovku: název a přepínače, mřížka letadel, karty map (dopočítají se na zbylou výšku), citlivost. -->
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:id="@+id/menuContent"
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@drawable/bg_menu"
-    android:orientation="vertical"
-    android:paddingStart="16dp"
-    android:paddingTop="10dp"
-    android:paddingEnd="16dp"
-    android:paddingBottom="8dp">
+    android:background="@color/ink">
+
+    <ImageView
+        android:id="@+id/scenery"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:foreground="@drawable/bg_menu"
+        android:importantForAccessibility="no"
+        android:scaleType="centerCrop" />
 
     <LinearLayout
+        android:id="@+id/menuContent"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:gravity="center_vertical"
-        android:orientation="horizontal">
+        android:layout_height="match_parent"
+        android:orientation="vertical"
+        android:paddingHorizontal="@dimen/menu_side"
+        android:paddingVertical="@dimen/menu_block">
 
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:fontFamily="sans-serif-black"
-            android:shadowColor="#66000000"
-            android:shadowDy="2"
-            android:shadowRadius="6"
-            android:text="✈ Letadlo"
-            android:textColor="@color/white"
-            android:textSize="26sp" />
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+            <TextView
+                style="@style/MenuText.Display"
+                android:layout_width="0dp"
+                android:layout_weight="1"
+                android:layout_height="48dp"
+                android:drawableStart="@drawable/ic_wings"
+                android:drawablePadding="6dp"
+                android:letterSpacing=".03"
+                android:paddingEnd="6dp"
+                android:text="@string/app_name"
+                android:textAllCaps="true"
+                android:textStyle="italic"
+                android:autoSizeTextType="none"
+                android:textSize="28dp" />
 
-        <TextView
-            android:id="@+id/menuSubtitle"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_marginStart="14dp"
+            <ImageButton
+                android:id="@+id/btnStats"
+                style="@style/MenuIcon"
+                android:contentDescription="@string/stats"
+                android:src="@drawable/ic_trophy" />
+
+            <ImageButton
+                android:id="@+id/btnHelp"
+                style="@style/MenuIcon"
+                android:contentDescription="@string/help"
+                android:src="@drawable/ic_question" />
+
+            <ImageButton
+                android:id="@+id/btnSettings"
+                style="@style/MenuIcon"
+                android:contentDescription="@string/settings"
+                android:src="@drawable/ic_gear" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
             android:layout_weight="1"
-            android:ellipsize="end"
-            android:maxLines="1"
-            android:text="@string/menu_subtitle"
-            android:textColor="#D9FFFFFF"
-            android:textSize="13sp" />
+            android:baselineAligned="false"
+            android:orientation="horizontal">
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="69"
+                android:orientation="vertical">
 
-        <!-- statistiky a úspěchy -->
-        <TextView
-            android:id="@+id/btnStats"
-            android:layout_width="32dp"
-            android:layout_height="32dp"
-            android:layout_marginEnd="6dp"
-            android:background="@drawable/chip_bg"
-            android:clickable="true"
-            android:contentDescription="@string/stats"
-            android:focusable="true"
-            android:gravity="center"
-            android:text="🏅"
-            android:textSize="15sp" />
+                <LinearLayout
+                    android:id="@+id/preview"
+                    android:layout_width="match_parent"
+                    android:layout_height="0dp"
+                    android:layout_weight="1"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
 
-        <!-- nápověda: přehled ovládání kdykoli z menu -->
-        <TextView
-            android:id="@+id/btnHelp"
-            android:layout_width="32dp"
-            android:layout_height="32dp"
-            android:layout_marginEnd="8dp"
-            android:background="@drawable/chip_bg"
-            android:clickable="true"
-            android:contentDescription="@string/help"
-            android:focusable="true"
-            android:fontFamily="sans-serif-black"
-            android:gravity="center"
-            android:text="\?"
-            android:textColor="@color/white"
-            android:textSize="17sp" />
+                    <ImageButton
+                        android:id="@+id/previousAircraft"
+                        style="@style/MenuIcon"
+                        android:contentDescription="@string/previous_aircraft"
+                        android:rotation="180"
+                        android:src="@drawable/ic_chevron" />
 
-        <CheckBox
-            android:id="@+id/sound"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:buttonTint="@color/white"
-            android:minHeight="0dp"
-            android:text="@string/sound_short"
-            android:textColor="@color/white"
-            android:textSize="13sp" />
+                    <ImageView
+                        android:id="@+id/aircraftImage"
+                        android:paddingVertical="5dp"
+                        android:layout_width="0dp"
+                        android:layout_height="match_parent"
+                        android:layout_weight="1"
+                        android:scaleType="fitCenter"
+                        android:importantForAccessibility="no" />
 
-        <CheckBox
-            android:id="@+id/vibrate"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginStart="6dp"
-            android:buttonTint="@color/white"
-            android:minHeight="0dp"
-            android:text="@string/vibrate_short"
-            android:textColor="@color/white"
-            android:textSize="13sp" />
+                    <ImageButton
+                        android:id="@+id/nextAircraft"
+                        style="@style/MenuIcon"
+                        android:contentDescription="@string/next_aircraft"
+                        android:src="@drawable/ic_chevron" />
+                </LinearLayout>
 
-        <CheckBox
-            android:id="@+id/invertPitch"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginStart="6dp"
-            android:buttonTint="@color/white"
-            android:minHeight="0dp"
-            android:text="@string/invert_pitch"
-            android:textColor="@color/white"
-            android:textSize="13sp" />
-    </LinearLayout>
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="@dimen/menu_title"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
 
-    <GridLayout
-        android:id="@+id/aircraftGrid"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="6dp"
-        android:columnCount="4" />
+                    <TextView
+                        android:id="@+id/aircraftTitle"
+                        android:textSize="@dimen/plane_title"
+                        android:autoSizeTextType="none"
+                        style="@style/MenuText.Display"
+                        android:layout_width="wrap_content"
+                        android:layout_height="match_parent"
+                        android:accessibilityLiveRegion="polite" />
 
-    <!-- co vybrané letadlo umí -->
-    <TextView
-        android:id="@+id/aircraftBlurb"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="2dp"
-        android:ellipsize="end"
-        android:gravity="center"
-        android:maxLines="1"
-        android:shadowColor="#66000000"
-        android:shadowDy="1"
-        android:shadowRadius="3"
-        android:textColor="#F2FFFFFF"
-        android:textSize="13sp" />
+                    <TextView
+                        android:id="@+id/aircraftSpeed"
+                        style="@style/MenuText"
+                        android:layout_width="0dp"
+                        android:layout_height="match_parent"
+                        android:layout_weight="1"
+                        android:layout_marginStart="14dp"
+                        android:drawableStart="@drawable/ic_dial"
+                        android:drawablePadding="6dp"
+                        android:textColor="@color/accent"
+                        android:autoSizeMaxTextSize="16sp" />
+                </LinearLayout>
 
-    <LinearLayout
-        android:id="@+id/mapCards"
-        android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_marginTop="6dp"
-        android:layout_weight="1"
-        android:orientation="horizontal">
+                <TextView
+                    android:id="@+id/aircraftBlurb"
+                    style="@style/MenuText"
+                    android:layout_width="match_parent"
+                    android:layout_height="@dimen/menu_subtitle"
+                    android:autoSizeMaxTextSize="16sp"
+                    android:fontFamily="sans-serif"
+                    android:textColor="#EDF8FF" />
 
-        <LinearLayout
-            android:id="@+id/cardMountains"
-            style="@style/MapCard"
-            android:background="@drawable/card_mountains">
+                <LinearLayout
+                    android:id="@+id/aircraftGrid"
+                    android:layout_width="match_parent"
+                    android:layout_height="@dimen/menu_tiles"
+                    android:layout_marginTop="@dimen/menu_gap"
+                    android:baselineAligned="false"
+                    android:orientation="horizontal" />
+            </LinearLayout>
 
-            <TextView style="@style/MapEmoji" android:tag="emoji" android:text="🏔️" />
-            <TextView style="@style/MapTitle" android:text="@string/map_mountains" />
-            <TextView style="@style/MapDesc" android:tag="desc" android:text="@string/map_mountains_desc" />
-            <TextView android:id="@+id/recordMountains" style="@style/MapRecord" />
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_marginStart="@dimen/menu_side"
+                android:layout_weight="31"
+                android:orientation="vertical">
+
+                <LinearLayout
+                    android:id="@+id/mapCards"
+                    android:layout_width="match_parent"
+                    android:layout_height="0dp"
+                    android:layout_weight="1"
+                    android:orientation="vertical" />
+
+                <LinearLayout
+                    android:id="@+id/btnLaunch"
+                    android:layout_width="match_parent"
+                    android:layout_height="@dimen/menu_launch"
+                    android:layout_marginTop="@dimen/menu_block"
+                    android:background="@drawable/button_primary"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center"
+                    android:orientation="horizontal"
+                    android:paddingHorizontal="10dp">
+
+                    <ImageView
+                        android:layout_width="26dp"
+                        android:layout_height="26dp"
+                        android:importantForAccessibility="no"
+                        android:src="@drawable/ic_takeoff" />
+
+                    <TextView
+                        style="@style/MenuText"
+                        android:layout_width="wrap_content"
+                        android:layout_height="match_parent"
+                        android:layout_marginStart="8dp"
+                        android:autoSizeMaxTextSize="20dp"
+                        android:textSize="20dp"
+                        android:fontFamily="sans-serif-black"
+                        android:letterSpacing=".04"
+                        android:text="@string/launch"
+                        android:textAllCaps="true"
+                        android:textColor="@color/ink" />
+                </LinearLayout>
+            </LinearLayout>
         </LinearLayout>
-
-        <LinearLayout
-            android:id="@+id/cardCity"
-            style="@style/MapCard"
-            android:background="@drawable/card_city">
-
-            <TextView style="@style/MapEmoji" android:tag="emoji" android:text="🏙️" />
-            <TextView style="@style/MapTitle" android:text="@string/map_city" />
-            <TextView style="@style/MapDesc" android:tag="desc" android:text="@string/map_city_desc" />
-            <TextView android:id="@+id/recordCity" style="@style/MapRecord" />
-        </LinearLayout>
-
-        <LinearLayout
-            android:id="@+id/cardCountryside"
-            style="@style/MapCard"
-            android:background="@drawable/card_countryside">
-
-            <TextView style="@style/MapEmoji" android:tag="emoji" android:text="🌾" />
-            <TextView style="@style/MapTitle" android:text="@string/map_countryside" />
-            <TextView style="@style/MapDesc" android:tag="desc" android:text="@string/map_countryside_desc" />
-            <TextView android:id="@+id/recordCountryside" style="@style/MapRecord" />
-        </LinearLayout>
     </LinearLayout>
-
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="4dp"
-        android:gravity="center_vertical"
-        android:orientation="horizontal">
-
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="@string/sensitivity"
-            android:textColor="@color/white"
-            android:textSize="13sp" />
-
-        <SeekBar
-            android:id="@+id/sensitivity"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:progressTint="@color/white"
-            android:thumbTint="@color/white" />
-
-        <TextView
-            android:id="@+id/sensitivityLabel"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:minWidth="64dp"
-            android:textColor="@color/white"
-            android:textSize="13sp" />
-    </LinearLayout>
-</LinearLayout>
+</FrameLayout>

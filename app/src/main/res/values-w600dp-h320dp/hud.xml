@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <dimen name="hud_telemetry">148dp</dimen>
+    <dimen name="hud_speed">52dp</dimen>
+    <dimen name="hud_map">112dp</dimen>
+    <dimen name="hud_attitude">86dp</dimen>
+    <dimen name="hud_toggle">52dp</dimen>
+    <dimen name="hud_action">64dp</dimen>
+    <dimen name="hud_score_clearance">184dp</dimen>
+</resources>

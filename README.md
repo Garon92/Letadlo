@@ -1,7 +1,7 @@
 # ✈ Letadlo.app
 
 Jednoduchý letecký simulátor pro Android, který se ovládá **jen náklonem telefonu**.
-Žádné palivo, žádné úkoly – jen létání. Když se vybouráš, let skončí.
+Vyber si jeden ze sedmi strojů, leť volně nebo plň jeho úkoly a sbírej body. Když se vybouráš, let skončí.
 
 ## Stažení
 
@@ -12,12 +12,15 @@ Na telefonu povol instalaci z neznámých zdrojů a APK otevři. Vyžaduje Andro
 
 ## Jak se hraje
 
-1. V menu vyber **letadlo** a pak **mapu** (Hory, Město nebo Krajina).
+1. V menu vyber **letadlo** dole v řadě, šipkami nebo přejetím přes velký náhled.
+   Vedle názvu vidíš přibližnou cestovní rychlost, pod ním úkol. Vpravo vyber **mapu**
+   (Hory, Město nebo Krajina) a klepni na **Vzlétnout**. Hra si obě volby zapamatuje.
 2. Drž telefon na šířku v pohodlné poloze – během odpočtu **3, 2, 1, LEŤ!** se tahle poloha (sklon i náklon do strany)
    uloží jako „rovný let", takže letadlo samo nezatáčí, ani když telefon držíš trochu nakřivo.
    Jakmile je poloha uložená, ťuknutím odpočet přeskočíš. Při úplně prvním letu se nejdřív ukáže krátký návod
    a karta s úkolem letadla; kdykoli je najdeš i pod **?** v menu.
-3. Letadlo se samo rozjede po dráze. Až ukazatel napíše *„Teď!"*, nakloň horní hranu telefonu k sobě a vzlétneš.
+3. Letadlo se samo rozjede po dráze. Žlutý proužek pod rychlostí ukazuje, kolik ještě chybí do vzletu.
+   Až se objeví žluté *„Teď!“*, nakloň horní hranu telefonu k sobě a vzlétneš. Při obrácené výškovce ji nakloň od sebe.
    Vrtulník nejdřív roztočí rotor a pak vzlétá svisle.
 4. Natáčení telefonu jako volantem (nebo náklon do strany) = zatáčka.
    Horní hrana k sobě = stoupání, od sebe = klesání.
@@ -28,9 +31,9 @@ Na telefonu povol instalaci z neznámých zdrojů a APK otevři. Vyžaduje Andro
 5. **Dvojím ťuknutím** na obrazovku telefon kdykoli znovu zkalibruješ (palce, které jen leží na okraji
    displeje, nic nespustí ani nezablokují). Náklon do strany se měří jako natočení volantu, takže zatáčí
    stejně, ať je telefon zakloněný jakkoli.
-6. Kulatá tlačítka vpravo dole: ťuknutí na **✈️ / 💺** přepíná pohled zvenku a z kabiny, **podržení**
+6. Kulatá tlačítka vpravo dole: klepnutí na **kameru** přepíná pohled zvenku a z kabiny, **podržení**
    zapne **🎬 filmový průlet** (kamera počká před letadlem a nechá ho prosvištět kolem);
-   **☀️ / 🌅 / 🌙 / 🌧️** přepíná den, západ slunce, noc a **déšť** (v horách **sníh**) se zataženou oblohou
+   **ikona počasí** přepíná den, západ slunce, noc a **déšť** (v horách **sníh**) se zataženou oblohou
    a kratším dohledem.
    Když cíl není vidět, ukazuje k němu **šipka kolem středu obrazovky**.
    Vpravo nahoře je průhledná mapa okolí natočená ve směru letu (ťuknutím se přiblíží na 1,5 km a zase oddálí na 3 km),
@@ -64,8 +67,8 @@ Na telefonu povol instalaci z neznámých zdrojů a APK otevři. Vyžaduje Andro
 11. U obou konců dráhy svítí **PAPI** – čtyři světla sestupu: 2 bílá a 2 červená = správně, víc červených = moc nízko.
     Ukážou se, když letíš k dráze; brány přistávacího koridoru dopravního letadla leží přesně na téhle ose.
 
-V menu je posuvník **citlivosti náklonu** (výchozí: plná zatáčka už při ~15° náklonu telefonu),
-volba **Obrátit výškovku** a vypínače **Zvuku** a **Vibrací**.
+Pod **ozubeným kolečkem** najdeš posuvník **citlivosti náklonu** (ve výchozím nastavení plná zatáčka už při ~15° náklonu telefonu),
+volbu **Obrátit výškovku** a vypínače **Zvuku** a **Vibrací**.
 
 ## Hratelnost
 
@@ -93,7 +96,7 @@ A každé letadlo má vlastní úkol (zářící značky ukazují cíle přes ce
 Do menu se vrátíš přes **⏸ pauzu** (nebo tlačítkem zpět). V menu je u každé mapy rekord pro vybrané letadlo
 a **medaile** 🥉🥈🥇 – každé letadlo má vlastní hranice (dopravní let trvá minuty, dron sbírá body po vteřinách).
 Po letu je vidět i nejvyšší rychlost, nejvyšší kombo a kolik bodů chybí do další medaile.
-Pod **🏅** v menu jsou **statistiky** (počet letů, čas ve vzduchu, kilometry, kruhy, záchrany…) a **13 úspěchů**
+Pod **pohárem** v menu jsou **statistiky** (počet letů, čas ve vzduchu, kilometry, kruhy, záchrany…) a **13 úspěchů**
 – od prvního vzletu přes zvukovou bariéru a přistání za ★★★ po let se všemi sedmi stroji.
 Při prvním letu s každým letadlem se ukáže krátká karta s jeho ovládáním.
 
@@ -137,7 +140,8 @@ Výbuch letadla rozhází auta a lidi v okolí.
 
 ```
 app/src/main/java/app/letadlo/
-├── MainActivity.kt      menu a výběr mapy
+├── MainActivity.kt      výběr letadla a mapy, spuštění letu
+├── MenuDialog.kt        nastavení, přehled úspěchů a nápověda
 ├── GameActivity.kt      hra, HUD, obrazovka havárie
 ├── TiltInput.kt         čtení náklonu (gravitační senzor) a kalibrace
 ├── game/                čistá logika bez Androidu (testovatelná na JVM)

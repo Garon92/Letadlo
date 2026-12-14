@@ -2,7 +2,9 @@ package app.letadlo
 
 import android.os.Build
 import android.view.View
+import android.view.Window
 import android.view.WindowInsets
+import android.view.WindowInsetsController
 import kotlin.math.max
 
 /**
@@ -41,4 +43,22 @@ private fun safeInsets(insets: WindowInsets): IntArray {
         }
     }
     return intArrayOf(l, t, r, b)
+}
+
+@Suppress("DEPRECATION")
+fun Window.hideSystemBars() {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+        setDecorFitsSystemWindows(false)
+        insetsController?.let {
+            it.hide(WindowInsets.Type.systemBars())
+            it.systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        }
+    } else {
+        // bez LAYOUT_STABLE: skryté lišty pak HUD zbytečně neodsazují
+        decorView.systemUiVisibility = (View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+            or View.SYSTEM_UI_FLAG_FULLSCREEN
+            or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+            or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+            or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN)
+    }
 }

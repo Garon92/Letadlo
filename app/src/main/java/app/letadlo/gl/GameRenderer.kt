@@ -176,26 +176,26 @@ class GameRenderer(
 
     private val skies = arrayOf(
         SkyLight(
-            fog = if (map == MapType.MOUNTAINS) floatArrayOf(0.72f, 0.81f, 0.91f) else floatArrayOf(0.76f, 0.85f, 0.93f),
-            dir = norm(-0.42f, 0.74f, 0.52f), light = floatArrayOf(0.78f, 0.75f, 0.69f),
-            ambSky = floatArrayOf(0.50f, 0.58f, 0.70f), ambGround = floatArrayOf(0.30f, 0.29f, 0.27f),
-            skyColor = floatArrayOf(0.62f, 0.76f, 0.90f), zenith = floatArrayOf(0.22f, 0.45f, 0.80f),
+            fog = if (map == MapType.MOUNTAINS) floatArrayOf(0.74f, 0.87f, 0.96f) else floatArrayOf(0.82f, 0.90f, 0.96f),
+            dir = norm(-0.75f, 0.60f, 0.32f), light = floatArrayOf(0.98f, 0.86f, 0.68f),
+            ambSky = floatArrayOf(0.42f, 0.55f, 0.72f), ambGround = floatArrayOf(0.30f, 0.31f, 0.35f),
+            skyColor = floatArrayOf(0.36f, 0.72f, 0.95f), zenith = floatArrayOf(0.05f, 0.31f, 0.73f),
             sunColor = floatArrayOf(1f, 0.92f, 0.75f), halo = 1f, nightK = 0f,
         ),
         // západ slunce: nízké oranžové slunce, růžový opar, okna se začínají rozsvěcet
         SkyLight(
-            fog = floatArrayOf(0.84f, 0.62f, 0.52f),
-            dir = norm(-0.80f, 0.16f, -0.58f), light = floatArrayOf(0.98f, 0.58f, 0.32f),
-            ambSky = floatArrayOf(0.34f, 0.31f, 0.44f), ambGround = floatArrayOf(0.21f, 0.16f, 0.14f),
-            skyColor = floatArrayOf(0.62f, 0.48f, 0.56f), zenith = floatArrayOf(0.17f, 0.22f, 0.46f),
-            sunColor = floatArrayOf(1f, 0.55f, 0.24f), halo = 3.5f, nightK = 0.6f,
+            fog = floatArrayOf(0.99f, 0.62f, 0.40f),
+            dir = norm(-0.26f, 0.20f, -0.95f), light = floatArrayOf(1.0f, 0.49f, 0.20f),
+            ambSky = floatArrayOf(0.42f, 0.34f, 0.54f), ambGround = floatArrayOf(0.24f, 0.20f, 0.27f),
+            skyColor = floatArrayOf(0.72f, 0.49f, 0.60f), zenith = floatArrayOf(0.12f, 0.16f, 0.46f),
+            sunColor = floatArrayOf(1f, 0.65f, 0.24f), halo = 3.5f, nightK = 0.6f,
         ),
         // noc: o kus světlejší měsíční světlo a obzor, ať je terén vidět a dá se v ní létat
         SkyLight(
-            fog = floatArrayOf(0.06f, 0.08f, 0.13f),
-            dir = norm(0.35f, 0.5f, -0.79f), light = floatArrayOf(0.22f, 0.26f, 0.36f),
-            ambSky = floatArrayOf(0.085f, 0.10f, 0.16f), ambGround = floatArrayOf(0.04f, 0.045f, 0.06f),
-            skyColor = floatArrayOf(0.05f, 0.07f, 0.12f), zenith = floatArrayOf(0.008f, 0.015f, 0.045f),
+            fog = floatArrayOf(0.13f, 0.23f, 0.42f),
+            dir = norm(0.32f, 0.25f, -0.91f), light = floatArrayOf(0.28f, 0.38f, 0.64f),
+            ambSky = floatArrayOf(0.14f, 0.18f, 0.31f), ambGround = floatArrayOf(0.07f, 0.085f, 0.15f),
+            skyColor = floatArrayOf(0.06f, 0.13f, 0.29f), zenith = floatArrayOf(0.01f, 0.02f, 0.09f),
             sunColor = floatArrayOf(0.92f, 0.94f, 1f), halo = 1f, nightK = 1f,
         ),
         // déšť (v horách sníh): zataženo, šedý opar, kratší dohled, okna trochu svítí
@@ -1825,7 +1825,7 @@ class GameRenderer(
         p.set("uLightColor", sk.light[0], sk.light[1], sk.light[2])
         p.set("uAmbSky", sk.ambSky[0], sk.ambSky[1], sk.ambSky[2])
         p.set("uAmbGround", sk.ambGround[0], sk.ambGround[1], sk.ambGround[2])
-        p.set("uSkyColor", sk.skyColor[0], sk.skyColor[1], sk.skyColor[2])
+        setSkyColor(p, "uSkyColor", sk.skyColor)
         val f = flight
         if (tod > 0 && f.phase != FlightPhase.CRASHED) {
             // přistávací světlo míří kousek pod osu letadla
@@ -1849,6 +1849,12 @@ class GameRenderer(
         p.set("uSpotDir", spot[4], spot[5], spot[6])
     }
 
+    /** Uvnitř mraku zaniká barevný rozdíl mezi mlhou, oblohou a odlesky. */
+    private fun setSkyColor(p: GlProgram, uniform: String, rgb: FloatArray) {
+        p.set(uniform, World.lerp(rgb[0], curFog[0], cloudK), World.lerp(rgb[1], curFog[1], cloudK),
+            World.lerp(rgb[2], curFog[2], cloudK))
+    }
+
     private fun render() {
         val sk = sky
         val fog = curFog
@@ -1861,25 +1867,6 @@ class GameRenderer(
         viewRot[12] = 0f; viewRot[13] = 0f; viewRot[14] = 0f
         Matrix.multiplyMM(skyVP, 0, proj, 0, viewRot, 0)
         Matrix.invertM(invSky, 0, skyVP, 0)
-        GLES30.glDisable(GLES30.GL_DEPTH_TEST)
-        GLES30.glDepthMask(false)
-        skyProg.use()
-        skyProg.setMatrix("uInvViewProj", invSky)
-        val l = sk.dir
-        skyProg.set("uSunDir", l[0], l[1], l[2])
-        skyProg.set("uFogColor", fog[0], fog[1], fog[2])
-        // v mraku je i obloha bílá (zenit se slije s mlhou)
-        val z = sk.zenith
-        skyProg.set("uZenith", z[0] + (fog[0] - z[0]) * cloudK, z[1] + (fog[1] - z[1]) * cloudK, z[2] + (fog[2] - z[2]) * cloudK)
-        // hvězdy a měsíc nejsou z mraku vidět (v noci se ale nesmí objevit slunce)
-        skyProg.set("uNight", sk.nightK)
-        skyProg.set("uStars", 1f - cloudK)
-        skyProg.set("uSunColor", sk.sunColor[0] * (1f - cloudK), sk.sunColor[1] * (1f - cloudK), sk.sunColor[2] * (1f - cloudK))
-        skyProg.set("uHalo", sk.halo)
-        GLES30.glBindVertexArray(skyVao)
-        GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, 3)
-        GLES30.glEnable(GLES30.GL_DEPTH_TEST)
-        GLES30.glDepthMask(true)
 
         // svět
         val p = worldProg
@@ -1908,6 +1895,7 @@ class GameRenderer(
         p.set("uMode", Shaders.MODE_OBJECTS)
         chunks.drawObjects(camX, camZ, frustum, 2300f * rangeK * zoomK, maxDist)
         airport.draw()
+        p.set("uMode", Shaders.MODE_CLOUD)
         chunks.drawClouds(camX, camZ, frustum, maxDist)
 
         p.set("uMode", Shaders.MODE_WATER)
@@ -1963,9 +1951,25 @@ class GameRenderer(
             applySpot(p)
         }
 
+        // Až po neprůhledné geometrii: vrcholy oblohy leží v hloubce 1, takže
+        // GL_LEQUAL vynechá výpočet mraků tam, kde už je terén nebo letadlo.
+        GLES30.glDepthMask(false)
+        skyProg.use()
+        skyProg.setMatrix("uInvViewProj", invSky)
+        val l = sk.dir
+        skyProg.set("uSunDir", l[0], l[1], l[2])
+        skyProg.set("uFogColor", fog[0], fog[1], fog[2])
+        setSkyColor(skyProg, "uZenith", sk.zenith)
+        // V mraku nebo při srážkách mizí měsíc, slunce i vysoká oblačnost.
+        skyProg.set("uNight", sk.nightK)
+        skyProg.set("uClarity", if (tod == 3) 0f else 1f - cloudK)
+        skyProg.set("uSunColor", sk.sunColor[0], sk.sunColor[1], sk.sunColor[2])
+        skyProg.set("uHalo", sk.halo)
+        GLES30.glBindVertexArray(skyVao)
+        GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, 3)
+        p.use()
         GLES30.glEnable(GLES30.GL_BLEND)
         GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
-        GLES30.glDepthMask(false)
 
         // ohořelá zem po výbuších
         p.set("uMode", Shaders.MODE_DECAL)

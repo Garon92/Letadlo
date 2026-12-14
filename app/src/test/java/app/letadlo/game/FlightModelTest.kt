@@ -1,6 +1,7 @@
 package app.letadlo.game
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -37,6 +38,17 @@ class FlightModelTest {
             assertTrue("$type/$map: nastoupal (${f.altitudeAgl} m)", f.altitudeAgl > 40f)
             assertTrue(f.hasTakenOff)
         }
+    }
+
+    @Test
+    fun airlinerDoesNotPromptForTakeoffWhileBraking() {
+        val f = FlightModel(World(MapType.CITY), AircraftType.AIRLINER)
+        run(f, 21f, 0f, 0f)
+        assertTrue(f.readyForTakeoff)
+        f.brake = true
+        assertFalse(f.readyForTakeoff)
+        f.brake = false
+        assertTrue(f.readyForTakeoff)
     }
 
     @Test

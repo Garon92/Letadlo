@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="0dp"
+    android:layout_height="match_parent"
+    android:layout_weight="1"
+    android:background="@drawable/aircraft_tile"
+    android:foreground="@drawable/choice_ring"
+    android:orientation="vertical"
+    android:clickable="true"
+    android:focusable="true"
+    android:paddingHorizontal="3dp"
+    android:paddingVertical="5dp">
+
+    <ImageView
+        android:id="@+id/thumbnail"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:paddingHorizontal="3dp"
+        android:importantForAccessibility="no"
+        android:scaleType="fitCenter" />
+
+    <TextView
+        android:id="@+id/label"
+        style="@style/MenuText"
+        android:layout_width="match_parent"
+        android:layout_height="16dp"
+        android:gravity="center"
+        android:autoSizeMinTextSize="9dp"
+        android:autoSizeMaxTextSize="12sp" />
+</LinearLayout>

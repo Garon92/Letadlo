@@ -17,17 +17,29 @@ class FpvOverlayView @JvmOverloads constructor(
     attrs: AttributeSet? = null,
 ) : View(context, attrs) {
 
+    private val dp = context.resources.displayMetrics.density
+    // Dolní střed sdílí s nápovědou ke vzletu.
+    var showRecording = false
+        set(value) {
+            if (value == field) return
+            field = value
+            invalidate()
+        }
     private val vignette = Paint()
     private val cross = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.argb(170, 255, 255, 255)
-        strokeWidth = 3f
+        strokeWidth = 1.3f * dp
         strokeCap = Paint.Cap.ROUND
+        setShadowLayer(2f * dp, 0f, dp, Color.BLACK)
     }
+    private val plate = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xD60B2139.toInt() }
     private val rec = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.WHITE
         isFakeBoldText = true
+        textSize = 11f * dp
+        textAlign = Paint.Align.CENTER
     }
-    private val dot = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(255, 45, 45) }
+    private val dot = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(255, 85, 85) }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         val r = max(w, h) * 0.62f
@@ -48,13 +60,12 @@ class FpvOverlayView @JvmOverloads constructor(
         canvas.drawLine(cx - s * 2f, cy, cx - s * 0.7f, cy, cross)
         canvas.drawLine(cx + s * 0.7f, cy, cx + s * 2f, cy, cross)
         canvas.drawLine(cx, cy - s * 1.4f, cx, cy - s * 0.7f, cross)
-        // ● REC bliká jednou za sekundu
-        val blink = (System.currentTimeMillis() / 600) % 2 == 0L
-        rec.textSize = min(w, h) * 0.045f
-        val ry = h - rec.textSize * 1.4f
-        val rx = cx - rec.textSize * 1.6f
-        if (blink) canvas.drawCircle(rx, ry - rec.textSize * 0.35f, rec.textSize * 0.32f, dot)
-        canvas.drawText("REC", rx + rec.textSize * 0.6f, ry, rec)
-        postInvalidateDelayed(300)
+        if (!showRecording) return
+        val now = android.os.SystemClock.uptimeMillis()
+        val ry = h - 26f * dp
+        canvas.drawRoundRect(cx - 26 * dp, ry - 11 * dp, cx + 26 * dp, ry + 11 * dp, 9 * dp, 9 * dp, plate)
+        if ((now / 600) % 2 == 0L) canvas.drawCircle(cx - 15f * dp, ry, 3f * dp, dot)
+        canvas.drawText("REC", cx + 5f * dp, ry + 4f * dp, rec)
+        postInvalidateDelayed(600 - now % 600)
     }
 }

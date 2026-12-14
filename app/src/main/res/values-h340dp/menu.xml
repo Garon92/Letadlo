@@ -1,0 +1,10 @@
+<resources>
+    <dimen name="menu_side">18dp</dimen>
+    <dimen name="menu_block">10dp</dimen>
+    <dimen name="menu_gap">8dp</dimen>
+    <dimen name="menu_tiles">62dp</dimen>
+    <dimen name="menu_title">34dp</dimen>
+    <dimen name="menu_subtitle">21dp</dimen>
+    <dimen name="menu_launch">54dp</dimen>
+    <dimen name="plane_title">26dp</dimen>
+</resources>

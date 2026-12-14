@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+        <TextView
+            style="@style/PanelText"
+            android:layout_width="wrap_content"
+            android:labelFor="@id/pauseSensitivity"
+            android:text="@string/sensitivity" />
+        <SeekBar
+            android:id="@+id/pauseSensitivity"
+            android:layout_width="0dp"
+            android:layout_height="48dp"
+            android:layout_weight="1"
+            android:max="10"
+            android:progressTint="@color/ice"
+            android:progressBackgroundTint="#587B9B"
+            android:thumbTint="@color/ice" />
+        <TextView
+            android:id="@+id/pauseSensitivityLabel"
+            style="@style/PanelText"
+            android:layout_width="wrap_content"
+            android:gravity="end"
+            android:minWidth="60dp"
+            android:textColor="@color/ice" />
+    </LinearLayout>
+    <Switch
+        android:id="@+id/pauseInvert"
+        style="@style/PanelText"
+        android:minHeight="48dp"
+        android:background="?android:attr/selectableItemBackground"
+        android:text="@string/invert_pitch" />
+</LinearLayout>

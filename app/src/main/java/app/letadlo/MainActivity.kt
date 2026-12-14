@@ -2,250 +2,200 @@ package app.letadlo
 
 import android.app.Activity
 import android.content.Intent
+import android.graphics.BitmapFactory
 import android.os.Bundle
-import android.os.SystemClock
+import android.view.GestureDetector
+import android.view.MotionEvent
 import android.view.View
-import android.view.ViewGroup
-import android.util.TypedValue
-import android.view.Gravity
-import android.widget.CheckBox
-import android.widget.GridLayout
-import android.widget.SeekBar
+import android.widget.ImageView
+import android.widget.LinearLayout
 import android.widget.TextView
-import app.letadlo.game.Achievements
 import app.letadlo.game.AircraftType
 import app.letadlo.game.MapType
 import app.letadlo.game.Medals
 import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.roundToInt
 
 class MainActivity : Activity() {
 
-    private val chips = ArrayList<TextView>()
-    private lateinit var invert: CheckBox
-    private lateinit var sens: SeekBar
-    private lateinit var sensLabel: TextView
-    private var selected = AircraftType.SPORT
-    /** Čas posledního spuštění letu – dvojí klepnutí nesmí otevřít dvě hry naráz. */
-    private var launchedAt = 0L
+    private val planes = mutableMapOf<AircraftType, View>()
+    private val maps = mutableMapOf<MapType, View>()
+    private lateinit var aircraft: AircraftType
+    private lateinit var map: MapType
+    private var launching = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
         findViewById<View>(R.id.menuContent).applySafeInsets()
-
-        selected = Records.aircraft(this)
-        // letadla v mřížce 4 + 3 – žádné vodorovné posouvání
-        val grid = findViewById<GridLayout>(R.id.aircraftGrid)
-        val dp = resources.displayMetrics.density
-        for (t in AircraftType.entries) {
-            val chip = TextView(this).apply {
-                text = "${t.emoji} ${t.title}"
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-                gravity = Gravity.CENTER
-                maxLines = 1
-                setPadding((6 * dp).toInt(), (7 * dp).toInt(), (6 * dp).toInt(), (7 * dp).toInt())
-                setBackgroundResource(R.drawable.chip_bg)
-                isClickable = true
-                isFocusable = true
-                tag = t
-                setOnClickListener {
-                    selected = t
-                    Records.setAircraft(this@MainActivity, t)
-                    refreshChips()
-                    refreshRecords()
+        window.hideSystemBars()
+        aircraft = Records.aircraft(this)
+        map = Records.map(this)
+        val grid = findViewById<LinearLayout>(R.id.aircraftGrid)
+        for (type in AircraftType.entries) {
+            val tile = layoutInflater.inflate(R.layout.aircraft_choice, grid, false)
+            tile.findViewById<ImageView>(R.id.thumbnail).thumbnail(type.image, 4)
+            tile.findViewById<TextView>(R.id.label).text = type.title
+            tile.contentDescription = type.title
+            tile.setOnClickListener { selectAircraft(type) }
+            if (grid.childCount > 0) {
+                val params = tile.layoutParams as LinearLayout.LayoutParams
+                params.marginStart = resources.getDimensionPixelSize(R.dimen.menu_gap) * 2 / 3
+            }
+            grid.addView(tile)
+            planes[type] = tile
+        }
+        val cards = findViewById<LinearLayout>(R.id.mapCards)
+        for (area in MapType.entries) {
+            val card = layoutInflater.inflate(R.layout.map_choice, cards, false)
+            card.findViewById<ImageView>(R.id.mapImage).thumbnail(area.image, 2)
+            card.findViewById<TextView>(R.id.mapTitle).text = area.title
+            card.setOnClickListener {
+                if (map != area) {
+                    map = area
+                    Records.setMap(this, map)
+                    updateMap()
                 }
             }
-            val lp = GridLayout.LayoutParams(
-                GridLayout.spec(GridLayout.UNDEFINED),
-                GridLayout.spec(GridLayout.UNDEFINED, 1f),
-            )
-            lp.width = 0
-            val m = (3 * dp).toInt()
-            lp.setMargins(m, m, m, m)
-            grid.addView(chip, lp)
-            chips.add(chip)
+            cards.addView(card)
+            maps[area] = card
         }
-        refreshChips()
 
-        bind(R.id.cardMountains, MapType.MOUNTAINS)
-        bind(R.id.cardCity, MapType.CITY)
-        bind(R.id.cardCountryside, MapType.COUNTRYSIDE)
+        findViewById<View>(R.id.previousAircraft).setOnClickListener { step(-1) }
+        findViewById<View>(R.id.nextAircraft).setOnClickListener { step(1) }
+        val image = findViewById<ImageView>(R.id.aircraftImage)
+        val gesture = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
+            override fun onDown(e: MotionEvent) = true
+            override fun onSingleTapUp(e: MotionEvent) = image.performClick()
 
-        invert = findViewById(R.id.invertPitch)
-        invert.isChecked = Records.invertPitch(this)
-        invert.setOnCheckedChangeListener { _, checked -> Records.setInvertPitch(this, checked) }
-
-        sensLabel = findViewById(R.id.sensitivityLabel)
-        sens = findViewById(R.id.sensitivity)
-        sens.max = 10
-        sens.progress = Records.sensitivity(this)
-        showSensitivity(sensLabel, sens.progress)
-        sens.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(bar: SeekBar, value: Int, fromUser: Boolean) {
-                Records.setSensitivity(this@MainActivity, value)
-                showSensitivity(sensLabel, value)
+            override fun onFling(start: MotionEvent?, end: MotionEvent, vx: Float, vy: Float): Boolean {
+                if (start == null || abs(vx) <= abs(vy) || abs(end.x - start.x) < 32 * resources.displayMetrics.density) return false
+                step(if (vx > 0) -1 else 1)
+                return true
             }
-
-            override fun onStartTrackingTouch(bar: SeekBar) = Unit
-            override fun onStopTrackingTouch(bar: SeekBar) = Unit
         })
-
-        val sound = findViewById<CheckBox>(R.id.sound)
-        sound.isChecked = Records.sound(this)
-        sound.setOnCheckedChangeListener { _, checked -> Records.setSound(this, checked) }
-
-        findViewById<View>(R.id.btnHelp).setOnClickListener { showHelp() }
-        findViewById<View>(R.id.btnStats).setOnClickListener { showStats() }
-
-        val vibrate = findViewById<CheckBox>(R.id.vibrate)
-        vibrate.isChecked = Records.vibrate(this)
-        vibrate.setOnCheckedChangeListener { _, checked -> Records.setVibrate(this, checked) }
-
-        // na nízkém displeji nebo s velkým písmem se z karet map vynechají popisky (a případně ikony)
-        val cards = findViewById<ViewGroup>(R.id.mapCards)
-        cards.addOnLayoutChangeListener { _, _, top, _, bottom, _, oldTop, _, oldBottom ->
-            if (bottom - top != oldBottom - oldTop) cards.post { fitCards(cards) }
+        image.setOnClickListener { step(1) }
+        image.setOnTouchListener { _, event -> gesture.onTouchEvent(event) }
+        findViewById<View>(R.id.btnSettings).setOnClickListener { MenuDialog(this).settings() }
+        findViewById<View>(R.id.btnStats).setOnClickListener { MenuDialog(this).stats() }
+        findViewById<View>(R.id.btnHelp).setOnClickListener { MenuDialog(this).help() }
+        findViewById<View>(R.id.btnLaunch).setOnClickListener {
+            if (launching) return@setOnClickListener
+            launching = true
+            startActivity(
+                Intent(this, GameActivity::class.java)
+                    .putExtra(GameActivity.EXTRA_MAP, map.name)
+                    .putExtra(GameActivity.EXTRA_AIRCRAFT, aircraft.name)
+            )
         }
+        updateMap()
+        updateAircraft()
     }
 
     override fun onResume() {
         super.onResume()
-        launchedAt = 0L
-        // citlivost a výškovka se mohly změnit v pauze během letu
-        sens.progress = Records.sensitivity(this)
-        showSensitivity(sensLabel, sens.progress)
-        invert.isChecked = Records.invertPitch(this)
-        refreshRecords()
+        launching = false
+        updateRecords()
     }
 
-    private fun fitCards(row: ViewGroup) {
-        val cards = (0 until row.childCount).map { row.getChildAt(it) as ViewGroup }
-        if (cards.isEmpty() || cards[0].height <= 0) return
-        for (c in cards) for (tag in arrayOf("emoji", "desc")) c.findViewWithTag<View>(tag)?.visibility = View.VISIBLE
-        for (tag in arrayOf("desc", "emoji")) {
-            if (cards.all { contentHeight(it) <= it.height - it.paddingTop - it.paddingBottom }) return
-            for (c in cards) c.findViewWithTag<View>(tag)?.visibility = View.GONE
+    // Při letu zůstává menu v paměti. V plném rozlišení držíme jen zvolený stroj a krajinu.
+    private fun ImageView.thumbnail(image: Int, sample: Int) {
+        val options = BitmapFactory.Options().apply { inSampleSize = sample }
+        setImageBitmap(BitmapFactory.decodeResource(resources, image, options))
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) window.hideSystemBars()
+    }
+
+    private fun step(delta: Int) {
+        val choices = AircraftType.entries
+        selectAircraft(choices[(aircraft.ordinal + delta + choices.size) % choices.size])
+    }
+
+    private fun selectAircraft(type: AircraftType) {
+        if (type == aircraft) return
+        aircraft = type
+        Records.setAircraft(this, type)
+        updateAircraft()
+        updateRecords()
+        val image = findViewById<View>(R.id.aircraftImage)
+        image.animate().cancel()
+        image.translationX = -image.width * 0.06f
+        image.alpha = 0.4f
+        image.animate().translationX(0f).alpha(1f).setDuration(180).start()
+    }
+
+    private fun updateAircraft() {
+        for ((type, tile) in planes) {
+            tile.isSelected = type == aircraft
+            val label = tile.findViewById<TextView>(R.id.label)
+            label.setTextColor(getColor(if (tile.isSelected) R.color.accent else R.color.white))
+            // Na velmi úzké dlaždici nechat jen model. Název je vždy i nad celou řadou.
+            label.visibility = if (resources.configuration.screenWidthDp < 730) View.GONE else View.VISIBLE
+        }
+        findViewById<ImageView>(R.id.aircraftImage).setImageResource(aircraft.image)
+        findViewById<TextView>(R.id.aircraftTitle).text = aircraft.title
+        val speed = (aircraft.cruise * 0.36f).roundToInt() * 10
+        findViewById<TextView>(R.id.aircraftSpeed).text = points(speed) + " km/h"
+        findViewById<TextView>(R.id.aircraftBlurb).text = aircraft.mission
+    }
+
+    private fun updateMap() {
+        findViewById<ImageView>(R.id.scenery).setImageResource(map.image)
+        for ((area, card) in maps) {
+            card.isSelected = area == map
+            card.findViewById<View>(R.id.check).visibility = if (card.isSelected) View.VISIBLE else View.GONE
         }
     }
 
-    private fun contentHeight(card: ViewGroup): Int {
-        var h = 0
-        val w = View.MeasureSpec.makeMeasureSpec(card.width, View.MeasureSpec.AT_MOST)
-        val free = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
-        for (i in 0 until card.childCount) {
-            val v = card.getChildAt(i)
-            if (v.visibility == View.GONE) continue
-            v.measure(w, free)
-            val lp = v.layoutParams as? ViewGroup.MarginLayoutParams
-            h += v.measuredHeight + (lp?.topMargin ?: 0) + (lp?.bottomMargin ?: 0)
-        }
-        return h
-    }
-
-    private fun refreshRecords() {
-        showRecord(R.id.recordMountains, MapType.MOUNTAINS)
-        showRecord(R.id.recordCity, MapType.CITY)
-        showRecord(R.id.recordCountryside, MapType.COUNTRYSIDE)
-    }
-
-    private fun showSensitivity(label: TextView, value: Int) {
-        label.text = String.format(Locale.ROOT, "%d · %.0f°", value, TiltInput.fullRollDeg(value))
-    }
-
-    private fun refreshChips() {
-        for (c in chips) {
-            val on = c.tag == selected
-            c.isSelected = on
-            c.setTextColor(if (on) 0xFF0E2238.toInt() else 0xFFFFFFFF.toInt())
-        }
-        // pod letadly krátce, co vybrané letadlo umí (na vlastním řádku, ať se vejde celé)
-        findViewById<TextView>(R.id.aircraftBlurb).text = "${selected.emoji} ${selected.title}: ${blurb(selected)}"
-    }
-
-    private fun blurb(t: AircraftType): String = when (t) {
-        AircraftType.SPORT -> "klidné, kruhy nízko a kouř"
-        AircraftType.FIGHTER -> "rychlá, rakety a zvuková bariéra"
-        AircraftType.AIRLINER -> "trasa a hodnocené přistání"
-        AircraftType.HELICOPTER -> "záchrana zraněných"
-        AircraftType.BOMBER -> "bomby na továrny a radary"
-        AircraftType.AIRSHIP -> "pára, kola a piráti"
-        AircraftType.DRONE -> "závod neonovými branami"
-    }
-
-    private fun bind(id: Int, map: MapType) {
-        findViewById<View>(id).setOnClickListener {
-            val now = SystemClock.elapsedRealtime()
-            if (now - launchedAt < 1500L) return@setOnClickListener
-            launchedAt = now
-            startActivity(
-                Intent(this, GameActivity::class.java)
-                    .putExtra(GameActivity.EXTRA_MAP, map.name)
-                    .putExtra(GameActivity.EXTRA_AIRCRAFT, selected.name)
-            )
+    private fun updateRecords() {
+        for ((area, card) in maps) {
+            val best = Records.bestScore(this, area, aircraft)
+            val medal = Medals.medal(aircraft, best)
+            val label = card.findViewById<TextView>(R.id.mapRecord)
+            label.text = if (best == 0) area.description else {
+                val prefix = if (medal == Medals.NONE) "Rekord" else Medals.emoji(medal)
+                "$prefix ${points(best)}"
+            }
+            label.setTextColor(getColor(if (best == 0) R.color.white else R.color.accent))
+            card.contentDescription = "${area.title}, ${label.text}"
         }
     }
+}
 
-    /** Přehled ovládání a úkolů všech letadel; návod jde zapnout i znovu do hry. */
-    private fun showHelp() {
-        val text = listOf(
-            "Telefon drž na šířku jako volant.",
-            "• Natočení do strany = zatáčení, horní hrana k sobě = stoupání.",
-            "• Za plnou výchylkou: výkrut a looping (tečka v umělém horizontu zoranžoví).",
-            "• Při odpočtu se uloží poloha telefonu jako rovný let, znovu ji nastavíš dvojím ťuknutím.",
-            "• ⏸ nebo zpět = pauza – tam jde měnit i citlivost a obrácená výškovka.",
-            "• Tlačítko pohledu vpravo dole: ťuknutí = zvenku / z kabiny, podržení = filmový průlet.",
-            "• Ťuknutí na mapu ji přiblíží / oddálí, šipka u středu obrazovky ukazuje k cíli.",
-            "",
-            "🛩️ Sportovní – kruhy nízko nad zemí, akrobatický kouř",
-            "⚡ Stíhačka – kruhy, balony a pozemní cíle pro rakety",
-            "✈️ Dopravní – trasa, koridor a přistání (PAPI: 2 bílá + 2 červená)",
-            "🚁 Vrtulník – záchrana zraněných do nemocnice na letišti",
-            "💣 Bombardér – továrny, sklady a radary",
-            "⚙️ Vzducholoď – ozubená kola a pirátské vzducholodě",
-            "🎥 FPV dron – závod neonovými branami",
-        ).joinToString("\n")
-        android.app.AlertDialog.Builder(this)
-            .setTitle("Jak se létá")
-            .setMessage(text)
-            .setPositiveButton("Rozumím", null)
-            .setNeutralButton("Návod i ve hře") { _, _ -> Records.resetTutorials(this) }
-            .show()
-    }
+internal fun points(value: Number) = String.format(Locale.ROOT, "%,d", value).replace(',', ' ')
 
-    /** Souhrn všech letů a seznam úspěchů (odemčené ✅, zbývající ⬜). */
-    private fun showStats() {
-        val t = Records.totals(this)
-        val got = Records.achievements(this)
-        val hours = (t.airTime / 3600f).toInt()
-        val minutes = ((t.airTime % 3600f) / 60f).toInt()
-        val lines = ArrayList<String>()
-        lines += String.format(Locale.ROOT, "Letů: %d  ·  ve vzduchu %d h %d min", t.flights, hours, minutes)
-        lines += String.format(Locale.ROOT, "Uletěno %s km  ·  body celkem %,d", formatKm(t.distance), t.score).replace(',', ' ')
-        lines += String.format(Locale.ROOT, "Nejvyšší rychlost %d km/h  ·  nejvyšší kombo ×%d", (t.topSpeed * 3.6f).toInt(), t.bestCombo)
-        lines += "Kruhy ${t.rings} · cíle ${t.targets} · záchrany ${t.rescues} · přistání ${t.landings}"
-        lines += "Brány ${t.gates} · akrobacie ${t.aerobatics} · těsné průlety ${t.closeCalls}"
-        lines += ""
-        lines += "Úspěchy ${got.size} / ${Achievements.ALL.size}:"
-        for (a in Achievements.ALL) {
-            lines += (if (a.id in got) "✅ ${a.icon} " else "⬜ ") + "${a.title} – ${a.desc}"
-        }
-        android.app.AlertDialog.Builder(this)
-            .setTitle("Statistiky a úspěchy")
-            .setMessage(lines.joinToString("\n"))
-            .setPositiveButton("Zavřít", null)
-            .show()
-    }
+internal val AircraftType.image get() = when (this) {
+    AircraftType.SPORT -> R.drawable.plane_sport
+    AircraftType.FIGHTER -> R.drawable.plane_fighter
+    AircraftType.AIRLINER -> R.drawable.plane_airliner
+    AircraftType.HELICOPTER -> R.drawable.plane_helicopter
+    AircraftType.BOMBER -> R.drawable.plane_bomber
+    AircraftType.AIRSHIP -> R.drawable.plane_airship
+    AircraftType.DRONE -> R.drawable.plane_drone
+}
 
-    private fun formatKm(m: Float): String = String.format(Locale.ROOT, "%.1f", m / 1000f).replace('.', ',')
+internal val AircraftType.mission get() = when (this) {
+    AircraftType.SPORT -> "Proleť zlatými kruhy a předveď akrobacii."
+    AircraftType.FIGHTER -> "Proleť kruhy a zasáhni cíle na zemi i ve vzduchu."
+    AircraftType.AIRLINER -> "Proleť čtyřmi body a hladce přistaň na dráze."
+    AircraftType.HELICOPTER -> "Doprav zraněné do nemocnice na letišti."
+    AircraftType.BOMBER -> "Znič továrny, sklady a radary."
+    AircraftType.AIRSHIP -> "Sbírej ozubená kola a zastav piráty."
+    AircraftType.DRONE -> "Proleť deset neonových bran na čas."
+}
 
-    private fun showRecord(id: Int, map: MapType) {
-        val best = Records.bestScore(this, map, selected)
-        // medaile za rekord (jinak ikona letadla)
-        val icon = Medals.emoji(Medals.medal(selected, best)).ifEmpty { selected.emoji }
-        findViewById<TextView>(id).text = if (best <= 0) {
-            "${selected.emoji} zatím bez skóre"
-        } else {
-            String.format(Locale.ROOT, "%s rekord %,d", icon, best).replace(',', ' ')
-        }
-    }
+private val MapType.image get() = when (this) {
+    MapType.MOUNTAINS -> R.drawable.scene_mountains
+    MapType.CITY -> R.drawable.scene_city
+    MapType.COUNTRYSIDE -> R.drawable.scene_countryside
+}
+
+private val MapType.description get() = when (this) {
+    MapType.MOUNTAINS -> "Zasněžené štíty"
+    MapType.CITY -> "Mezi mrakodrapy"
+    MapType.COUNTRYSIDE -> "Pole, lesy a jezera"
 }

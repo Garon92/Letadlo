@@ -22,22 +22,27 @@ class AttitudeView @JvmOverloads constructor(
     private var bankDeg = 0f
     private var pitchDeg = 0f
 
-    private val sky = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(70, 140, 220) }
-    private val ground = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(150, 105, 60) }
+    private val sky = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(24, 125, 184) }
+    private val ground = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(135, 80, 52) }
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.WHITE
-        strokeWidth = 1.4f * dp
+        strokeWidth = 1.2f * dp
         style = Paint.Style.STROKE
     }
     private val plane = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.rgb(255, 210, 60)
+        color = context.getColor(R.color.accent)
         strokeWidth = 2.8f * dp
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
     }
     private val rim = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.argb(200, 20, 25, 35)
-        strokeWidth = 2.8f * dp
+        color = context.getColor(R.color.ink)
+        strokeWidth = 4f * dp
+        style = Paint.Style.STROKE
+    }
+    private val ticks = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = 0xBFBCEDFF.toInt()
+        strokeWidth = dp
         style = Paint.Style.STROKE
     }
     private val clip = Path()
@@ -63,7 +68,7 @@ class AttitudeView @JvmOverloads constructor(
     override fun onDraw(canvas: Canvas) {
         val cx = width / 2f
         val cy = height / 2f
-        val r = min(cx, cy) - 2f * dp
+        val r = min(cx, cy) - 3.5f * dp
         clip.reset()
         clip.addCircle(cx, cy, r, Path.Direction.CW)
         canvas.save()
@@ -73,16 +78,26 @@ class AttitudeView @JvmOverloads constructor(
         canvas.drawRect(cx - r * 2, cy - r * 3 + offset, cx + r * 2, cy + offset, sky)
         canvas.drawRect(cx - r * 2, cy + offset, cx + r * 2, cy + r * 3 + offset, ground)
         canvas.drawLine(cx - r * 2, cy + offset, cx + r * 2, cy + offset, line)
-        for (i in listOf(-20, -10, 10, 20)) {
+        for (i in -20..20 step 10) {
+            if (i == 0) continue
             val y = cy + offset - i / 40f * r
-            val w = if (kotlin.math.abs(i) == 10) r * 0.25f else r * 0.4f
+            val w = if (abs(i) == 10) r * 0.19f else r * 0.32f
             canvas.drawLine(cx - w, y, cx + w, y, line)
+        }
+        canvas.restore()
+        canvas.drawCircle(cx, cy, r + dp, rim)
+        canvas.drawCircle(cx, cy, r + 2.5f * dp, ticks)
+        canvas.save()
+        canvas.rotate(-bankDeg - 60f, cx, cy)
+        for (angle in -60..60 step 15) {
+            val len = if (angle % 30 == 0) 4f * dp else 2f * dp
+            canvas.drawLine(cx, cy - r, cx, cy - r + len, if (angle == 0) plane else ticks)
+            canvas.rotate(15f, cx, cy)
         }
         canvas.restore()
         canvas.drawLine(cx - r * 0.6f, cy, cx - r * 0.18f, cy, plane)
         canvas.drawLine(cx + r * 0.18f, cy, cx + r * 0.6f, cy, plane)
         canvas.drawCircle(cx, cy, 2f * dp, plane)
-        canvas.drawCircle(cx, cy, r, rim)
         val c = input
         if (c != null) {
             if (!c.calibrating) {
@@ -91,8 +106,14 @@ class AttitudeView @JvmOverloads constructor(
                 val ix = c.roll.coerceIn(-FlightModel.MAX_INPUT, FlightModel.MAX_INPUT)
                 val iy = c.pitch.coerceIn(-FlightModel.MAX_INPUT, FlightModel.MAX_INPUT)
                 val over = aerobatic && (abs(ix) > FlightModel.FREE_START || abs(iy) > FlightModel.FREE_START)
-                inputDot.color = if (over) Color.rgb(255, 150, 40) else Color.rgb(90, 230, 255)
-                canvas.drawCircle(cx + ix * k, cy - iy * k, 3.2f * dp, inputDot)
+                // Při souběžném výkrutu a loopingu zůstane tečka uvnitř obroučky.
+                val scale = k * 1.7f / maxOf(1.7f, kotlin.math.sqrt(ix * ix + iy * iy))
+                val x = cx + ix * scale
+                val y = cy - iy * scale
+                inputDot.color = rim.color
+                canvas.drawCircle(x, y, 4.1f * dp, inputDot)
+                inputDot.color = if (over) Color.rgb(255, 150, 40) else Color.rgb(116, 222, 255)
+                canvas.drawCircle(x, y, 3.1f * dp, inputDot)
             }
             // tečka se hýbe plynule (~30× za sekundu), nezávisle na HUD
             postInvalidateDelayed(33)

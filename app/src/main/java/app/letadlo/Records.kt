@@ -52,6 +52,12 @@ object Records {
         prefs(c).edit().putString("aircraft", t.name).apply()
     }
 
+    fun map(c: Context): MapType = MapType.fromName(prefs(c).getString("map", MapType.MOUNTAINS.name))
+
+    fun setMap(c: Context, map: MapType) {
+        prefs(c).edit().putString("map", map.name).apply()
+    }
+
     fun cockpit(c: Context): Boolean = prefs(c).getBoolean("cockpit", false)
 
     fun setCockpit(c: Context, v: Boolean) {

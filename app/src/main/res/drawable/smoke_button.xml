@@ -4,19 +4,19 @@
     <item android:state_pressed="true">
         <shape android:shape="oval">
             <solid android:color="#E65AA8E0" />
-            <stroke android:width="3dp" android:color="#FFFFFFFF" />
+            <stroke android:width="1.5dp" android:color="#B1F7FF" />
         </shape>
     </item>
     <item android:state_activated="true">
         <shape android:shape="oval">
-            <solid android:color="#D94A90C8" />
-            <stroke android:width="3.5dp" android:color="#FFFFFFFF" />
+            <solid android:color="#E40B80AC" />
+            <stroke android:width="1.5dp" android:color="#B1F7FF" />
         </shape>
     </item>
     <item>
         <shape android:shape="oval">
-            <solid android:color="#73000000" />
-            <stroke android:width="2dp" android:color="#80FFFFFF" />
+            <solid android:color="#D60B2139" />
+            <stroke android:width="1.5dp" android:color="#88BCEDFF" />
         </shape>
     </item>
 </selector>

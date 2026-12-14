@@ -1,0 +1,14 @@
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_selected="true">
+        <shape>
+            <corners android:radius="12dp" />
+            <gradient android:angle="270" android:startColor="#66532C" android:endColor="#382E25"/>
+        </shape>
+    </item>
+    <item>
+        <shape>
+            <corners android:radius="12dp" />
+            <solid android:color="#DE122E4B" />
+        </shape>
+    </item>
+</selector>

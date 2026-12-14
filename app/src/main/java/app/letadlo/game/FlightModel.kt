@@ -167,7 +167,7 @@ class FlightModel(val world: World, val type: AircraftType = AircraftType.SPORT)
 
     /** Je možné vzlétnout (letadlo má rychlost, vrtulník roztočený rotor)? */
     val readyForTakeoff: Boolean
-        get() = if (type.vertical) rotorSpin >= 1f else speed >= type.rotateSpeed
+        get() = if (type.vertical) rotorSpin >= 1f else !brake && speed >= type.rotateSpeed
 
     init {
         reset()
@@ -299,7 +299,7 @@ class FlightModel(val world: World, val type: AircraftType = AircraftType.SPORT)
         val accel = if (brake) -7f else type.groundThrust - type.drag * speed * speed - ROLL_FRICTION
         speed = max(0f, speed + accel * dt)
         bank = approach(bank, 0f, dt, 6f)
-        val canRotate = speed >= type.rotateSpeed && !brake
+        val canRotate = readyForTakeoff
         val wantPitch = if (canRotate && p > 0.12f) min(p * maxPitchUp, maxRotatePitch) else 0f
         pitch = approach(pitch, wantPitch, dt, 3f)
         val step = speed * dt

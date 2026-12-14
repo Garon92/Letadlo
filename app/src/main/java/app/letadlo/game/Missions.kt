@@ -1244,37 +1244,42 @@ class Missions(private val world: World, val type: AircraftType, seed: Long = 5L
                 val drop = goals.firstOrNull { it.kind == GoalKind.DROPOFF }
                 val pick = goals.firstOrNull { it.kind == GoalKind.PICKUP }
                 when {
-                    winch > 0.05f -> "🪢 Naviják… ${(winch * 100f).toInt()} %"
-                    drop != null -> "🏥 Do nemocnice na letišti · ${d(drop)}"
-                    pick != null -> "🆘 Přistaň u zraněného, nebo nad ním vis · ${d(pick)}"
-                    else -> "🚁 Hledám zraněné…"
+                    winch > 0.05f -> "Naviják… ${(winch * 100f).toInt()} %"
+                    drop != null -> "Do nemocnice na letišti · ${d(drop)}"
+                    pick != null -> "Přistaň u zraněného nebo nad ním vis · ${d(pick)}"
+                    else -> "Hledám zraněné…"
                 }
             }
             AircraftType.AIRLINER -> when (stage) {
-                Stage.ROUTE -> nearest(f, GoalKind.RING)?.let { "✈️ Bod trasy ${routeDone + 1}/$ROUTE_RINGS · ${d(it)}" } ?: "✈️ Vzlétni a leť po trase"
-                Stage.APPROACH -> nearest(f, GoalKind.RING)?.let { "🛬 Přistávací koridor · ${d(it)}" } ?: "🛬 Koridor"
-                Stage.LAND -> "🛬 Přistaň na dráze co nejměkčeji"
-                Stage.BRAKING -> "🅿️ Brzdíme…"
-                Stage.DONE -> "✅ Let dokončen"
+                Stage.ROUTE -> nearest(f, GoalKind.RING)?.let { "Bod trasy ${routeDone + 1}/$ROUTE_RINGS · ${d(it)}" } ?: "Vzlétni a leť po trase"
+                Stage.APPROACH -> nearest(f, GoalKind.RING)?.let { "Přistávací koridor · ${d(it)}" } ?: "Koridor"
+                Stage.LAND -> "Přistaň na dráze co nejměkčeji"
+                Stage.BRAKING -> "Brzdíme…"
+                Stage.DONE -> "Let dokončen"
             }
-            AircraftType.BOMBER -> nearest(f, GoalKind.GROUND_TARGET)?.let { "💣 Zbombarduj cíl · ${d(it)}" } ?: "💣 Hledám cíle…"
+            AircraftType.BOMBER -> nearest(f, GoalKind.GROUND_TARGET)?.let { "Zbombarduj cíl · ${d(it)}" }
+                ?: if (started) "Hledám cíle…" else "Vzlétni a najdi cíle"
             AircraftType.FIGHTER -> {
                 val ring = nearest(f, GoalKind.RING)
                 val t = goals.count { (it.kind == GoalKind.GROUND_TARGET || it.kind == GoalKind.AIR_TARGET) && !it.dead }
-                if (ring != null) "◯ Kruh · ${d(ring)}   🎯 cíle: $t" else "🎯 cíle: $t"
+                when {
+                    !started -> "Vzlétni a proleť kruhy"
+                    ring != null -> "Kruh · ${d(ring)}  ·  Cíle $t"
+                    else -> "Cíle $t"
+                }
             }
-            AircraftType.SPORT -> nearest(f, GoalKind.RING)?.let { "◯ Kruh · ${d(it)}" } ?: "◯ Vzlétni a leť kruhy"
+            AircraftType.SPORT -> nearest(f, GoalKind.RING)?.let { "Kruh · ${d(it)}" } ?: "Vzlétni a proleť kruhy"
             AircraftType.DRONE -> {
                 val g = goals.firstOrNull { it.kind == GoalKind.GATE && !it.preview }
                 val time = String.format(Locale.ROOT, "%d:%02d", lapTime.toInt() / 60, lapTime.toInt() % 60)
-                val rec = if (lapRecord > 0f) String.format(Locale.ROOT, " / %d:%02d", lapRecord.toInt() / 60, lapRecord.toInt() % 60) else ""
-                if (g != null) "⬛ Brána ${lapGates + 1}/10 · ${d(g)}   ⏱ $time$rec" else "⬛ Vzlétni a leť branami"
+                val rec = if (lapRecord > 0f) String.format(Locale.ROOT, "  ·  Rekord %d:%02d", lapRecord.toInt() / 60, lapRecord.toInt() % 60) else ""
+                if (g != null) "Brána ${lapGates + 1}/10 · ${d(g)}\nČas $time$rec" else "Vzlétni a proleť branami"
             }
             AircraftType.AIRSHIP -> {
                 val next = goals.filter { it.kind == GoalKind.GEAR }.minByOrNull { it.order }
                 val pirates = goals.count { it.kind == GoalKind.AIR_TARGET && !it.dead }
-                val gearText = if (next != null) "⚙ Kola $chainGot/$chainTotal · ${d(next)}" else "⚙ Vzlétni a sbírej kola"
-                "$gearText   ☠ piráti: $pirates"
+                val gearText = if (next != null) "Kola $chainGot/$chainTotal · ${d(next)}" else "Vzlétni a sbírej kola"
+                "$gearText  ·  Piráti $pirates"
             }
         }
     }

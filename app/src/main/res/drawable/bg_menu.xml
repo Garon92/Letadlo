@@ -1,7 +1,20 @@
-<?xml version="1.0" encoding="utf-8"?>
-<shape xmlns:android="http://schemas.android.com/apk/res/android">
-    <gradient
-        android:angle="270"
-        android:startColor="@color/sky_top"
-        android:endColor="@color/sky_bottom" />
-</shape>
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <shape>
+            <gradient android:angle="270" android:startColor="#93072143" android:centerColor="#00072143"
+                android:centerY=".26" android:endColor="#00072143" />
+        </shape>
+    </item>
+    <item>
+        <shape>
+            <gradient android:angle="90" android:startColor="#FF06182E" android:centerColor="#AC071D38"
+                android:centerY=".29" android:endColor="#00071D38" />
+        </shape>
+    </item>
+    <item>
+        <shape>
+            <gradient android:angle="180" android:startColor="#99071B34" android:centerColor="#00071B34"
+                android:centerX=".30" android:endColor="#00071B34" />
+        </shape>
+    </item>
+</layer-list>

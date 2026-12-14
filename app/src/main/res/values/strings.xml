@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Letadlo</string>
-    <string name="menu_subtitle">vyber letadlo a klepni na mapu</string>
     <string name="sensitivity">Citlivost</string>
     <string name="sound_short">Zvuk</string>
     <string name="view_toggle">Přepnout pohled z kabiny / zvenku</string>
@@ -12,23 +11,21 @@
     <string name="fire">Palba raket</string>
     <string name="steam">Pára – zrychlení</string>
     <string name="invert_pitch">Obrátit výškovku</string>
-    <string name="sound">Zvuk motoru</string>
-    <string name="map_mountains">Hory</string>
-    <string name="map_mountains_desc">Štíty, sníh a dlouhé údolí</string>
-    <string name="map_city">Město</string>
-    <string name="map_city_desc">Mrakodrapy, ulice a řeka</string>
-    <string name="map_countryside">Krajina</string>
-    <string name="map_countryside_desc">Pole, lesy a jezera</string>
-    <string name="crash_title">Havárie – let skončil</string>
+    <string name="crash_title">Konec letu</string>
     <string name="again">Letět znovu</string>
     <string name="menu">Menu</string>
     <string name="pause">Pauza</string>
     <string name="pause_title">Pauza</string>
     <string name="resume">Pokračovat</string>
     <string name="restart">Znovu</string>
-    <string name="hold_still">Drž telefon v poloze, jak ti to vyhovuje – nastavuji rovný let</string>
+    <string name="hold_still">Drž telefon v klidu. Nastavuji rovný let…</string>
     <string name="pull_up">⚠ VYTÁHNI!</string>
     <string name="tutorial_title">Jak se létá</string>
-    <string name="got_it">Rozumím, letíme!</string>
+    <string name="got_it">Letíme!</string>
     <string name="smoke">Kouř – akrobatická stopa</string>
+    <string name="previous_aircraft">Předchozí letadlo</string>
+    <string name="next_aircraft">Další letadlo</string>
+    <string name="settings">Nastavení</string>
+    <string name="launch">Vzlétnout</string>
+    <string name="close">Zavřít</string>
 </resources>

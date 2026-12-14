@@ -16,15 +16,10 @@ import android.view.MotionEvent
 import android.view.Surface
 import android.view.SurfaceHolder
 import android.view.View
-import android.view.WindowInsets
-import android.view.WindowInsetsController
 import android.view.WindowManager
 import android.widget.Button
-import android.widget.CheckBox
 import android.widget.ImageView
-import android.widget.LinearLayout
 import android.widget.ProgressBar
-import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
 import android.window.OnBackInvokedCallback
@@ -114,13 +109,17 @@ class GameActivity : Activity(), GameRenderer.Listener {
     private lateinit var tilt: TiltInput
     private var sound: EngineSound? = null
 
-    private lateinit var btnView: TextView
-    private lateinit var btnTime: TextView
+    private lateinit var btnView: ImageView
+    private lateinit var btnTime: ImageView
+    private lateinit var fpvOverlay: FpvOverlayView
     private lateinit var btnPause: View
     private lateinit var btnFire: ImageView
     private lateinit var steamBox: View
     private lateinit var miniMap: MiniMapView
     private lateinit var hudSpeed: TextView
+    private lateinit var hudTakeoff: ProgressBar
+    private lateinit var hudAgl: TextView
+    private lateinit var hudMap: TextView
     private lateinit var hudAlt: TextView
     private lateinit var hudTime: TextView
     private lateinit var hudScore: TextView
@@ -172,7 +171,7 @@ class GameActivity : Activity(), GameRenderer.Listener {
         volumeControlStream = AudioManager.STREAM_MUSIC
         setContentView(R.layout.activity_game)
         findViewById<View>(R.id.hudLayer).applySafeInsets()
-        hideSystemBars()
+        window.hideSystemBars()
 
         tilt = TiltInput(this)
         tilt.invertPitch = Records.invertPitch(this)
@@ -186,6 +185,9 @@ class GameActivity : Activity(), GameRenderer.Listener {
         bestBefore = Records.bestScore(this, map, aircraft)
 
         hudSpeed = findViewById(R.id.hudSpeed)
+        hudTakeoff = findViewById(R.id.hudTakeoff)
+        hudAgl = findViewById(R.id.hudAgl)
+        hudMap = findViewById(R.id.hudMap)
         hudAlt = findViewById(R.id.hudAlt)
         hudTime = findViewById(R.id.hudTime)
         hudScore = findViewById(R.id.hudScore)
@@ -215,7 +217,7 @@ class GameActivity : Activity(), GameRenderer.Listener {
         btnPause = findViewById(R.id.btnPause)
         btnFire = findViewById(R.id.btnFire)
         steamBox = findViewById(R.id.steamBox)
-        findViewById<TextView>(R.id.hudMap).text = "${map.title} · ${aircraft.title}"
+        hudMap.text = "${map.title} · ${aircraft.title}"
 
         renderer = GameRenderer(map, aircraft, tilt, this)
         renderer.paused = true
@@ -225,6 +227,7 @@ class GameActivity : Activity(), GameRenderer.Listener {
         renderer.missions.lapRecord = Records.bestLap(this, map)
         btnView = findViewById(R.id.btnView)
         btnTime = findViewById(R.id.btnTime)
+        fpvOverlay = findViewById(R.id.fpvOverlay)
         updateToggleIcons()
         normalView = renderer.viewMode
         btnView.setOnClickListener {
@@ -255,7 +258,6 @@ class GameActivity : Activity(), GameRenderer.Listener {
             true
         }
         btnTime.setOnClickListener {
-            // den → západ slunce → noc → den
             // den → západ slunce → noc → déšť (v horách sníh) → den
             renderer.timeOfDay = (renderer.timeOfDay + 1) % 4
             updateToggleIcons()
@@ -302,13 +304,14 @@ class GameActivity : Activity(), GameRenderer.Listener {
         findViewById<Button>(R.id.btnResume).setOnClickListener { startCountdown() }
         btnPauseRestart = findViewById(R.id.btnPauseRestart)
         btnPauseMenu = findViewById(R.id.btnPauseMenu)
-        btnPauseRestart.setOnClickListener { confirmThen(btnPauseRestart, "Opravdu znovu?") { restartFlight() } }
-        btnPauseMenu.setOnClickListener { confirmThen(btnPauseMenu, "Opravdu do menu?") { goToMenu() } }
+        btnPauseRestart.setOnClickListener { confirmThen(btnPauseRestart, "Znovu?") { restartFlight() } }
+        btnPauseMenu.setOnClickListener { confirmThen(btnPauseMenu, "Do menu?") { goToMenu() } }
         btnAgain = findViewById(R.id.btnAgain)
         btnMenu = findViewById(R.id.btnMenu)
         btnAgain.setOnClickListener { restartFlight() }
         btnMenu.setOnClickListener { goToMenu() }
-        setupPauseControls()
+        bindTiltControls(pausePanel, tilt)
+        sizePanels(findViewById(R.id.hudLayer))
         findViewById<Button>(R.id.btnTutorialOk).setOnClickListener { dismissTutorial() }
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -320,28 +323,21 @@ class GameActivity : Activity(), GameRenderer.Listener {
         }
     }
 
-    /** Citlivost a obrácená výškovka v pauze – projeví se hned (a uloží se i pro menu). */
-    private fun setupPauseControls() {
-        val sens = findViewById<SeekBar>(R.id.pauseSensitivity)
-        val label = findViewById<TextView>(R.id.pauseSensitivityLabel)
-        sens.max = 10
-        sens.progress = tilt.sensitivity
-        label.text = String.format(Locale.ROOT, "%d · %.0f°", sens.progress, TiltInput.fullRollDeg(sens.progress))
-        sens.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(bar: SeekBar, value: Int, fromUser: Boolean) {
-                tilt.sensitivity = value
-                Records.setSensitivity(this@GameActivity, value)
-                label.text = String.format(Locale.ROOT, "%d · %.0f°", value, TiltInput.fullRollDeg(value))
+    /** Tlačítka panelů zůstávají na obrazovce, dlouhý obsah roluje nad nimi. */
+    private fun sizePanels(hud: View) {
+        val dp = resources.displayMetrics.density
+        hud.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            val usable = hud.width - hud.paddingLeft - hud.paddingRight
+            val wide = minOf((484 * dp).toInt(), usable - (24 * dp).toInt())
+            // Nech vpravo místo pro mapu a oba přepínače i na kratším telefonu.
+            val pauseWidth = minOf((408 * dp).toInt(), usable - (142 * dp).toInt())
+            pausePanel.translationX = minOf(0f, (usable - pauseWidth) * 0.5f - 130 * dp)
+            for (panel in listOf(pausePanel, crashPanel, tutorialPanel)) {
+                val target = if (panel === pausePanel) pauseWidth else wide
+                if (target > 0 && panel.layoutParams.width != target) {
+                    panel.layoutParams = panel.layoutParams.apply { width = target }
+                }
             }
-
-            override fun onStartTrackingTouch(bar: SeekBar) = Unit
-            override fun onStopTrackingTouch(bar: SeekBar) = Unit
-        })
-        val invert = findViewById<CheckBox>(R.id.pauseInvert)
-        invert.isChecked = tilt.invertPitch
-        invert.setOnCheckedChangeListener { _, checked ->
-            tilt.invertPitch = checked
-            Records.setInvertPitch(this, checked)
         }
     }
 
@@ -392,13 +388,12 @@ class GameActivity : Activity(), GameRenderer.Listener {
                 btnFire.setImageResource(R.drawable.ic_smoke)
                 btnFire.setBackgroundResource(R.drawable.smoke_button)
                 btnFire.contentDescription = getString(R.string.smoke)
-                btnFire.alpha = 0.75f
                 btnFire.isActivated = false
                 btnFire.setOnClickListener {
                     renderer.smokeOn = !renderer.smokeOn
                     // zapnutý kouř: rozsvícené tlačítko (a krátká hláška, ať je jasné, co se stalo)
                     btnFire.isActivated = renderer.smokeOn
-                    btnFire.alpha = if (renderer.smokeOn) 1f else 0.75f
+                    btnFire.contentDescription = if (renderer.smokeOn) "Vypnout kouř" else "Zapnout kouř"
                     flashHint(if (renderer.smokeOn) "Kouř zapnutý" else "Kouř vypnutý")
                     buzz(15, 60)
                 }
@@ -440,22 +435,25 @@ class GameActivity : Activity(), GameRenderer.Listener {
         }
     }
 
-    /** Ikona ukazuje, co je právě zapnuté: ✈️ zvenku / 💺 z kabiny, ☀️ den / 🌅 západ / 🌙 noc. */
+    /** Ikona i čtečka obrazovky popisují aktuální stav pohledu a počasí. */
     private fun updateToggleIcons() {
-        findViewById<View>(R.id.fpvOverlay).visibility =
-            if (aircraft.drone && renderer.viewMode == 1) View.VISIBLE else View.GONE
-        btnView.text = when (renderer.viewMode) {
-            1 -> if (aircraft.drone) "🎥" else "💺"
-            2 -> "🎯"
-            3 -> "🎬"
-            else -> "✈️"
+        fpvOverlay.visibility = if (aircraft.drone && renderer.viewMode == 1) View.VISIBLE else View.GONE
+        val (camera, perspective) = when (renderer.viewMode) {
+            1 -> if (aircraft.drone) R.drawable.ic_hud_fpv to "FPV" else R.drawable.ic_hud_cockpit to "Z kabiny"
+            2 -> R.drawable.ic_hud_down to "Pohled dolů"
+            3 -> R.drawable.ic_hud_flyby to "Filmový průlet"
+            else -> R.drawable.ic_hud_camera to "Pohled zvenku"
         }
-        btnTime.text = when (renderer.timeOfDay) {
-            1 -> "🌅"
-            2 -> "🌙"
-            3 -> if (map == MapType.MOUNTAINS) "❄️" else "🌧️"
-            else -> "☀️"
+        btnView.setImageResource(camera)
+        btnView.contentDescription = "$perspective. Klepnutím změň pohled, podržením přepni filmový průlet."
+        val (weather, conditions) = when (renderer.timeOfDay) {
+            1 -> R.drawable.ic_hud_sunset to "Západ slunce"
+            2 -> R.drawable.ic_hud_night to "Noc"
+            3 -> if (map == MapType.MOUNTAINS) R.drawable.ic_hud_snow to "Sněžení" else R.drawable.ic_hud_rain to "Déšť"
+            else -> R.drawable.ic_hud_day to "Den"
         }
+        btnTime.setImageResource(weather)
+        btnTime.contentDescription = "$conditions. Klepnutím změň denní dobu a počasí."
     }
 
     /** V pauze se obraz nepřekresluje sám – po přepnutí pohledu či denní doby ho obnovit. */
@@ -479,6 +477,14 @@ class GameActivity : Activity(), GameRenderer.Listener {
         }
         countdownBox.visibility = if (o == Overlay.COUNTDOWN) View.VISIBLE else View.GONE
         val flying = o == Overlay.NONE || o == Overlay.COUNTDOWN
+        findViewById<View>(R.id.shade).visibility = if (flying) View.GONE else View.VISIBLE
+        val gauges = if (flying) View.VISIBLE else View.INVISIBLE
+        findViewById<View>(R.id.hudTelemetry).visibility = gauges
+        findViewById<View>(R.id.hudScoring).visibility = gauges
+        attitude.visibility = gauges
+        val options = if (flying || o == Overlay.PAUSED) View.VISIBLE else View.INVISIBLE
+        miniMap.visibility = options
+        findViewById<View>(R.id.toggleBox).visibility = options
         btnPause.visibility = if (flying && !crashing) View.VISIBLE else View.INVISIBLE
         // akční tlačítka jen za letu (během odpočtu nic nedělají a překrýval by je nápis)
         val action = if (o == Overlay.NONE && !crashing) View.VISIBLE else View.INVISIBLE
@@ -517,16 +523,13 @@ class GameActivity : Activity(), GameRenderer.Listener {
         // když po návodu přijde ještě karta letadla, tlačítko ji ohlásí
         findViewById<Button>(R.id.btnTutorialOk).text =
             if (Records.aircraftIntroSeen(this, aircraft)) getString(R.string.got_it) else "Další"
-        tutorialPanel.scrollTo(0, 0)
+        findViewById<View>(R.id.tutorialBody).scrollTo(0, 0)
+        findViewById<ImageView>(R.id.tutorialImage).setImageResource(R.drawable.ic_tilt)
         findViewById<TextView>(R.id.tutorialText).text = listOf(
-            "Telefon drž na šířku jako volant.",
-            "• Natočení do strany = zatáčení",
-            "• Horní hrana k sobě = stoupání, od sebe = klesání",
-            "• Nakloň ještě víc za plnou výchylku = výkrut nebo looping",
-            "• Dvakrát ťukni na obrazovku = nové nastavení rovného letu",
-            "• Šipka kolem středu ukazuje k cíli, ťuknutí na mapu ji přiblíží / oddálí",
-            "• Tlačítko ⏸ nebo zpět = pauza (tam jde měnit i citlivost)",
-        ).joinToString("\n")
+            "Při odpočtu drž telefon na šířku v klidu. Tuhle polohu si hra zapamatuje pro rovný let.",
+            "Zatáčej jako volantem. " + pitchHelp(tilt.invertPitch),
+            "Dvojím klepnutím nastavíš rovný let znovu. Pauzu najdeš nahoře vedle mapy.",
+        ).joinToString("\n\n")
         setOverlay(Overlay.TUTORIAL)
     }
 
@@ -548,26 +551,20 @@ class GameActivity : Activity(), GameRenderer.Listener {
     private fun showAircraftIntro() {
         introCard = true
         findViewById<Button>(R.id.btnTutorialOk).text = getString(R.string.got_it)
-        tutorialPanel.scrollTo(0, 0)
-        findViewById<TextView>(R.id.tutorialTitle).text = "${aircraft.emoji} ${aircraft.title}"
-        findViewById<TextView>(R.id.tutorialText).text = when (aircraft) {
-            AircraftType.SPORT -> "Leť zlatými kruhy nízko nad krajinou – čím níž, tím víc bodů.\n" +
-                "Tlačítko vlevo dole pustí akrobatický kouř.\nZa plnou výchylkou: looping a výkrut."
-            AircraftType.FIGHTER -> "Kruhy v údolích a mezi mrakodrapy, balony a pozemní cíle.\n" +
-                "Drž tlačítko vlevo dole – rakety letí do zeleného zaměřovače.\n" +
-                "Nad 1 225 km/h prorazíš zvukovou bariéru."
-            AircraftType.AIRLINER -> "Leť po trase přes 4 body a pak koridorem na přistání.\n" +
-                "Světla PAPI u dráhy: 2 bílá + 2 červená = správný sestup.\nČím měkčí dosednutí, tím víc hvězd."
-            AircraftType.HELICOPTER -> "Najdi zraněného (zelený kruh), přistaň u něj a odvez ho do nemocnice na letišti.\n" +
-                "K sobě = stoupání, od sebe = klesání. U země i nad střechou zpomalíš."
-            AircraftType.BOMBER -> "Zbombarduj továrny, sklady a radary.\n" +
-                "Tlačítko vlevo dole shodí bombu, zelený kruh ukazuje dopad.\n" +
-                "Tlačítkem pohledu (vpravo dole) se podíváš i dolů na bomby."
-            AircraftType.AIRSHIP -> "Sbírej zlatá ozubená kola (doplňují páru) a sestřel piráty dělem.\n" +
-                "Drž tlačítko páry = zrychlení."
-            AircraftType.DRONE -> "Proleť neonovými branami co nejrychleji – 10 bran je jeden úsek na čas.\n" +
-                "Tlačítko vlevo = salto. Pozor, dron je malý a hodně rychlý!"
-        } + "\n\nŠipka uprostřed ukazuje k cíli. Podržením tlačítka pohledu (vpravo dole) se zapne filmový průlet."
+        findViewById<View>(R.id.tutorialBody).scrollTo(0, 0)
+        findViewById<TextView>(R.id.tutorialTitle).text = aircraft.title
+        findViewById<ImageView>(R.id.tutorialImage).setImageResource(aircraft.image)
+        val tip = when (aircraft) {
+            AircraftType.SPORT -> "Čím níž letíš, tím víc bodů získáš. Tlačítkem vlevo zapneš kouř. Větším náklonem uděláš výkrut nebo looping."
+            AircraftType.FIGHTER -> "V údolích a ulicích hledej balony a pozemní cíle. Tlačítko vlevo spustí palbu. Nad 1 225 km/h překonáš rychlost zvuku."
+            AircraftType.AIRLINER -> "Sleduj přistávací koridor. Dvě bílá a dvě červená světla u dráhy značí správný sestup. Za měkké přistání získáš hvězdy."
+            AircraftType.HELICOPTER -> "V zeleném kruhu na chvíli zastav ve vzduchu. Naviják zraněného vytáhne a u nemocnice ho zase spustí."
+            AircraftType.BOMBER -> "Zelený kruh značí místo dopadu. Tlačítkem pohledu vpravo dole se podíváš i přímo pod letadlo."
+            AircraftType.AIRSHIP -> "Ozubená kola doplní páru. Podržením tlačítka páry zrychlíš. Dávej pozor na pirátské vzducholodě."
+            AircraftType.DRONE -> "Za každých deset bran se měří čas úseku. Tlačítkem vlevo uděláš salto. Dron zatáčí velmi rychle."
+        }
+        findViewById<TextView>(R.id.tutorialText).text =
+            "${aircraft.mission} Šipka ukazuje k cíli.\n\n$tip"
         setOverlay(Overlay.TUTORIAL)
     }
 
@@ -585,6 +582,7 @@ class GameActivity : Activity(), GameRenderer.Listener {
 
     private fun showCount() {
         countdown.text = if (countdownStep > 0) countdownStep.toString() else "LEŤ!"
+        countdown.setTextColor(getColor(if (countdownStep > 0) R.color.white else R.color.accent))
         countdown.animate().cancel()
         countdown.scaleX = 1.35f
         countdown.scaleY = 1.35f
@@ -617,8 +615,8 @@ class GameActivity : Activity(), GameRenderer.Listener {
         setOverlay(Overlay.PAUSED)
         saveProgress()
         val score = String.format(Locale.ROOT, "%,d", renderer.missions.score).replace(',', ' ')
-        pauseInfo.text = "Skóre $score  ·  let ${formatTime(renderer.flight.airTime)}\n" +
-            "Po návratu se při odpočtu znovu nastaví rovný let."
+        findViewById<View>(R.id.pauseBody).scrollTo(0, 0)
+        pauseInfo.text = "${aircraft.title}  ·  ${map.title}  ·  ${formatTime(renderer.flight.airTime)}  ·  $score b."
     }
 
     private fun restartFlight() {
@@ -688,7 +686,8 @@ class GameActivity : Activity(), GameRenderer.Listener {
             Overlay.NONE, Overlay.COUNTDOWN -> pauseGame()
             // zpět z návodu = do menu (návod se ukáže příště znovu)
             Overlay.TUTORIAL -> finish()
-            Overlay.PAUSED, Overlay.CRASHED -> goToMenu()
+            Overlay.PAUSED -> btnPauseMenu.performClick()
+            Overlay.CRASHED -> goToMenu()
         }
     }
 
@@ -709,6 +708,7 @@ class GameActivity : Activity(), GameRenderer.Listener {
         clearConfirm()
         confirming = button
         button.tag = button.text
+        button.setTextColor(getColor(R.color.accent))
         button.text = question
         handler.postDelayed(resetConfirm, 3000)
     }
@@ -716,6 +716,7 @@ class GameActivity : Activity(), GameRenderer.Listener {
     private fun clearConfirm() {
         handler.removeCallbacks(resetConfirm)
         val b = confirming ?: return
+        b.setTextColor(getColor(R.color.white))
         (b.tag as? CharSequence)?.let { b.text = it }
         confirming = null
     }
@@ -814,7 +815,7 @@ class GameActivity : Activity(), GameRenderer.Listener {
         resumed = true
         glView.onResume()
         tilt.start()
-        hideSystemBars()
+        window.hideSystemBars()
         if (!started) {
             started = true
             when {
@@ -855,25 +856,7 @@ class GameActivity : Activity(), GameRenderer.Listener {
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         // stažená lišta oznámení, systémový dialog… = pauza (i během odpočtu)
-        if (hasFocus) hideSystemBars() else pauseGame()
-    }
-
-    @Suppress("DEPRECATION")
-    private fun hideSystemBars() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            window.setDecorFitsSystemWindows(false)
-            window.insetsController?.let {
-                it.hide(WindowInsets.Type.systemBars())
-                it.systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-            }
-        } else {
-            // bez LAYOUT_STABLE: skryté lišty pak HUD zbytečně neodsazují
-            window.decorView.systemUiVisibility = (View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
-                or View.SYSTEM_UI_FLAG_FULLSCREEN
-                or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
-                or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
-                or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN)
-        }
+        if (hasFocus) window.hideSystemBars() else pauseGame()
     }
 
     // ---------------------------------------------------------------- vibrace
@@ -912,29 +895,36 @@ class GameActivity : Activity(), GameRenderer.Listener {
             it.speed = s.speedKmh / 3.6f
             it.boosting = s.boosting
         }
-        hudSpeed.text = String.format(Locale.ROOT, "%d km/h", s.speedKmh)
-        // Machovo číslo stíhačky (rychlost zvuku ~1 225 km/h) – v menším řádku, ať se rámeček nerozšíří
-        val mach = if (aircraft == AircraftType.FIGHTER && s.speedKmh > 900) {
-            String.format(Locale.ROOT, "M%.2f · ", s.speedKmh / 1224f).replace('.', ',')
-        } else {
-            ""
+        hudSpeed.updateText(s.speedKmh.toString())
+        hudAgl.updateText("${s.agl} m")
+        hudAlt.updateText("${s.altitude} m")
+        hudTime.updateText(formatTime(s.airTime))
+        val ready = s.phase == FlightPhase.ROLLING && s.readyForTakeoff
+        hudTakeoff.progress = when {
+            aircraft.vertical || s.phase != FlightPhase.ROLLING -> 0
+            ready -> 100
+            else -> (100f * s.speedKmh / (aircraft.rotateSpeed * 3.6f)).toInt().coerceIn(0, 99)
         }
-        hudAlt.text = String.format(Locale.ROOT, "%svýška %d m\nnad zemí %d m", mach, s.altitude, s.agl)
-        hudTime.text = "let " + formatTime(s.airTime)
+        // Machovo číslo vedle názvu mapy, aby se při rychlém letu neposouvaly přístroje.
+        if (aircraft == AircraftType.FIGHTER) {
+            val speed = if (s.speedKmh > 900) String.format(Locale.ROOT, " · M%.2f", s.speedKmh / 1224f).replace('.', ',') else ""
+            hudMap.updateText("${map.title} · ${aircraft.title}$speed")
+        }
         attitude.set(s.bankDeg, s.pitchDeg)
         miniMap.setPose(s.x, s.z, s.headingDeg)
         miniMap.setMarkers(s.markers)
-        hudScore.text = if (s.multiplier > 1) String.format(Locale.ROOT, "%,d  ×%d", s.score, s.multiplier).replace(',', ' ')
-        else String.format(Locale.ROOT, "%,d", s.score).replace(',', ' ')
+        val points = String.format(Locale.ROOT, "%,d", s.score).replace(',', ' ')
+        hudScore.updateText(if (s.multiplier > 1) "$points  ×${s.multiplier}" else points)
         hudCombo.visibility = if (s.multiplier > 1) View.VISIBLE else View.INVISIBLE
         hudCombo.progress = (s.comboFraction * 100f).toInt()
-        hudObjective.text = s.objective
+        hudObjective.updateText(s.objective)
+        hudObjective.visibility = if (s.objective.isEmpty()) View.GONE else View.VISIBLE
         // „NÍZKÝ LET" sdílí řádek s varováním – při varování se schová
         hudLow.visibility = if (s.lowFlying && overlay == Overlay.NONE && !s.pullUp) View.VISIBLE else View.INVISIBLE
         if (s.popups.isNotEmpty()) showPopups(s.popups)
         steamBar?.progress = (s.steam * 100f).toInt()
-        if (overlay == Overlay.COUNTDOWN) {
-            countdownSub.text = if (s.calibrating) getString(R.string.hold_still) else "✓ Rovný let nastaven"
+        if (overlay == Overlay.COUNTDOWN && !pendingCountdown) {
+            countdownSub.updateText(if (s.calibrating) getString(R.string.hold_still) else "Rovný let nastaven  ·  Klepnutím spustíš let")
         }
 
         val now = SystemClock.uptimeMillis()
@@ -949,13 +939,14 @@ class GameActivity : Activity(), GameRenderer.Listener {
             hudWarn.visibility = warnHidden
         }
 
+        val lift = if (tilt.invertPitch) "od sebe" else "k sobě"
         val text: String? = when {
             overlay != Overlay.NONE || s.phase == FlightPhase.CRASHED -> null
+            s.calibrating -> "Drž telefon v klidu, nastavuji rovný let…"
+            ready && s.hasTakenOff -> "Přistání! Pro další vzlet nakloň telefon $lift."
+            ready -> "Teď! Nakloň horní hranu telefonu $lift."
             now < hintFlashUntil -> hintFlash
-            now < calibratedMessageUntil -> if (s.calibrating) "Kalibruji… drž telefon v klidu" else "Rovný let nastaven ✓"
-            s.calibrating -> "Drž telefon v klidu – nastavuji rovný let…"
-            s.phase == FlightPhase.ROLLING && s.readyForTakeoff && s.hasTakenOff -> "Přistání! Nakloň telefon k sobě a leť dál."
-            s.phase == FlightPhase.ROLLING && s.readyForTakeoff -> "Teď! Nakloň horní hranu telefonu k sobě ⤴"
+            now < calibratedMessageUntil -> "Rovný let nastaven"
             s.phase == FlightPhase.ROLLING && aircraft.helicopter -> "Roztáčím rotor…"
             s.phase == FlightPhase.ROLLING && aircraft.airship -> "Zatápím v kotli…"
             s.phase == FlightPhase.ROLLING && aircraft.drone -> "Zapínám motory…"
@@ -963,20 +954,31 @@ class GameActivity : Activity(), GameRenderer.Listener {
                 String.format(Locale.ROOT, "Rozjezd… vzlet při %d km/h", (aircraft.rotateSpeed * 3.6f).toInt())
             s.phase == FlightPhase.AIRBORNE && s.airTime < 6f ->
                 when {
-                    aircraft.airship -> "Pluješ! K sobě = stoupání. Sbírej kola, střílej piráty."
-                    aircraft.drone -> "Leť neonovými branami! Tlačítko vlevo = salto."
-                    aircraft.helicopter -> "Letíš! K sobě = stoupání, od sebe = klesání."
-                    aircraft == AircraftType.SPORT -> "Letíš! Tlačítko vlevo pustí akrobatický kouř."
-                    else -> "Letíš! Natáčením telefonu zatáčíš."
+                    aircraft.airship -> "Sbírej kola. Podržením páry zrychlíš."
+                    aircraft.drone -> "Proleť branami. Tlačítkem vlevo uděláš salto."
+                    aircraft.helicopter -> "Chceš stoupat? Nakloň telefon $lift."
+                    aircraft == AircraftType.SPORT -> "Tlačítkem vlevo zapneš akrobatický kouř."
+                    else -> "Pro zatáčku natoč telefon jako volant."
                 }
             else -> null
         }
+        fpvOverlay.showRecording = overlay == Overlay.NONE && text == null && !crashing
         if (text == null) {
             hint.visibility = View.GONE
         } else {
-            hint.text = text
+            val takeoff = ready && !s.calibrating
+            if (hint.isActivated != takeoff) {
+                hint.isActivated = takeoff
+                hint.setTextColor(getColor(if (takeoff) R.color.ink else R.color.white))
+            }
+            hint.updateText(text)
             hint.visibility = View.VISIBLE
         }
+    }
+
+    /** HUD se obnovuje 10× za sekundu. Přepočítat velikost textu stačí jen při změně. */
+    private fun TextView.updateText(value: String) {
+        if (text != value) text = value
     }
 
     /** Vyskakující body – poslední dvě hlášky, po chvíli zmizí. K úspěchům zvuk a krátké zavibrování. */
@@ -984,7 +986,6 @@ class GameActivity : Activity(), GameRenderer.Listener {
         var fx = Fx.NONE
         for (p in list) {
             recentPopups.add(p.text)
-            // důležitější hláška má přednost (velký úspěch > drobný > nezdar)
             // důležitější hláška má přednost (milník komba > velký úspěch > drobný > průlet > nezdar)
             fx = when {
                 p.fx == Fx.COMBO || fx == Fx.COMBO -> Fx.COMBO
@@ -1003,8 +1004,8 @@ class GameActivity : Activity(), GameRenderer.Listener {
                 // skóre zazáří zlatě
                 hudScore.animate().cancel()
                 hudScore.setTextColor(0xFFFFD84A.toInt())
-                hudScore.scaleX = 1.35f
-                hudScore.scaleY = 1.35f
+                hudScore.scaleX = 1.14f
+                hudScore.scaleY = 1.14f
                 hudScore.animate().scaleX(1f).scaleY(1f).setDuration(450).withEndAction {
                     hudScore.setTextColor(0xFFFFFFFF.toInt())
                 }.start()
@@ -1095,18 +1096,24 @@ class GameActivity : Activity(), GameRenderer.Listener {
         val medal = Medals.medal(r.aircraft, r.score)
         val scoreText = String.format(Locale.ROOT, "%sSkóre %,d", Medals.emoji(medal).let { if (it.isEmpty()) "" else "$it " }, r.score)
             .replace(',', ' ')
+        findViewById<View>(R.id.crashBody).scrollTo(0, 0)
+        findViewById<TextView>(R.id.crashScore).apply {
+            text = scoreText
+            visibility = if (r.tookOff) View.VISIBLE else View.GONE
+        }
         crashStats.text = if (r.tookOff) {
-            val details = if (r.summary.isNotEmpty()) "\n${r.summary}" else ""
+            val details = if (r.summary.isNotEmpty()) "${r.summary}\n" else ""
             val combo = if (r.bestCombo > 1) "  ·  kombo až ×${r.bestCombo}" else ""
             String.format(
                 Locale.ROOT,
-                "%s%s\nlet %s  ·  %s km  ·  max. %d m nad zemí\nmax. %d km/h%s",
-                scoreText, details, formatTime(r.airTime),
+                "%sLet %s  ·  %s km  ·  max. %d m nad zemí\nMax. %d km/h%s",
+                details, formatTime(r.airTime),
                 String.format(Locale.ROOT, "%.1f", r.distance / 1000f).replace('.', ','), r.maxAgl.toInt(),
                 (r.maxSpeed * 3.6f).toInt(), combo,
             )
         } else {
-            "Letadlo se ani neodlepilo od země."
+            val lift = if (tilt.invertPitch) "od sebe" else "k sobě"
+            "Až se objeví žlutá výzva, nakloň horní hranu telefonu $lift."
         }
         val best = Records.bestScore(this, r.map, r.aircraft)
         val medalBefore = Medals.medal(r.aircraft, bestBefore)

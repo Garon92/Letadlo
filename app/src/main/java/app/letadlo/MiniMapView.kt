@@ -34,34 +34,39 @@ class MiniMapView @JvmOverloads constructor(
     private var planeZ = 0f
     private var headingDeg = 0f
 
-    private val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(70, 0, 0, 0) }
+    private val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xE70B2139.toInt() }
     private val img = Paint(Paint.FILTER_BITMAP_FLAG).apply { alpha = 175 }
     private val rim = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.argb(200, 255, 255, 255)
+        color = 0xBFBCEDFF.toInt()
         style = Paint.Style.STROKE
-        strokeWidth = 1.5f * dp
+        strokeWidth = 1f * dp
     }
     private val runway = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.argb(230, 240, 240, 240)
         strokeWidth = 2.2f * dp
         strokeCap = Paint.Cap.ROUND
     }
-    private val plane = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(255, 210, 60) }
+    private val plane = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = context.getColor(R.color.accent) }
     private val planeEdge = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.argb(200, 0, 0, 0)
+        color = 0xCC0B2139.toInt()
         style = Paint.Style.STROKE
-        strokeWidth = 1f * dp
+        strokeWidth = 1.2f * dp
+        strokeJoin = Paint.Join.ROUND
     }
     private val north = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.WHITE
         textAlign = Paint.Align.CENTER
         isFakeBoldText = true
+        textSize = 10f * dp
     }
     private val markerPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val scaleText = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.argb(200, 255, 255, 255)
+        color = Color.WHITE
         textAlign = Paint.Align.CENTER
+        textSize = 10f * dp
+        isFakeBoldText = true
     }
+    private var scaleLabel = ""
     private var markers = FloatArray(0)
     private val clip = Path()
     private val arrow = Path()
@@ -71,10 +76,16 @@ class MiniMapView @JvmOverloads constructor(
         val b = bitmap?.takeIf { it.width == size } ?: Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         b.setPixels(pixels, 0, size, 0, 0, size, size)
         bitmap = b
+        val rangeChanged = scaleLabel.isEmpty() || mapPixels != size || metersPerPixel != mPerPx
         mapPixels = size
         capX = centerX
         capZ = centerZ
         metersPerPixel = mPerPx
+        if (rangeChanged) {
+            val km = size * mPerPx / 2000f
+            scaleLabel = km.toString().removeSuffix(".0").replace('.', ',') + " km"
+            contentDescription = "Mapa do $scaleLabel. Klepnutím změníš měřítko."
+        }
         invalidate()
     }
 
@@ -105,12 +116,15 @@ class MiniMapView @JvmOverloads constructor(
 
     override fun onDraw(canvas: Canvas) {
         val cx = width / 2f
-        val cy = height / 2f
-        val r = min(cx, cy) - 1f * dp
+        val cy = height / 2f - 5f * dp
+        val r = min(cx, cy) - 3.5f * dp
         clip.reset()
         clip.addCircle(cx, cy, r, Path.Direction.CW)
-        canvas.drawCircle(cx, cy, r, bg)
+        canvas.drawCircle(cx, cy, r + 3f * dp, bg)
         val b = bitmap
+        val h = Math.toRadians(headingDeg.toDouble())
+        val ch = cos(h).toFloat()
+        val shh = sin(h).toFloat()
         if (b != null) {
             canvas.save()
             canvas.clipPath(clip)
@@ -128,13 +142,13 @@ class MiniMapView @JvmOverloads constructor(
                 x0, cy + (World.RUNWAY_HALF_LENGTH - planeZ) * pxPerM, runway,
             )
             canvas.restore()
-        }
-        // cíle – mimo dosah mapy jako tečka na okraji ve správném směru
-        if (b != null) {
-            val pxPerM = (2f * r) / (mapPixels * metersPerPixel)
-            val h = Math.toRadians(headingDeg.toDouble())
-            val ch = cos(h).toFloat()
-            val shh = sin(h).toFloat()
+            // Písmeno severu nesmí zakrýt cíl ve stejném směru.
+            val nr = r - 10f * dp
+            val nx = cx - shh * nr
+            val ny = cy - ch * nr
+            canvas.drawCircle(nx, ny, 6.5f * dp, bg)
+            canvas.drawText("S", nx, ny + 3.5f * dp, north)
+            // Cíle mimo dosah mapy přitáhnout na okraj ve správném směru.
             var i = 0
             while (i + 2 < markers.size) {
                 val wx = markers[i] - planeX
@@ -148,16 +162,16 @@ class MiniMapView @JvmOverloads constructor(
                 val edge = r - 3.5f * dp
                 val outside = len > edge
                 if (outside) { mx = mx / len * edge; my = my / len * edge }
-                markerPaint.color = markerColor(kind)
                 // cizí letadla (8) jsou jen malé tečky a na okraji se neukazují
                 if (kind == 8 && outside) continue
+                markerPaint.color = markerColor(kind)
                 val dot = if (kind == 8) 1.8f * dp else if (outside) 3f * dp else 2.6f * dp
                 canvas.drawCircle(cx + mx, cy + my, dot, markerPaint)
-                if (outside) canvas.drawCircle(cx + mx, cy + my, 3f * dp, planeEdge)
+                canvas.drawCircle(cx + mx, cy + my, dot, planeEdge)
             }
         }
         // letadlo uprostřed míří vždy nahoru
-        val s = r * 0.12f
+        val s = r * 0.145f
         arrow.reset()
         arrow.moveTo(cx, cy - s * 1.4f)
         arrow.lineTo(cx + s, cy + s)
@@ -166,18 +180,19 @@ class MiniMapView @JvmOverloads constructor(
         arrow.close()
         canvas.drawPath(arrow, plane)
         canvas.drawPath(arrow, planeEdge)
-        canvas.drawCircle(cx, cy, r, rim)
-        // sever
-        val h = Math.toRadians(headingDeg.toDouble())
-        val nr = r - r * 0.16f
-        north.textSize = r * 0.2f
-        canvas.drawText("S", cx - sin(h).toFloat() * nr, cy - cos(h).toFloat() * nr + north.textSize * 0.35f, north)
-        // měřítko dole v kruhu (ťuknutím se mění)
+        canvas.drawCircle(cx, cy, r + 2.5f * dp, rim)
+        canvas.save()
+        canvas.rotate(-headingDeg, cx, cy)
+        repeat(12) {
+            canvas.drawLine(cx, cy - r - 2f * dp, cx, cy - r + (if (it % 3 == 0) 3f else 0f) * dp, rim)
+            canvas.rotate(30f, cx, cy)
+        }
+        canvas.restore()
+        // Měřítko mimo kruh, aby se ani při letu na jih nekrylo s písmenem severu.
         if (b != null) {
-            val km = mapPixels * metersPerPixel / 2000f
-            scaleText.textSize = r * 0.15f
-            val label = if (km < 2f) String.format(java.util.Locale.ROOT, "%.1f km", km).replace('.', ',') else "${km.toInt()} km"
-            canvas.drawText(label, cx, cy + r * 0.82f, scaleText)
+            val base = height - 7f * dp
+            canvas.drawRoundRect(cx - 21 * dp, base - 7 * dp, cx + 21 * dp, base + 7 * dp, 7 * dp, 7 * dp, bg)
+            canvas.drawText(scaleLabel, cx, base + 3.5f * dp, scaleText)
         }
     }
 }
