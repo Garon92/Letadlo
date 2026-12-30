@@ -47,7 +47,7 @@ class ChunkManager(private val world: World, radius: Int) {
     /** Nejnovější zakázka pro každé právě načítané místo. */
     private val pending = HashMap<Long, Int>()
     /** Hotová síť s pořadovým číslem zakázky – starší výsledek nesmí přepsat novější. */
-    private class Built(val meshes: ChunkMeshes, val gen: Int)
+    private class Built(val key: Long, val gen: Int, val meshes: ChunkMeshes?)
     private val ready = ConcurrentLinkedQueue<Built>()
     private var sequence = 0
     private val executor: ExecutorService = Executors.newFixedThreadPool(2) { r ->
@@ -121,11 +121,11 @@ class ChunkManager(private val world: World, radius: Int) {
             executor.execute {
                 val m = try {
                     ChunkMesher.build(world, world.content(cx, cz))
-                } catch (t: Throwable) {
-                    // když generování selže, chunk se zkusí příště znovu
-                    ChunkMeshes(cx, cz, EMPTY, EMPTY, EMPTY, EMPTY, EMPTY)
+                } catch (e: Exception) {
+                    // I zcela prázdná síť je platné moře. Selhání označíme zvlášť.
+                    null
                 }
-                ready.add(Built(m, gen))
+                ready.add(Built(k, gen, m))
             }
             true
         } catch (e: java.util.concurrent.RejectedExecutionException) {
@@ -195,12 +195,12 @@ class ChunkManager(private val world: World, radius: Int) {
         while (uploads < 4) {
             val b = ready.poll() ?: break
             val m = b.meshes
-            val k = World.key(m.cx, m.cz)
+            val k = b.key
             // mezitím objednaná novější verze (např. po dalším výbuchu) má přednost
             if (b.gen != pending[k]) continue
             pending.remove(k)
-            if (m.terrainNear.isEmpty) {
-                scheduledRadius = 0 // při příštím seřazení zkusit neúspěšný chunk znovu
+            if (m == null) {
+                scheduledRadius = -1 // při příštím seřazení zkusit neúspěšný chunk znovu
                 continue
             }
             if (Math.abs(m.cx - ccx) > radius + 1 || Math.abs(m.cz - ccz) > radius + 1) continue
@@ -318,9 +318,6 @@ class ChunkManager(private val world: World, radius: Int) {
         executor.shutdownNow()
     }
 
-    companion object {
-        private val EMPTY = app.letadlo.game.MeshData(FloatArray(0), 0, IntArray(0), 0)
-    }
 }
 
 /** Zasahuje kvádr do zorného pole? [frustum] = čtyři boční roviny (a, b, c, d). */
