@@ -124,7 +124,8 @@ class Life(private val world: World, seed: Long = 7L) {
     val cars = Array(MAX_CARS) { Agent(true, it % CAR_VARIANTS) }
     val people = Array(MAX_PEOPLE) { Agent(false, it % PERSON_VARIANTS) }
     internal val shuttle = AirportShuttle(world.airportHeight)
-    private val blastGroups = arrayOf(cars, people, arrayOf(shuttle.bus))
+    internal val baggage = BaggageTrain(world.airportHeight)
+    private val blastGroups = arrayOf(cars, people, arrayOf(shuttle.bus), baggage.units)
     val flocks = ArrayList<Flock>()
     val boats = ArrayList<Boat>()
     private val rnd = Random(seed)
@@ -136,6 +137,7 @@ class Life(private val world: World, seed: Long = 7L) {
         for (a in cars) a.active = false
         for (a in people) a.active = false
         shuttle.reset()
+        baggage.reset()
         flocks.clear()
         boats.clear()
         boatIn = 0f
@@ -153,6 +155,8 @@ class Life(private val world: World, seed: Long = 7L) {
             Agent.NORMAL -> shuttle.update(dt, flight)
             Agent.FLYING -> fly(bus, dt)
         }
+        baggage.update(dt, flight)
+        for (a in baggage.units) if (a.active && a.state == Agent.FLYING) fly(a, dt)
         updateFlocks(dt, camX, camZ, flight)
         if (world.map != MapType.MOUNTAINS) updateBoats(dt, camX, camZ, flight)
     }

@@ -206,7 +206,8 @@ class World(val map: MapType) {
     // ------------------------------------------------------------------ výška
 
     fun airportWeight(x: Float, z: Float): Float {
-        val dx = max(abs(x) - 160f, 0f)
+        // Vlevo od dráhy je plocha pro odstavený bombardér, včetně krajní řady vrcholů terénu.
+        val dx = max(max(x - 160f, -x - 200f), 0f)
         val dz = max(abs(z) - (RUNWAY_HALF_LENGTH + 150f), 0f)
         val d = sqrt(dx * dx + dz * dz)
         return 1f - smoothstep(0f, airportFade, d)

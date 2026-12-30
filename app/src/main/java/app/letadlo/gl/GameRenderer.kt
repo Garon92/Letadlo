@@ -25,6 +25,7 @@ import app.letadlo.game.Weapon
 import app.letadlo.game.FloatSpray
 import app.letadlo.game.WakeTrail
 import app.letadlo.game.BalloonFestival
+import app.letadlo.game.RampVehicles
 import app.letadlo.game.WaterSlalom
 import app.letadlo.game.TrafficDetail
 import app.letadlo.game.SlalomMesh
@@ -346,6 +347,12 @@ class GameRenderer(
 
     // šablony pohyblivých věcí (CPU)
     private val carT = Array(Life.CAR_VARIANTS) { LifeMeshes.car(it) }
+    private val tugShadow = RampVehicles.contactShadow(.94f, 1.8f)
+    private val cartShadow = RampVehicles.contactShadow(.9f, 1.5f)
+    private val busShadow = RampVehicles.contactShadow(1.25f, 5.5f)
+    private val baggageT by lazy(LazyThreadSafetyMode.NONE) {
+        arrayOf(RampVehicles.tug(), RampVehicles.cart(0), RampVehicles.cart(1))
+    }
     private val personT = Array(Life.PERSON_VARIANTS) { LifeMeshes.person(it) }
     private val boatT = arrayOf(LifeMeshes.boat(false), LifeMeshes.boat(true))
     private val bladesT = LifeMeshes.turbineBlades(34f)
@@ -933,7 +940,7 @@ class GameRenderer(
         cannonReady = cannonSight?.update(flight, combat, missions.goals) == true
         target.prepare(screenWidth, screenHeight, quality == 0)
         buildSoft(dt)
-        buildWinch()
+        buildCablesAndContacts()
         render()
         target.present()
         firstFrameDrawn = true
@@ -1772,6 +1779,15 @@ class GameRenderer(
             }
         }
         updatePrecip(dt)
+        val tug = life.baggage.units[0]
+        if (tug.active && tug.state == Agent.NORMAL && near(tug.x, tug.y, tug.z, 390f * zoomK, 4f)) {
+            val flash = World.smoothstep(.55f, .99f, cos(time * 9.5f))
+            if (flash > .01f) {
+                val x = tug.x - .555f * tug.dirZ - .365f * tug.dirX
+                val z = tug.z + .555f * tug.dirX - .365f * tug.dirZ
+                soft.puff(x, tug.y + 2.16f, z, .84f, SoftBatch.GLOW, 0f, 1f, .44f, .035f, flash)
+            }
+        }
         soft.finish()
         softMesh.upload(soft)
     }
@@ -1850,7 +1866,7 @@ class GameRenderer(
     private val winchPose = WinchPose()
 
     /** Konec lana i zraněný používají stejnou polohu i při visu mimo střed kruhu. */
-    private fun buildWinch() {
+    private fun buildCablesAndContacts() {
         trailBatch.clear()
         if (flight.soaring != null && (flight.soaring.tow > 0f ||
                 (flight.phase == FlightPhase.ROLLING && !flight.brake))) {
@@ -1863,6 +1879,14 @@ class GameRenderer(
             val top = winchPose.mountY
             val by = winchPose.y + if (missions.winchGoal === missions.raft?.target) 1.39f else 1.6f
             if (top > by) line(trailBatch, winchPose.mountX, top, winchPose.mountZ, winchPose.x, by, winchPose.z, 0.07f, 0.37f, 0.31f, 0.22f, 0.95f)
+        }
+        val road = world.airportHeight + .13f
+        val bus = life.shuttle.bus
+        if (bus.active && bus.state == Agent.NORMAL && near(bus.x, bus.y, bus.z, 500f * zoomK, 7f))
+            trailBatch.add(busShadow, bus.x, road, bus.z, bus.yaw)
+        for (a in life.baggage.units) {
+            if (a.active && a.state == Agent.NORMAL && near(a.x, a.y, a.z, 290f * zoomK, 4f))
+                trailBatch.add(if (a.variant == 0) tugShadow else cartShadow, a.x, road, a.z, a.yaw)
         }
         trails.upload(trailBatch)
     }
@@ -2160,6 +2184,10 @@ class GameRenderer(
         val bus = life.shuttle.bus
         if (bus.active && near(bus.x, bus.y, bus.z, 900f * zoomK, 7f)) {
             batch.add(carT[bus.variant], bus.x, bus.y, bus.z, bus.yaw, bus.pitch, bus.roll)
+        }
+        for (a in life.baggage.units) {
+            if (a.active && near(a.x, a.y, a.z, 610f * zoomK, 3.5f))
+                batch.add(baggageT[a.variant], a.x, a.y, a.z, a.yaw, a.pitch, a.roll)
         }
         if (pennants != null && !cockpit && (flight.phase != FlightPhase.CRASHED || crashTime < .12f)) {
             pennants.append(batch, flight)

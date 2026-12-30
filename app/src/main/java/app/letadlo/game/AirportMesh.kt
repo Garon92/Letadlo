@@ -37,7 +37,7 @@ internal class AirportMesh(private val world: World) {
         val y = ground + 0.045f
         val paint = y + 0.055f
         // Stání, souběžná pojezdová dráha a dvě odbočky na hlavní dráhu.
-        flat(-160f, 16f, -65f, 956f, y, 0.45f, 0.48f, 0.50f)
+        ApronPaint.add(mesh, world)
         flat(-65f, 16f, -43f, 1301f, y, 0.28f, 0.31f, 0.35f)
         for (z in floatArrayOf(270f, 1290f)) {
             flat(-43f, z - 11f, edge, z + 11f, y, 0.28f, 0.31f, 0.35f)
@@ -48,9 +48,11 @@ internal class AirportMesh(private val world: World) {
             }
         }
         flat(-54.25f, 35f, -53.75f, 1290f, paint, 1f, 0.71f, 0.12f)
-        for (p in world.parkedAircraft) {
-            flat(p.x - 5f, p.z - 0.24f, -54f, p.z + 0.24f, paint, 1f, 0.71f, 0.12f)
-            flat(p.x - 0.24f, p.z - 4f, p.x + 0.24f, p.z + 4f, paint, 1f, 0.71f, 0.12f)
+        // Pruh letištní obsluhy, u značek pro výjezd letadel přerušený.
+        for (i in 0 until 70) {
+            val z = BaggageTrain.START + 9f + 10f * i
+            if (world.parkedAircraft.any { kotlin.math.abs(it.z - z) < 6f }) continue
+            flat(BaggageTrain.X - .12f, z - 1.8f, BaggageTrain.X + .12f, z + 1.8f, paint, .9f, .91f, .85f)
         }
         // Modré okraje pojezdové dráhy.
         for (i in 0..30) {
