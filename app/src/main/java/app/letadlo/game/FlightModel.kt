@@ -144,6 +144,11 @@ class FlightModel(val world: World, val type: AircraftType = AircraftType.SPORT)
     /** Hráč drží tlačítko páry. */
     @Volatile var boostInput = false
 
+    /** Hřbetní brzda stíhačky. Odpor i kresba používají skutečné vysunutí štítu. */
+    @Volatile var airBrakeInput = false
+    var airBrake = 0f
+        private set
+
     /** Držením hráč zabrzdí vrtulník do visu. Pomoc při záchraně řídí mise odděleně. */
     @Volatile var hoverInput = false
     private var pedalTurn = 0f
@@ -206,6 +211,8 @@ class FlightModel(val world: World, val type: AircraftType = AircraftType.SPORT)
         landingFlaps = false
         steam = 1f
         boostInput = false
+        airBrakeInput = false
+        airBrake = 0f
         hoverInput = false
         pedalTurn = 0f
         flipTime = 0f
@@ -464,7 +471,13 @@ class FlightModel(val world: World, val type: AircraftType = AircraftType.SPORT)
         // S klapkami při sestupu 3° vychází rovnováha tahu a odporu kolem 78 m/s.
         val thrust = if (landingFlaps) 1.65f else type.thrust
         val drag = if (landingFlaps) 0.00034f else type.drag
-        val accel = thrust - drag * bankDrag * speed * speed - G * sin(pitch) * 0.85f
+        var accel = thrust - drag * bankDrag * speed * speed - G * sin(pitch) * 0.85f
+        if (type == AircraftType.FIGHTER) {
+            airBrake = if (airBrakeInput) min(1f, airBrake + dt * 2.5f) else max(0f, airBrake - dt * 3.5f)
+            // Při plném vysunutí se vodorovný let ustálí na 175 m/s. Omezení
+            // brzdné síly chrání před skokem rychlosti i nad Mach 1.
+            accel -= airBrake * min(104f, 6f + 0.0007f * bankDrag * speed * speed)
+        }
         speed = (speed + accel * dt).coerceIn(type.minSpeed, type.maxSpeed)
 
         val sink = if (speed < stall) (stall - speed) * 1.3f else 0f
@@ -718,6 +731,8 @@ class FlightModel(val world: World, val type: AircraftType = AircraftType.SPORT)
                 loopSpin.release()
                 touchdownVs = verticalSpeed
                 lastLandingOnRunway = world.onRunway(x, z)
+                airBrakeInput = false
+                airBrake = 0f
                 if (landingFlaps) {
                     brake = true
                     landingFlaps = false

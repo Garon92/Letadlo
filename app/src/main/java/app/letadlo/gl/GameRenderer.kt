@@ -1480,7 +1480,7 @@ class GameRenderer(
         }
         val jet = aircraft == AircraftType.FIGHTER && flight.phase != FlightPhase.CRASHED && !cockpit
         if (jet || contrailOn || smokeOn) planeModel(model2)
-        if (jet) effects.afterburner(model2, flight.speed / aircraft.maxSpeed, time)
+        if (jet) effects.afterburner(model2, flight.speed / aircraft.maxSpeed, time, flight.airBrake)
         if (aircraft.helicopter) effects.downwash(flight, time)
         wake.draw(soft, quality > 0)
         touchdown?.draw(soft)
@@ -2037,7 +2037,7 @@ class GameRenderer(
             },
             drawCraft = { p ->
                 bodyModel(model, droneLean(), f.x, f.y, f.z)
-                player.draw(p, model, f.propeller, gearExtension, wingPose)
+                player.draw(p, model, f.propeller, gearExtension, wingPose, f.airBrake)
             })
     }
 
@@ -2150,7 +2150,7 @@ class GameRenderer(
             p.set("uSpot", 0f, 0f, 0f, 0f)
             p.set("uWorldOffset", camX, camY, camZ)
             p.set("uCraftOrigin", f.x - camX, f.y - camY, f.z - camZ)
-            player.draw(p, model, f.propeller, gearExtension, wingPose)
+            player.draw(p, model, f.propeller, gearExtension, wingPose, f.airBrake)
             p.set("uWorldOffset", 0f, 0f, 0f)
             p.set("uCraftOrigin", f.x, f.y, f.z)
             p.setMatrix("uViewProj", viewProj)

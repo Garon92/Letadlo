@@ -306,6 +306,22 @@
             android:focusable="true" />
     </LinearLayout>
 
+    <ImageView
+        android:id="@+id/btnAirBrake"
+        android:layout_width="@dimen/hud_action"
+        android:layout_height="@dimen/hud_action"
+        android:layout_gravity="end|bottom"
+        android:layout_marginEnd="32dp"
+        android:layout_marginBottom="94dp"
+        android:background="@drawable/steam_button"
+        android:clickable="true"
+        android:contentDescription="@string/air_brake"
+        android:focusable="true"
+        android:padding="12dp"
+        android:scaleType="fitCenter"
+        android:src="@drawable/ic_air_brake"
+        android:visibility="gone" />
+
     <LinearLayout
         android:id="@+id/toggleBox"
         android:layout_width="wrap_content"

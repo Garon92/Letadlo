@@ -112,6 +112,7 @@ class GameActivity : Activity(), GameRenderer.Listener {
     private lateinit var fpvOverlay: FpvOverlayView
     private lateinit var btnPause: View
     private lateinit var btnFire: ImageView
+    private lateinit var btnAirBrake: ImageView
     private lateinit var steamBox: View
     private lateinit var miniMap: MiniMapView
     private lateinit var hudSpeed: TextView
@@ -230,6 +231,7 @@ class GameActivity : Activity(), GameRenderer.Listener {
         crashRecord = findViewById(R.id.crashRecord)
         btnPause = findViewById(R.id.btnPause)
         btnFire = findViewById(R.id.btnFire)
+        btnAirBrake = findViewById(R.id.btnAirBrake)
         steamBox = findViewById(R.id.steamBox)
         hudMap.text = "${map.title} · ${aircraft.title}"
 
@@ -393,6 +395,13 @@ class GameActivity : Activity(), GameRenderer.Listener {
 
     /** Tlačítko vlevo dole: rakety, bomby, dělo, salto, kouř, vis, pára. */
     private fun setupActionButton() {
+        if (aircraft == AircraftType.FIGHTER) {
+            // Pravý palec brzdí, levý může současně střílet.
+            holdToUse(btnAirBrake) { held ->
+                renderer.flight.airBrakeInput = held
+                if (held) buzz(16, 65)
+            }
+        }
         if (aircraft.airship) {
             // vzducholoď: drž páru = zrychlení
             steamBox.visibility = View.VISIBLE
@@ -451,6 +460,22 @@ class GameActivity : Activity(), GameRenderer.Listener {
                 holdToUse(btnFire, renderer.combat::cancelTrigger) { renderer.combat.trigger = it }
             }
         }
+    }
+
+    private fun releaseActions() {
+        renderer.combat.cancelTrigger()
+        renderer.flight.boostInput = false
+        renderer.flight.hoverInput = false
+        renderer.flight.airBrakeInput = false
+        btnFire.isPressed = false
+        btnAirBrake.isPressed = false
+        findViewById<View>(R.id.btnSteam).isPressed = false
+    }
+
+    private fun showAirBrake(phase: FlightPhase) {
+        if (aircraft != AircraftType.FIGHTER) return
+        btnAirBrake.visibility = if (phase == FlightPhase.AIRBORNE && overlay == Overlay.NONE && !crashing)
+            View.VISIBLE else View.INVISIBLE
     }
 
     /** Tlačítko, které platí, dokud ho prst drží. Ostatní prsty na displeji ho nepustí ani nezablokují. */
@@ -552,12 +577,10 @@ class GameActivity : Activity(), GameRenderer.Listener {
         val action = if (o == Overlay.NONE && !crashing) View.VISIBLE else View.INVISIBLE
         if (btnFire.visibility != View.GONE) btnFire.visibility = action
         if (steamBox.visibility != View.GONE) steamBox.visibility = action
+        showAirBrake(renderer.flight.phase)
         if (o != Overlay.NONE || crashing) {
             // tlačítko zmizelo pod prstem – uvolnit ovládání
-            renderer.combat.cancelTrigger()
-            renderer.flight.boostInput = false
-            renderer.flight.hoverInput = false
-            btnFire.isPressed = false
+            releaseActions()
         }
         // havárie: svět běží dál (kamera krouží, trosky hoří); jinak stojí
         renderer.paused = o != Overlay.NONE && o != Overlay.CRASHED
@@ -621,7 +644,7 @@ class GameActivity : Activity(), GameRenderer.Listener {
         findViewById<ImageView>(R.id.tutorialImage).setImageResource(aircraft.image)
         val tip = when (aircraft) {
             AircraftType.SPORT -> "Když kruh zezelená, míříš dovnitř. Tlačítkem vlevo spustíš kouř. Větším náklonem uděláš výkrut nebo looping."
-            AircraftType.FIGHTER -> "V údolích a ulicích hledej balony a pozemní cíle. Tlačítko vlevo spustí palbu. Nad 1 225 km/h překonáš rychlost zvuku."
+            AircraftType.FIGHTER -> "Vlevo střílíš. Podrž brzdu vpravo pro přesnější míření a těsnější zatáčky. Po puštění znovu zrychlíš až za hranici zvuku."
             AircraftType.AIRLINER -> "Sleduj přistávací koridor. Dvě bílá a dvě červená světla u dráhy značí správný sestup. Za měkké přistání získáš hvězdy."
             AircraftType.HELICOPTER -> "Podrž H pro zastavení a otočení na místě. Nad zeleným kruhem drž výšku kolem 15 m, než naviják vytáhne zraněného."
             AircraftType.BOMBER -> "Zelený kruh značí místo dopadu. Tlačítkem pohledu vpravo dole se podíváš i přímo pod letadlo."
@@ -814,7 +837,7 @@ class GameActivity : Activity(), GameRenderer.Listener {
     // Dvojklepnutí patří kalibraci, až potvrzené samostatné klepnutí přepíná přístroje.
     private val toggleGauges = Runnable {
         if (overlay == Overlay.NONE && !crashing && orbitPointer < 0 && !renderer.combat.trigger &&
-            !renderer.flight.boostInput && !renderer.flight.hoverInput) {
+            !renderer.flight.boostInput && !renderer.flight.hoverInput && !renderer.flight.airBrakeInput) {
             setGaugesHidden(!renderer.hideHud)
         }
     }
@@ -835,7 +858,7 @@ class GameActivity : Activity(), GameRenderer.Listener {
     /** Leží bod na viditelném ovládacím prvku (tlačítko, mapa, panel)? Takové doteky nejsou ťuknutí do hry. */
     private fun overControl(x: Float, y: Float): Boolean {
         if (renderer.hideHud) return false
-        for (v in arrayOf(btnFire, steamBox, btnPause, btnView, btnTime, miniMap, pausePanel, crashPanel, tutorialPanel)) {
+        for (v in arrayOf(btnFire, btnAirBrake, steamBox, btnPause, btnView, btnTime, miniMap, pausePanel, crashPanel, tutorialPanel)) {
             if (v.visibility == View.VISIBLE && v.getGlobalVisibleRect(hitRect) && hitRect.contains(x.toInt(), y.toInt())) return true
         }
         return false
@@ -1049,8 +1072,10 @@ class GameActivity : Activity(), GameRenderer.Listener {
         }
         // Machovo číslo vedle názvu mapy, aby se při rychlém letu neposouvaly přístroje.
         if (aircraft == AircraftType.FIGHTER) {
+            showAirBrake(s.phase)
+            val mode = if (renderer.flight.airBrakeInput) "Brzda" else aircraft.title
             val speed = if (s.speedKmh > 900) String.format(Locale.ROOT, " · M%.2f", s.speedKmh / 1224f).replace('.', ',') else ""
-            hudMap.updateText("${map.title} · ${aircraft.title}$speed")
+            hudMap.updateText("${map.title} · $mode$speed")
         } else if (aircraft.helicopter) {
             val state = when {
                 !renderer.flight.hoverInput || s.phase != FlightPhase.AIRBORNE -> aircraft.title
@@ -1140,6 +1165,8 @@ class GameActivity : Activity(), GameRenderer.Listener {
                     else -> "Drž výšku a leť podél modré stopy."
                 }
             }
+            freeFlight && aircraft == AircraftType.FIGHTER && s.airTime < 4f && knowsControls ->
+                if (renderer.flight.airBrakeInput) null else "Pro těsnější zatáčku podrž brzdu vpravo."
             freeFlight -> if (s.airTime >= 3f) null else if (knowsControls) {
                 "Klepnutím doprostřed skryješ přístroje."
             } else "Zatáčej jako volantem. Nakloněním $lift stoupáš."
@@ -1258,10 +1285,8 @@ class GameActivity : Activity(), GameRenderer.Listener {
             btnPause.visibility = View.INVISIBLE
             if (btnFire.visibility != View.GONE) btnFire.visibility = View.INVISIBLE
             if (steamBox.visibility != View.GONE) steamBox.visibility = View.INVISIBLE
-            renderer.combat.cancelTrigger()
-            renderer.flight.boostInput = false
-            renderer.flight.hoverInput = false
-            btnFire.isPressed = false
+            showAirBrake(FlightPhase.CRASHED)
+            releaseActions()
             hudWarn.visibility = warnHidden
             buzz(320, 255)
         }

@@ -54,25 +54,27 @@ class SoftEffects(private val out: SoftBatch) {
     }
 
     /** Forsáž. Žhavý střed a slábnoucí rázové vlny pevně v ose trysky i v zatáčce. */
-    fun afterburner(body: FloatArray, speed: Float, time: Float) {
+    fun afterburner(body: FloatArray, speed: Float, time: Float, airBrake: Float = 0f) {
         val dx = body[8]
         val dy = body[9]
         val dz = body[10]
         val x = body[12] + dx * 7.72f - body[4] * 0.05f
         val y = body[13] + dy * 7.72f - body[5] * 0.05f
         val z = body[14] + dz * 7.72f - body[6] * 0.05f
-        val thrust = 0.32f + 0.68f * speed
-        val length = (1.1f + 4.4f * speed) * (1f + 0.045f * sin(time * 31f))
-        out.streak(x, y, z, 0.61f, 0.96f, 0f,
+        val power = 1f - airBrake
+        val thrust = (0.32f + 0.68f * speed) * power
+        val length = (1.1f + 4.4f * speed) * (1f + 0.045f * sin(time * 31f)) * power
+        out.puff(x, y, z, 1.42f, SoftBatch.GLOW, 0f, 1f, 0.32f, 0.06f, 0.53f + 0.30f * thrust - 0.34f * airBrake)
+        if (power < 0.01f) return
+        out.streak(x, y, z, 0.61f, 0.96f * power, 0f,
             x + dx * length, y + dy * length, z + dz * length, 0.18f, 0f, 1f,
             1f, 0.48f, 0.18f, SoftBatch.SPARK)
-        out.puff(x, y, z, 1.42f, SoftBatch.GLOW, 0f, 1f, 0.32f, 0.06f, 0.53f + 0.30f * thrust)
         for (i in 0..4) {
             val t = (i + 0.25f) * 0.19f
             val offset = length * t
             out.puff(x + dx * offset, y + dy * offset, z + dz * offset,
                 0.66f - 0.22f * t, SoftBatch.GLOW, 0f, 1f - t * 0.48f, 0.74f, 0.57f + t * 0.43f,
-                (1f - t) * (0.50f + 0.55f * thrust))
+                (1f - t) * (0.50f * power + 0.55f * thrust))
         }
     }
 
