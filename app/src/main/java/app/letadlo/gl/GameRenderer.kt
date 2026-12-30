@@ -73,6 +73,7 @@ import app.letadlo.game.RiverBridge
 import app.letadlo.game.SoftBatch
 import app.letadlo.game.SoftEffects
 import app.letadlo.game.WinchPose
+import app.letadlo.game.HeliCabin
 import app.letadlo.game.World
 import app.letadlo.game.WindSock
 import app.letadlo.game.startFreeFlight
@@ -1690,9 +1691,10 @@ class GameRenderer(
                 soft.puff(x, g.y + .96f, z, size, SoftBatch.GLOW, 0f, 1f, .039f, .015f, lamp)
                 soft.puff(x, g.y + .96f, z, size * .29f, SoftBatch.GLOW, 0f, 1f, .6f, .32f, lamp)
                 if (tod > 0 && flight.phase == FlightPhase.AIRBORNE && flight.hoverAssist > 0f) {
-                    val sx = flight.x + 2.4f * sin(flight.heading)
-                    val sz = flight.z - 2.4f * cos(flight.heading)
-                    val sy = flight.y - 1.15f
+                    planeModel(model2)
+                    val sx = flight.x + model2[4] * HeliCabin.LIGHT_Y + model2[8] * HeliCabin.LIGHT_Z
+                    val sy = flight.y + model2[5] * HeliCabin.LIGHT_Y + model2[9] * HeliCabin.LIGHT_Z
+                    val sz = flight.z + model2[6] * HeliCabin.LIGHT_Y + model2[10] * HeliCabin.LIGHT_Z
                     val beam = flight.hoverAssist * World.smoothstep(3f, 14f, sy) *
                         (1f - World.smoothstep(30f, 80f, sy))
                     soft.streak(sx, sy, sz, .20f, .25f * beam, 0f,
@@ -1841,9 +1843,9 @@ class GameRenderer(
                 .037f, .22f, .16f, .09f, .95f)
         }
         if (missions.winchGoal != null && missions.winch > 0f && flight.phase == FlightPhase.AIRBORNE) {
-            val top = flight.y - aircraft.gearHeight + 0.6f
+            val top = winchPose.mountY
             val by = winchPose.y + if (missions.winchGoal === missions.raft?.target) 1.39f else 1.6f
-            if (top > by) line(trailBatch, flight.x, top, flight.z, winchPose.x, by, winchPose.z, 0.07f, 0.37f, 0.31f, 0.22f, 0.95f)
+            if (top > by) line(trailBatch, winchPose.mountX, top, winchPose.mountZ, winchPose.x, by, winchPose.z, 0.07f, 0.37f, 0.31f, 0.22f, 0.95f)
         }
         trails.upload(trailBatch)
     }
@@ -2271,7 +2273,10 @@ class GameRenderer(
         if (tod > 0 && f.phase != FlightPhase.CRASHED) {
             // přistávací světlo míří kousek pod osu letadla
             planeModel(model2)
-            v4b[0] = 0f; v4b[1] = -0.5f; v4b[2] = -3f * camScale; v4b[3] = 1f
+            v4b[0] = 0f
+            v4b[1] = if (aircraft.helicopter) HeliCabin.LIGHT_Y else -.5f
+            v4b[2] = if (aircraft.helicopter) HeliCabin.LIGHT_Z else -3f * camScale
+            v4b[3] = 1f
             Matrix.multiplyMV(v4, 0, model2, 0, v4b, 0)
             spot[0] = v4[0]; spot[1] = v4[1]; spot[2] = v4[2]; spot[3] = if (tod == 2) 1.8f else 0.9f
             v4b[0] = 0f; v4b[1] = -0.22f; v4b[2] = -1f; v4b[3] = 0f

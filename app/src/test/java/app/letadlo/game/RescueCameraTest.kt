@@ -52,12 +52,30 @@ class RescueCameraTest {
             assertEquals(0f, pose.z, 0f)
             assertTrue(pose.y in 160f..160.21f)
             pose.update(g, f, 0.5f)
-            assertTrue(pose.x in 1.5f..2.5f && pose.z in -3.5f..-2.5f)
-            assertTrue(pose.y in 166f..169f)
+            assertTrue(pose.x in 2.5f..3.1f && pose.z in -3.5f..-2.5f)
+            assertTrue(pose.y in 168f..169f)
             pose.update(g, f, 1f - start)
-            assertEquals(f.x, pose.x, 0f)
-            assertEquals(f.z, pose.z, 0f)
-            assertEquals(f.y - f.gearHeight - 1.8f, pose.y, 0.01f)
+            assertEquals(f.x + HeliCabin.HOIST_X, pose.x, .001f)
+            assertEquals(f.z + HeliCabin.HOIST_Z, pose.z, .001f)
+            assertEquals(f.y + HeliCabin.HOIST_Y - 2.17f, pose.y, .01f)
+        }
+    }
+
+    @Test fun cableStaysUnderTheDoorDuringAPedalTurn() {
+        val f = FlightModel(World(MapType.ISLANDS), AircraftType.HELICOPTER)
+        val g = Goal(GoalKind.PICKUP, 0f, .25f, 0f, 9f)
+        val pose = WinchPose()
+        for (h in -180..180 step 5) {
+            val a = FlightModel.rad(h.toFloat())
+            f.placeInAir(3f, 21f, -4f, a, 0f)
+            pose.update(g, f, 1f)
+            val u = pose.mountX - f.x
+            val v = pose.mountZ - f.z
+            assertEquals(HeliCabin.HOIST_X, u*kotlin.math.cos(a) + v*kotlin.math.sin(a), .001f)
+            assertEquals(HeliCabin.HOIST_Z, -u*kotlin.math.sin(a) + v*kotlin.math.cos(a), .001f)
+            assertEquals(pose.mountX, pose.x, .001f)
+            assertEquals(pose.mountZ, pose.z, .001f)
+            assertTrue(pose.y + 1.85f < pose.mountY)
         }
     }
 }

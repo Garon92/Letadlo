@@ -517,37 +517,8 @@ object AircraftMeshes {
     // ------------------------------------------------------------------ vrtulník
 
     private fun helicopter(): MeshData {
-        val mb = MeshBuilder(3584)
-        val st = arrayOf(
-            floatArrayOf(-3.2f, .25f, .3f, .15f),
-            floatArrayOf(-2.87f, .71f, .67f, .18f),
-            floatArrayOf(-2.39f, .95f, .98f, .2f),
-            floatArrayOf(-1f, 1.09f, 1.15f, .25f),
-            floatArrayOf(-.84f, 1.1f, 1.16f, .25f),
-            floatArrayOf(.67f, 1.09f, 1.15f, .26f),
-            floatArrayOf(1.34f, 1.01f, 1.1f, .3f),
-            floatArrayOf(2.56f, .55f, .65f, .5f),
-            floatArrayOf(3.3f, .3f, .35f, .65f),
-            floatArrayOf(6.27f, .24f, .26f, .8f),
-            floatArrayOf(6.63f, .23f, .24f, .82f),
-            floatArrayOf(7f, .21f, .22f, .84f),
-            floatArrayOf(7.36f, .2f, .21f, .86f),
-            floatArrayOf(8.92f, .14f, .16f, .97f),
-        )
-        mb.loftZ(st, 16) { seg, ang ->
-            val h = sin(ang)
-            when {
-                seg < 0 -> NAVY
-                seg < 2 && h > -.5f -> GLASS
-                (seg == 2 || seg == 4) && h > -.18f && h < .83f -> GLASS
-                seg == 3 && h > -.18f && h < .83f -> NAVY
-                seg in 9..11 -> if (seg == 10) NAVY else GOLD
-                seg in 5..6 && h > .18f -> WHITE
-                seg < 8 && h < -.8f -> NAVY
-                seg < 9 && h < -.17f && h > -.6f -> WHITE
-                else -> RED
-            }
-        }
+        val mb = MeshBuilder(5600)
+        HeliCabin.hull(mb)
         mb.wing(1f,
             Rib(0f, .86f, 7.72f, 8.97f, .11f, RED),
             Rib(0f, 1.8f, 8.29f, 9.15f, .082f, WHITE),
@@ -590,6 +561,7 @@ object AircraftMeshes {
         mb.cylinderY(0f, 1.29f, .1f, .33f, 1.54f, .23f, 10, .2f, .23f, .27f)
         mb.cylinderY(0f, 1.54f, .1f, .11f, 2f, .11f, 10, .69f, .74f, .76f)
         box(mb, -.02f, 1.1f, 8.68f, .29f, 1.2f, 8.82f, DARK)
+        HeliMechanics.add(mb)
         return mb.build()
     }
 
