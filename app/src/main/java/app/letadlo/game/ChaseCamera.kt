@@ -119,16 +119,30 @@ internal class RescueCamera {
 
     fun reset() { blend = 0f }
 
-    fun update(dt: Float, f: FlightModel, goal: Goal?, focus: Float) {
+    fun update(dt: Float, f: FlightModel, goal: Goal?, focus: Float, pad: Box? = null) {
         var want = 0f
-        if (goal != null && f.phase == FlightPhase.AIRBORNE && f.hoverAssist > 0f) {
-            val x = goal.x - f.x
-            val z = goal.z - f.z
+        val assist = if (pad != null && f.hoverInput) 1f else f.hoverAssist
+        if ((goal != null || pad != null) && f.phase == FlightPhase.AIRBORNE && assist > 0f) {
+            val targetX: Float
+            val targetZ: Float
+            val height: Float
+            if (pad != null) {
+                targetX = pad.centerX
+                targetZ = pad.centerZ
+                height = pad.top
+            } else {
+                checkNotNull(goal)
+                targetX = goal.x
+                targetZ = goal.z
+                height = goal.y
+            }
+            val x = targetX - f.x
+            val z = targetZ - f.z
             val near = 1f - World.smoothstep(18f * 18f, 60f * 60f, x * x + z * z)
             want = near * (1f - World.smoothstep(10f, 40f, f.speed)) *
-                World.smoothstep(0f, 0.85f, f.hoverAssist)
+                World.smoothstep(0f, 0.85f, assist)
             if (want > 0f) {
-                val h = (f.y - goal.y).coerceIn(0f, 88f)
+                val h = (f.y - height).coerceIn(0f, 88f)
                 back = 21f + 0.20f * h
                 lift = 13f + 0.46f * h
                 down = h * (0.42f - 0.18f * World.smoothstep(0f, 55f, h))

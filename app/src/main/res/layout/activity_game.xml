@@ -119,7 +119,7 @@
                 android:layout_weight="1.25"
                 android:orientation="vertical">
 
-                <TextView style="@style/HudAltitude" android:text="Nad zemí" />
+                <TextView android:id="@+id/hudAglLabel" style="@style/HudAltitude" android:text="Nad zemí" />
                 <TextView style="@style/HudAltitude" android:text="Nad mořem" />
             </LinearLayout>
 

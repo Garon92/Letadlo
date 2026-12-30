@@ -17,7 +17,11 @@ class Box(
     val maxX: Float, val maxY: Float, val maxZ: Float,
     val r: Float, val g: Float, val b: Float,
     val windows: Boolean,
+    val helipad: Boolean = false,
 ) {
+    val centerX: Float get() = (minX + maxX) * .5f
+    val centerZ: Float get() = (minZ + maxZ) * .5f
+
     /** Zničená budova – zbydou nízké ohořelé trosky. */
     @Volatile var destroyed = false
 
@@ -647,7 +651,10 @@ class World(val map: MapType) {
             val height = 8f + 16f * r4 + tall
             val color = if (height > 70f) glassPalette[(r1 * glassPalette.size).toInt().coerceAtMost(glassPalette.size - 1)]
             else facadePalette[(r2 * facadePalette.size).toInt().coerceAtMost(facadePalette.size - 1)]
-            buildings.add(Box(lx0, ground - 2f, lz0, lx1, ground + height, lz1, color[0], color[1], color[2], true))
+            // Jen velké rovné střechy bez nástavby. Podklad má stejnou výšku jako kolize.
+            val pad = single && height >= 115f && r3 >= .55f && (bx and 1) != 0 && (bz and 1) == 0
+            buildings.add(Box(lx0, ground - 2f, lz0, lx1, ground + height, lz1,
+                color[0], color[1], color[2], true, helipad = pad))
             if (height > 60f && r3 < 0.55f) {
                 val insetX = (lx1 - lx0) * (0.15f + 0.1f * r1)
                 val insetZ = (lz1 - lz0) * (0.15f + 0.1f * r2)

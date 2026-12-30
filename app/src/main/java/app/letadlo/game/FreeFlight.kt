@@ -16,6 +16,7 @@ internal fun freeStartName(map: MapType, aircraft: AircraftType, alternate: Bool
         else -> "Nad kaňonem"
     }
     MapType.CITY -> when {
+        !alternate && aircraft.helicopter -> "Na střechách"
         !alternate -> "Mezi věžemi"
         aircraft.lowOnRiver -> "Pod mosty"
         else -> "Nad řekou"
@@ -63,6 +64,7 @@ internal fun FlightModel.startFreeFlight(alternate: Boolean = false) {
                 arch.z + cos(course) * lead, course, speed)
         }
         MapType.CITY -> {
+            if (type.helicopter) return RoofLanding.start(this)
             // Osa široké třídy. Rozměrné stroje mají výhled nad střechami.
             val height = when (type) {
                 AircraftType.DRONE -> 44f

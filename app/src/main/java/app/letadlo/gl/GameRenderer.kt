@@ -87,6 +87,8 @@ class HudState(
     val lowFlying: Boolean,
     val partnerHeight: Int?,
     val readyToDrop: Boolean,
+    val roofHint: String?,
+    val roofClearance: Int,
     val approachCue: ApproachCue?,
     val brake: Boolean,
     val landings: Int,
@@ -247,7 +249,7 @@ class GameRenderer(
     private var curFogStart = 0f
     private var curFogEnd = 0f
     val chase = ChaseCamera(aircraft)
-    private val rescueCam = if (aircraft.helicopter && !freeFlight) RescueCamera() else null
+    private val rescueCam = if (aircraft.helicopter && (!freeFlight || world.hasCity)) RescueCamera() else null
     private val eye = AircraftMeshes.eye(aircraft)
     private val camScale = when (aircraft) {
         AircraftType.SPORT -> 1f
@@ -820,6 +822,8 @@ class GameRenderer(
                     landings = flight.landings,
                     touchdownVs = flight.touchdownVs,
                     readyToDrop = readyToDrop,
+                    roofHint = missions.landingPad?.hint(flight),
+                    roofClearance = missions.landingPad?.clearance ?: -1,
                     partnerHeight = if (flight.airTime < 7f) traffic.partner?.y?.toInt() else null,
                     popups = ArrayList(missions.popups).also { missions.popups.clear() },
                     markers = mapMarkers(),
@@ -1080,7 +1084,7 @@ class GameRenderer(
             ly = f.y + cfy * ahead + uy * up
             lz = f.z + cfz * ahead + uz * up
             rescueCam?.let { rc ->
-                rc.update(dt, f, missions.primaryGoal(f), chase.focus)
+                rc.update(dt, f, missions.primaryGoal(f), chase.focus, missions.landingPad?.focus)
                 val w = rc.blend
                 if (w > 0f) {
                     // Pohled přes bok pod úhlem 32°, aby lano nezakrýval ocas.

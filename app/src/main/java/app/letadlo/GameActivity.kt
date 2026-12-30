@@ -117,6 +117,7 @@ class GameActivity : Activity(), GameRenderer.Listener {
     private lateinit var hudSpeed: TextView
     private lateinit var hudTakeoff: ProgressBar
     private lateinit var hudAgl: TextView
+    private lateinit var hudAglLabel: TextView
     private lateinit var hudMap: TextView
     private lateinit var hudAlt: TextView
     private lateinit var hudTime: TextView
@@ -194,6 +195,7 @@ class GameActivity : Activity(), GameRenderer.Listener {
         hudSpeed = findViewById(R.id.hudSpeed)
         hudTakeoff = findViewById(R.id.hudTakeoff)
         hudAgl = findViewById(R.id.hudAgl)
+        hudAglLabel = findViewById(R.id.hudAglLabel)
         hudMap = findViewById(R.id.hudMap)
         hudAlt = findViewById(R.id.hudAlt)
         hudTime = findViewById(R.id.hudTime)
@@ -1031,7 +1033,9 @@ class GameActivity : Activity(), GameRenderer.Listener {
             it.boosting = s.boosting
         }
         hudSpeed.updateText(s.speedKmh.toString())
-        hudAgl.updateText("${s.agl} m")
+        val overPad = s.roofClearance >= 0
+        hudAglLabel.updateText(if (overPad) "Nad plochou" else "Nad zemí")
+        hudAgl.updateText("${if (overPad) s.roofClearance else s.agl} m")
         hudAlt.updateText("${s.altitude} m")
         hudTime.updateText(formatTime(s.airTime))
         val ready = s.phase == FlightPhase.ROLLING && s.readyForTakeoff
@@ -1107,6 +1111,7 @@ class GameActivity : Activity(), GameRenderer.Listener {
             s.phase == FlightPhase.ROLLING && aircraft.drone -> "Zapínám motory…"
             s.phase == FlightPhase.ROLLING && !s.hasTakenOff ->
                 String.format(Locale.ROOT, "Rozjezd… vzlet při %d km/h", (aircraft.rotateSpeed * 3.6f).toInt())
+            s.roofHint != null -> s.roofHint
             aircraft.helicopter && renderer.flight.hoverInput -> null
             aircraft.helicopter && s.phase == FlightPhase.AIRBORNE && s.airTime < 4f ->
                 "Podržením H zastavíš a můžeš se otočit na místě."

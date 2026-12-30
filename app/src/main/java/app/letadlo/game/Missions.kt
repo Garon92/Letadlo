@@ -145,6 +145,7 @@ class Missions(
     var carrying = false; private set
 
     private val rnd = Random(seed)
+    internal val landingPad = if (freeFlight && type.helicopter && world.hasCity) RoofLanding() else null
     private var started = false
     private var lowAccum = 0f
     private var lowTimer = 0f
@@ -254,6 +255,7 @@ class Missions(
         objective = ""
         clock = 0f
         waterRun.reset()
+        landingPad?.reset()
         bridges?.reset()
         lastBridge = -100f
         for (st in arrayOf(loopStreak, rollStreak, flipStreak, nearStreak, machStreak, archStreak, waterStreak)) { st.last = -1000f; st.n = 0 }
@@ -300,6 +302,7 @@ class Missions(
             lastBridge = clock
             award(350, "Pod mostem!", true, fx = Fx.WHOOSH)
         }
+        landingPad?.update(dt, f)
         updateLandings(f)
         updateAerobatics(f)
         updateSonic(f)
@@ -538,6 +541,15 @@ class Missions(
         val earned = landingsJudged == 0 || (airSinceTouch >= 15f && aglSinceTouch >= 30f)
         airSinceTouch = 0f
         aglSinceTouch = 0f
+        if (landingPad?.onMark == true && earned) {
+            landingsJudged++
+            val label = when {
+                landingPad.centered && f.touchdownVs > -1.6f -> "Přesně na H!"
+                f.touchdownVs > -2.6f -> "Měkké přistání na střeše"
+                else -> "Na ploše!"
+            }
+            popups.add(Popup(label, 0, Fx.BIG))
+        }
         if (type.vertical || !f.lastLandingOnRunway) return
         landingsJudged++
         if (earned) {
