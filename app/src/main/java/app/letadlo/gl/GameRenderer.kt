@@ -46,6 +46,8 @@ import app.letadlo.game.Orbit
 import app.letadlo.game.ObstacleKind
 import app.letadlo.game.Rot
 import app.letadlo.game.RescueCamera
+import app.letadlo.game.AlpineRail
+import app.letadlo.game.AlpineTrain
 import app.letadlo.game.RiverBridge
 import app.letadlo.game.SoftBatch
 import app.letadlo.game.SoftEffects
@@ -70,6 +72,7 @@ class HudState(
     val altitude: Int,
     val agl: Int,
     val spray: Float,
+    val trainDistance: Float,
     val phase: FlightPhase,
     val airTime: Float,
     val hasTakenOff: Boolean,
@@ -161,6 +164,7 @@ class GameRenderer(
 
     /** Denní doba: 0 den, 1 západ slunce, 2 noc (měsíc, hvězdy, rozsvícená okna). */
     @Volatile var timeOfDay = when {
+        freeFlight && !alternate && map == MapType.MOUNTAINS && aircraft == AircraftType.SPORT -> 1
         !alternate -> 0
         map == MapType.MOUNTAINS -> 2
         map == MapType.CANYONS || map == MapType.CITY -> 1
@@ -397,6 +401,7 @@ class GameRenderer(
     private lateinit var cockpitMesh: GpuMesh
     private lateinit var shadow: GpuMesh
     private lateinit var airport: GpuMesh
+    private var viaduct: GpuMesh? = null
     private var bridges: Array<GpuMesh> = emptyArray()
     private lateinit var water: GpuMesh
     private val dynamic = DynamicMesh()
@@ -555,6 +560,7 @@ class GameRenderer(
                 GpuMesh(mesh.build())
             }
         }
+        if (world.map == MapType.MOUNTAINS) viaduct = GpuMesh(AlpineRail.mesh())
         // voda vždy na plný dohled (kvalita se může zase zvýšit)
         water = GpuMesh(waterQuad(Horizon.MAX_RANGE + 1500f))
         dynamic.init()
@@ -809,6 +815,7 @@ class GameRenderer(
                     altitude = flight.y.toInt(),
                     agl = max(0f, flight.altitudeAgl).toInt(),
                     spray = wake.intensity,
+                    trainDistance = if (viaduct != null) AlpineRail.distance(flight) else Float.POSITIVE_INFINITY,
                     phase = flight.phase,
                     airTime = flight.airTime,
                     hasTakenOff = flight.hasTakenOff,
@@ -1130,6 +1137,9 @@ class GameRenderer(
             val az = lz - f.z
             lx = f.x + ax * c + az * sn
             lz = f.z + az * c - ax * sn
+        }
+        if (viaduct != null && !crashed && abs(camZ - AlpineRail.Z) < 125f) {
+            camY = AlpineRail.cameraY(camX, f.y, camZ, camY)
         }
         val minY = world.surfaceHeight(camX, camZ) + if (aircraft.drone) 0.28f else 2.5f
         if (camY < minY) camY = minY
@@ -1821,8 +1831,10 @@ class GameRenderer(
      */
     private fun pullUpWarning(): Boolean {
         val f = flight
-        if (aircraft.vertical || f.phase != FlightPhase.AIRBORNE || f.airTime < 2f) return false
+        if (f.phase != FlightPhase.AIRBORNE || f.airTime < 2f) return false
+        if (aircraft.vertical && !(aircraft.drone && world.map == MapType.MOUNTAINS)) return false
         val horizon = when (aircraft) {
+            AircraftType.DRONE -> 2.45f
             AircraftType.FIGHTER -> 1.4f
             AircraftType.SPORT -> 2f
             else -> 2.6f
@@ -1858,6 +1870,12 @@ class GameRenderer(
         batch.clear()
         if (pennants != null && !cockpit && (flight.phase != FlightPhase.CRASHED || crashTime < .12f)) {
             pennants.append(batch, flight)
+        }
+        if (viaduct != null) {
+            val x = AlpineRail.trainX(flight.totalTime)
+            if (near(x, AlpineRail.TRACK, AlpineRail.Z, 1950f * rangeK, 45f)) {
+                batch.add(AlpineTrain.mesh, x, AlpineRail.TRACK, AlpineRail.Z, 0f)
+            }
         }
         if (world.hasCity) Avenues.append(batch, camX, camY, camZ, rangeK) { x, z, range ->
             near(x, World.CITY_HEIGHT + 4f, z, range, 5f)
@@ -2033,6 +2051,8 @@ class GameRenderer(
     }
 
     private fun drawBridges(range: Float) {
+        if (viaduct != null && abs(camZ - AlpineRail.Z) < range &&
+            camX >= AlpineRail.WEST - range && camX <= AlpineRail.EAST + range) viaduct?.draw()
         for (i in bridges.indices) {
             val bridge = RiverBridge.all[i]
             if (abs(camZ - bridge.z) < range && abs(camX - bridge.x) < range + RiverBridge.HALF_LENGTH) {

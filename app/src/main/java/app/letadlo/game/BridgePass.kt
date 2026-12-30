@@ -3,16 +3,20 @@ package app.letadlo.game
 import kotlin.math.abs
 
 /** Průlet oběma hranami mostovky. Při vysoké rychlosti mohou obě padnout do téhož snímku. */
-internal class BridgePass {
+internal class BridgePass(private val alpine: Boolean = false) {
+    var underTrain = false
+        private set
+    private var time = 0f
     private var px = 0f
     private var py = 0f
     private var pz = Float.NaN
-    private var inside: RiverBridge? = null
+    private var inside = -1
     private var direction = 0f
 
     fun reset() {
         pz = Float.NaN
-        inside = null
+        underTrain = false
+        inside = -1
     }
 
     fun update(f: FlightModel): Boolean {
@@ -20,7 +24,16 @@ internal class BridgePass {
             reset()
             return false
         }
+        if (alpine && !pz.isNaN() && pz != f.z) {
+            // Rozhoduje vzájemná poloha přímo na ose kolejí. Na výjezdu už může vlak být pryč.
+            val t = (AlpineRail.Z - pz) / (f.z - pz)
+            if (t in 0f..1f) {
+                val train = AlpineRail.trainX(World.lerp(time, f.totalTime, t))
+                underTrain = abs(World.lerp(px, f.x, t) - train) < AlpineRail.TRAIN_HALF
+            }
+        }
         val passed = !pz.isNaN() && cross(f.x, f.y, f.z)
+        time = f.totalTime
         px = f.x
         py = f.y
         pz = f.z
@@ -28,35 +41,42 @@ internal class BridgePass {
     }
 
     private fun cross(x: Float, y: Float, z: Float): Boolean {
-        if (y >= RiverBridge.BOTTOM && py >= RiverBridge.BOTTOM) {
-            inside = null
+        val top = if (alpine) AlpineRail.TRACK else RiverBridge.BOTTOM
+        if (y >= top && py >= top) {
+            inside = -1
             return false
         }
         val dz = z - pz
         if (dz == 0f) return false
         val sign = if (dz > 0) 1f else -1f
-        for (i in RiverBridge.all.indices) {
-            val bridge = RiverBridge.all[i]
-            val entry = bridge.z - sign * RiverBridge.HALF_WIDTH
-            val exit = bridge.z + sign * RiverBridge.HALF_WIDTH
+        val count = if (alpine) 1 else RiverBridge.all.size
+        for (i in 0 until count) {
+            val bridge = if (alpine) null else RiverBridge.all[i]
+            val center = bridge?.z ?: AlpineRail.Z
+            val half = if (alpine) AlpineRail.HALF_DEPTH else RiverBridge.HALF_WIDTH
+            val entry = center - sign * half
+            val exit = center + sign * half
             if ((z - entry) * sign < 0f || (pz - exit) * sign >= 0f) continue
             if ((pz - entry) * sign < 0f) {
                 val t = (entry - pz) / dz
                 if (opening(bridge, x, y, t)) {
-                    inside = bridge
+                    inside = i
                     direction = sign
                 }
             }
             if ((z - exit) * sign >= 0f) {
-                val success = inside === bridge && sign == direction && opening(bridge, x, y, (exit - pz) / dz)
-                inside = null
+                val success = inside == i && sign == direction && opening(bridge, x, y, (exit - pz) / dz)
+                inside = -1
                 return success
             }
         }
         return false
     }
 
-    private fun opening(bridge: RiverBridge, x: Float, y: Float, t: Float): Boolean =
-        abs(World.lerp(px, x, t) - bridge.x) < RiverBridge.TOWER_X &&
-            World.lerp(py, y, t) < RiverBridge.BOTTOM
+    private fun opening(bridge: RiverBridge?, x: Float, y: Float, t: Float): Boolean {
+        val u = World.lerp(px, x, t)
+        val v = World.lerp(py, y, t)
+        if (bridge == null) return AlpineRail.opening(u, v)
+        return abs(u - bridge.x) < RiverBridge.TOWER_X && v < RiverBridge.BOTTOM
+    }
 }

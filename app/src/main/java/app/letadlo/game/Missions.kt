@@ -223,8 +223,13 @@ class Missions(
     private val archStreak = Streak(40f)
     private val waterStreak = Streak(12f)
     private val waterRun = WaterRun(type)
-    private val bridges = if (world.hasCity) BridgePass() else null
+    private val bridges = when (world.map) {
+        MapType.CITY -> BridgePass()
+        MapType.MOUNTAINS -> BridgePass(alpine = true)
+        else -> null
+    }
     private var lastBridge = -100f
+    private var behindTrain = false
     /** Oblouk, ke kterému se letí, a strana, na které letadlo je. */
     private var arch: Arch? = null
     private var archSide = 0f
@@ -258,6 +263,7 @@ class Missions(
         landingPad?.reset()
         bridges?.reset()
         lastBridge = -100f
+        behindTrain = false
         for (st in arrayOf(loopStreak, rollStreak, flipStreak, nearStreak, machStreak, archStreak, waterStreak)) { st.last = -1000f; st.n = 0 }
         formationAnnounced = false
         bestMultiplier = 1; trafficPasses = 0; seenMach = 0; arches = 0; arch = null
@@ -300,8 +306,13 @@ class Missions(
         updateNearMiss(f)
         if (bridges?.update(f) == true && clock - lastBridge > 1f) {
             lastBridge = clock
-            award(350, "Pod mostem!", true, fx = Fx.WHOOSH)
+            when {
+                world.hasCity -> award(350, "Pod mostem!", true, fx = Fx.WHOOSH)
+                bridges.underTrain -> award(550, "Pod vlakem!", true, fx = Fx.WHOOSH)
+                else -> award(350, "Pod viaduktem!", true, fx = Fx.WHOOSH)
+            }
         }
+        if (world.map == MapType.MOUNTAINS) overtake(f)
         landingPad?.update(dt, f)
         updateLandings(f)
         updateAerobatics(f)
@@ -439,6 +450,22 @@ class Missions(
         lowAccum = 0f
         lowTimer = 0f
         if (base > 0) award(base, "Nízký let", false, fx = Fx.LOW)
+    }
+
+    /** Nízký průlet od posledního vozu přes celou pohybující se soupravu. */
+    private fun overtake(f: FlightModel) {
+        if (f.phase != FlightPhase.AIRBORNE || abs(f.z - AlpineRail.Z) > 10f ||
+            f.y < AlpineRail.TRACK || f.y > AlpineRail.TRACK + 15f) {
+            behindTrain = false
+            return
+        }
+        val dx = f.x - AlpineRail.trainX(f.totalTime)
+        if (abs(dx) > 100f || f.x < RailMouth.WEST_X || f.x > RailMouth.EAST_X) behindTrain = false
+        else if (dx <= -AlpineRail.TRAIN_HALF) behindTrain = true
+        else if (behindTrain && dx >= AlpineRail.TRAIN_HALF) {
+            behindTrain = false
+            award(600, "Rychlejší než vlak!", true, fx = Fx.WHOOSH)
+        }
     }
 
     private fun updateNearMiss(f: FlightModel) {

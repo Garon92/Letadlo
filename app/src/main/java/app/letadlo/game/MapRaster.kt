@@ -64,16 +64,20 @@ object MapRaster {
                 }
             }
         }
-        if (world.hasCity) for (bridge in RiverBridge.all) {
-            val row = floor((bridge.z - z0) / step + 0.5f).toInt()
-            if (row !in 0 until size) continue
-            val left = max(0, ceil((bridge.x - RiverBridge.HALF_LENGTH - x0) / step).toInt())
-            val right = min(size - 1, floor((bridge.x + RiverBridge.HALF_LENGTH - x0) / step).toInt())
+        fun line(z: Float, west: Float, east: Float) {
+            val row = floor((z - z0) / step + 0.5f).toInt()
+            if (row !in 0 until size) return
+            val left = max(0, ceil((west - x0) / step).toInt())
+            val right = min(size - 1, floor((east - x0) / step).toInt())
             for (i in left..right) {
                 val index = row * size + i
                 if (px[index] != 0) px[index] = 0xFFFF8056.toInt()
             }
         }
+        if (world.hasCity) for (bridge in RiverBridge.all) {
+            line(bridge.z, bridge.x - RiverBridge.HALF_LENGTH, bridge.x + RiverBridge.HALF_LENGTH)
+        }
+        if (world.map == MapType.MOUNTAINS) line(AlpineRail.Z, RailMouth.WEST_X, RailMouth.EAST_X)
     }
 
     /**

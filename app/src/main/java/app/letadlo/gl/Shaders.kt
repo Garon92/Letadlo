@@ -536,6 +536,27 @@ object Shaders {
                     if (vColor.a < 0.5) base = fieldColor(vWorld.xz, dist, base);
                     base = landscape(vWorld, base, n, dist);
                 }
+            } else if (uMode == 1 && vColor.a > 2.5 && dist < 240.0) {
+                // Štěrkové lože, pražce a krajnice. S úhlem mizí i jemný rastr napříč kolejemi.
+                float across = abs(vWorld.z - ${app.letadlo.game.AlpineRail.Z});
+                float tie = vWorld.x * 1.24;
+                float aa = clamp(fwidth(tie), 0.02, 0.5);
+                float detail = 1.0 - smoothstep(0.13, 0.5, aa);
+                float bars = 1.0 - smoothstep(0.16 - aa, 0.16 + aa, abs(fract(tie) - 0.5));
+                float gravel = texture(uNoise, vWorld.xz * 0.31).b;
+                float edge = smoothstep(1.7, 2.1, across);
+                vec3 rock = base * (0.67 + 0.69 * gravel + edge * 0.28);
+                vec3 ties = mix(rock, vec3(0.21, 0.16, 0.14), bars * detail * (1.0 - step(1.35, across)));
+                base = mix(ties, base, smoothstep(85.0, 240.0, dist));
+            } else if (uMode == 1 && vColor.a > 1.5 && dist < 650.0) {
+                vec2 blocks = vec2(vWorld.x + vWorld.z, vWorld.y) * vec2(0.29, 0.7);
+                blocks.x += 0.5 * mod(floor(blocks.y), 2.0);
+                vec2 gap = abs(fract(blocks) - 0.5);
+                float mortar = smoothstep(0.42, 0.5, max(gap.x, gap.y));
+                float patina = texture(uNoise, vWorld.xy * 0.013).r - 0.5;
+                float stone = 0.15 * (hash12(floor(blocks)) - 0.5) - 0.15 * mortar;
+                base *= 1.0 + (stone * (1.0 - smoothstep(130.0, 350.0, dist)) + patina * 0.26)
+                    * (1.0 - smoothstep(400.0, 650.0, dist));
             } else if (uMode == 1 && vColor.a < 0.6) {
                 base = towerWindows(base, vWorld, n, v, dist, emis);
             } else if (uMode == 1 && vColor.a < 0.9) {

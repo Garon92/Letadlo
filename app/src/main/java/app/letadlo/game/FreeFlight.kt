@@ -1,5 +1,6 @@
 package app.letadlo.game
 
+import kotlin.math.PI
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.min
@@ -22,7 +23,12 @@ internal fun freeStartName(map: MapType, aircraft: AircraftType, alternate: Bool
         else -> "Nad řekou"
     }
     MapType.COUNTRYSIDE -> if (alternate) "Mezi větrníky" else "Nad jezerem"
-    MapType.MOUNTAINS -> if (alternate) "Polární záře" else "Údolí"
+    MapType.MOUNTAINS -> when {
+        alternate -> "Polární záře"
+        aircraft == AircraftType.SPORT -> "Pod viaduktem"
+        aircraft.drone -> "Za expresem"
+        else -> "Údolí"
+    }
 }
 
 /** Nástupy přímo do zajímavé části mapy. Rychlejší stroje dostanou delší nálet. */
@@ -87,12 +93,14 @@ internal fun FlightModel.startFreeFlight(alternate: Boolean = false) {
             }
         }
         MapType.MOUNTAINS -> {
-            val height = when {
-                type.drone -> 263f
-                slow -> 317f
-                else -> 300f + speed * 0.85f
+            if (type.drone) {
+                placeInAir(AlpineRail.trainX(0f) - 117f, AlpineRail.TRACK + 7.2f,
+                    AlpineRail.Z + 3.2f, (PI / 2).toFloat(), speed)
+            } else if (type == AircraftType.SPORT) {
+                placeInAir(0f, 323f, AlpineRail.Z + speed * AlpineRail.MEET_TIME, 0f, speed)
+            } else {
+                placeInAir(0f, if (slow) 317f else 300f + speed * 0.85f, -2580f, 0f, speed)
             }
-            placeInAir(0f, height, -2580f, 0f, speed)
         }
     }
 }

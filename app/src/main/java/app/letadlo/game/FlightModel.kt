@@ -18,6 +18,8 @@ enum class CrashReason(val text: String) {
     ROCK("Náraz do skály."),
     BUILDING("Náraz do budovy."),
     BRIDGE("Náraz do mostu."),
+    TRAIN("Srážka s vlakem."),
+    TUNNEL("Náraz v tunelu."),
     TREE("Zachycení o stromy."),
     CACTUS("Náraz do kaktusu."),
     TURBINE("Náraz do větrné elektrárny."),
@@ -470,6 +472,18 @@ class FlightModel(val world: World, val type: AircraftType = AircraftType.SPORT)
         val dx = sin(heading) * cp * speed * dt
         val dz = -cos(heading) * cp * speed * dt
         val dy = sin(pitch) * speed * dt - sink * dt
+        // U rychlé stíhačky může jediný podkrok obsáhnout celou šířku střechy vlaku.
+        if (world.map == MapType.MOUNTAINS && abs(dz) > 3f && abs(z - AlpineRail.Z) <= abs(dz)) {
+            val t = (AlpineRail.Z - z) / dz
+            if (t in 0f..1f && AlpineRail.hitTrain(x + t * dx, y + t * dy, AlpineRail.Z,
+                    type.radius, totalTime - (1f - t) * dt)) {
+                x += t * dx
+                y += t * dy
+                z = AlpineRail.Z
+                crash(CrashReason.TRAIN)
+                return
+            }
+        }
         x += dx
         y += dy
         z += dz
@@ -507,20 +521,7 @@ class FlightModel(val world: World, val type: AircraftType = AircraftType.SPORT)
         verticalSpeed = 0f
         if (speed > 1f) {
             // klouže po zemi – stromy a sloupy elektráren pořád překáží
-            val hit = when {
-                type.airship -> airshipHit()
-                type.drone -> world.hitObstacle(x, y, z, type.radius)
-                else -> world.hitObstacle(x, y + 1.5f, z, 3f)
-            }
-            when (hit) {
-                ObstacleKind.BUILDING -> { crash(CrashReason.BUILDING); return }
-                ObstacleKind.BRIDGE -> { crash(CrashReason.BRIDGE); return }
-                ObstacleKind.TREE -> { crash(CrashReason.TREE); return }
-                ObstacleKind.TURBINE -> { crash(CrashReason.TURBINE); return }
-                ObstacleKind.ROCK -> { crash(CrashReason.ROCK); return }
-                ObstacleKind.CACTUS -> { crash(CrashReason.CACTUS); return }
-                null -> Unit
-            }
+            aircraftHit()?.let { crash(it); return }
         }
         if (rotorSpin >= 1f && p > HELI_HOLD) {
             phase = FlightPhase.AIRBORNE
@@ -650,14 +651,30 @@ class FlightModel(val world: World, val type: AircraftType = AircraftType.SPORT)
         if (phase == FlightPhase.AIRBORNE) maxAltitudeAgl = max(maxAltitudeAgl, altitudeAgl)
     }
 
-    /** Vzducholoď je dlouhá – kontroluje se příď, střed, záď balonu a gondola. */
-    private fun airshipHit(): ObstacleKind? {
-        val fx = sin(heading)
-        val fz = -cos(heading)
-        return world.hitObstacle(x, y, z, 8.5f)
-            ?: world.hitObstacle(x + fx * 19f, y, z + fz * 19f, 6.5f)
-            ?: world.hitObstacle(x - fx * 19f, y, z - fz * 19f, 6.5f)
-            ?: world.hitObstacle(x, y - 10.5f, z, 3.5f)
+    /** Stejné kontaktní body při letu i dojezdu, pohyblivá souprava je v čase simulace. */
+    private fun aircraftHit(): CrashReason? {
+        if (type.helicopter) return contact(x, y + 1.5f, z, 3f)
+        if (!type.airship) return contact(x, y, z, type.radius)
+        val fx = sin(heading) * 19f
+        val fz = -cos(heading) * 19f
+        return contact(x, y, z, 8.5f)
+            ?: contact(x + fx, y, z + fz, 6.5f)
+            ?: contact(x - fx, y, z - fz, 6.5f)
+            ?: contact(x, y - 10.5f, z, 3.5f)
+    }
+
+    private fun contact(x: Float, y: Float, z: Float, r: Float): CrashReason? {
+        if (world.map == MapType.MOUNTAINS && AlpineRail.hitTrain(x, y, z, r, totalTime)) return CrashReason.TRAIN
+        return when (world.hitObstacle(x, y, z, r)) {
+            ObstacleKind.BUILDING -> CrashReason.BUILDING
+            ObstacleKind.BRIDGE -> if (world.map == MapType.MOUNTAINS && RailMouth.hit(x, y, z, r))
+                CrashReason.TUNNEL else CrashReason.BRIDGE
+            ObstacleKind.TREE -> CrashReason.TREE
+            ObstacleKind.TURBINE -> CrashReason.TURBINE
+            ObstacleKind.ROCK -> CrashReason.ROCK
+            ObstacleKind.CACTUS -> CrashReason.CACTUS
+            null -> null
+        }
     }
 
     // ------------------------------------------------------------------ kolize
@@ -724,21 +741,7 @@ class FlightModel(val world: World, val type: AircraftType = AircraftType.SPORT)
             return
         }
         // vrtulník: kolizní koule nad ližinami, aby šlo sednout na střechu i z ní vzlétnout
-        val hit = when {
-            type.airship -> airshipHit()
-            type.drone -> world.hitObstacle(x, y, z, type.radius)
-            heli -> world.hitObstacle(x, y + 1.5f, z, 3f)
-            else -> world.hitObstacle(x, y, z, type.radius)
-        }
-        when (hit) {
-            ObstacleKind.BUILDING -> crash(CrashReason.BUILDING)
-            ObstacleKind.BRIDGE -> crash(CrashReason.BRIDGE)
-            ObstacleKind.TREE -> crash(CrashReason.TREE)
-            ObstacleKind.TURBINE -> crash(CrashReason.TURBINE)
-            ObstacleKind.ROCK -> crash(CrashReason.ROCK)
-            ObstacleKind.CACTUS -> crash(CrashReason.CACTUS)
-            null -> Unit
-        }
+        aircraftHit()?.let { crash(it) }
     }
 
     /** Nejvyšší vodorovná rychlost, při které svislý stroj ještě přistane (m/s). */

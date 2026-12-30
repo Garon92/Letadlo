@@ -1030,6 +1030,7 @@ class GameActivity : Activity(), GameRenderer.Listener {
             it.speed = s.speedKmh / 3.6f
             it.flybyHeight = if (s.phase == FlightPhase.AIRBORNE) s.agl.toFloat() else Float.POSITIVE_INFINITY
             it.spray = s.spray
+            if (map == MapType.MOUNTAINS) it.railway(s.trainDistance, s.airTime)
             it.boosting = s.boosting
         }
         hudSpeed.updateText(s.speedKmh.toString())

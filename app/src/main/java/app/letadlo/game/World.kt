@@ -483,6 +483,8 @@ class World(val map: MapType) {
                     !(abs(x) < 240f && abs(z) < CORRIDOR_Z)
                 if (desert) f = 0.16f
                 if (chance >= f) continue
+                if (map == MapType.MOUNTAINS && abs(z - AlpineRail.Z) < 11f &&
+                    x > AlpineRail.WEST - 45f && x < AlpineRail.EAST + 45f) continue
                 if (inVillage(x, z, 18f)) continue
                 val h = localHeight(heights, cx, cz, x, z)
                 if (h < SEA_LEVEL + 1.5f) continue
@@ -1046,6 +1048,7 @@ class World(val map: MapType) {
     }
 
     private fun obstacle(x: Float, y: Float, z: Float, r: Float, generate: Boolean, ifUnknown: ObstacleKind?): ObstacleKind? {
+        if (map == MapType.MOUNTAINS && AlpineRail.hit(x, y, z, r)) return ObstacleKind.BRIDGE
         if (hasCity && y - r <= RiverBridge.TOWER_TOP) {
             for (i in RiverBridge.all.indices) {
                 if (RiverBridge.all[i].hit(x, y, z, r)) return ObstacleKind.BRIDGE
