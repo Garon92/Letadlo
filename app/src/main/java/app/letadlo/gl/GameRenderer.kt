@@ -414,6 +414,7 @@ class GameRenderer(
     private val dynamic = DynamicMesh()
     private var skyVao = 0
     private lateinit var target: RenderTarget
+    private var coast: CoastReflection? = null
 
     private val proj = FloatArray(16)
     private val projNear = FloatArray(16)
@@ -608,6 +609,7 @@ class GameRenderer(
         GLES30.glGenVertexArrays(1, ids, 0)
         skyVao = ids[0]
         target = RenderTarget(skyVao)
+        coast = if (world.map == MapType.ISLANDS) CoastReflection() else null
 
         chunks.onContextCreated()
         chunks.loadNow(flight.x, flight.z, 1)
@@ -756,6 +758,7 @@ class GameRenderer(
         updateCloudFog(frameDt)
         val level = pacing.sample(rawDt, running && flight.phase != FlightPhase.CRASHED)
         if (quality != level) setQuality(level)
+        coast?.fade(quality, frameDt)
         val flyBy = vm == 3 && flight.phase != FlightPhase.CRASHED
         val wantFov = targetFov()
         // dohled se mění plynule (adaptivní kvalita, dopočítaná vzdálená krajina) – s ním i daleká ořezová rovina
@@ -2084,14 +2087,28 @@ class GameRenderer(
         }
     }
 
+    private fun renderCoast(): Float {
+        val mirror = coast ?: return 0f
+        val strength = mirror.begin(viewProj, sky, camX, camY, camZ)
+        if (strength <= 0f) return 0f
+        extractFrustum(mirror.matrix, mirror.frustum)
+        chunks.drawTerrain(camX, camZ, mirror.frustum, 0f, CoastReflection.RANGE)
+        chunks.drawObjects(camX, camZ, mirror.frustum, 560f, CoastReflection.RANGE)
+        drawLandmarks(CoastReflection.RANGE)
+        dynamic.draw()
+        mirror.end(screenWidth, screenHeight)
+        return strength
+    }
+
     private fun render() {
         renderShadows()
+        Matrix.multiplyMM(viewProj, 0, proj, 0, view, 0)
+        val reflection = renderCoast()
         target.bind()
         val sk = sky
         val fog = curFog
         GLES30.glClearColor(fog[0], fog[1], fog[2], 1f)
         GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT or GLES30.GL_DEPTH_BUFFER_BIT)
-        Matrix.multiplyMM(viewProj, 0, proj, 0, view, 0)
 
         // obloha
         System.arraycopy(view, 0, viewRot, 0, 16)
@@ -2110,6 +2127,8 @@ class GameRenderer(
         p.set("uWeather", tod)
         p.set("uAlpine", if (snowing) 1f else 0f)
         p.set("uIslands", if (world.map == MapType.ISLANDS) 1f else 0f)
+        p.set("uCoast", if (reflection > 0f) CoastReflection.UNIT else 0)
+        p.set("uMirror", 1f / target.width, 1f / target.height, reflection)
         p.set("uCanyon", if (world.map == MapType.CANYONS) 1f else 0f)
         p.set("uCraftOrigin", flight.x, flight.y, flight.z)
         p.set("uWorldOffset", 0f, 0f, 0f)

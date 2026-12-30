@@ -95,9 +95,9 @@ class ChunkContent(
     val cz: Int,
     /** Výšky mřížky (CELLS+1)×(CELLS+1). */
     val heights: FloatArray,
-    /** Normály pro každý vrchol mřížky (xyz). */
+    /** Normály pro viditelný povrch mřížky (xyz), pod širým mořem prázdné. */
     val normals: FloatArray,
-    /** Barvy vrcholů (rgba, a = 0 znamená pole). */
+    /** Barvy viditelného povrchu (rgba, a = 0 znamená pole). */
     val colors: FloatArray,
     val buildings: List<Box>,
     val trees: List<Tree>,
@@ -106,6 +106,7 @@ class ChunkContent(
     val turbines: List<Turbine>,
     val arches: List<Arch> = emptyList(),
 ) {
+    internal val submerged: Boolean get() = normals.isEmpty()
     fun h(i: Int, j: Int): Float = heights[j * World.VERTS + i]
 
     // Vypočteno jednou na pracovním vlákně. Výbuch může výšku překážky
@@ -427,6 +428,27 @@ class World(val map: MapType) {
             }
         }
         val heights = FloatArray(VERTS * VERTS)
+        // Je-li celá mřížka pod vodou, stačí hloubky pro lodě a minimapu.
+        // Ani hrubý LOD neodkryje dno, protože vybírá podmnožinu vrcholů.
+        if (map == MapType.ISLANDS) {
+            var sea = true
+            for (j in 0 until VERTS) {
+                val start = (j + 1) * b + 1
+                for (i in 0 until VERTS) if (hb[start + i] >= SEA_LEVEL) {
+                    sea = false
+                    break
+                }
+                if (!sea) break
+            }
+            if (sea) {
+                for (j in 0 until VERTS) {
+                    val start = (j + 1) * b + 1
+                    hb.copyInto(heights, j * VERTS, start, start + VERTS)
+                }
+                return ChunkContent(cx, cz, heights, FloatArray(0), FloatArray(0),
+                    emptyList(), emptyList(), emptyList(), cloudsOf(cx, cz), emptyList())
+            }
+        }
         val normals = FloatArray(VERTS * VERTS * 3)
         val colors = FloatArray(VERTS * VERTS * 4)
         for (j in 0 until VERTS) {

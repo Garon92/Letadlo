@@ -26,7 +26,7 @@ class ChunkManager(private val world: World, radius: Int) {
     private class GpuChunk(
         val cx: Int,
         val cz: Int,
-        val terrain: GpuMesh,
+        val terrain: GpuMesh?,
         val trees: GpuMesh,
         val buildings: GpuMesh,
         val clouds: GpuMesh,
@@ -38,7 +38,7 @@ class ChunkManager(private val world: World, radius: Int) {
         val cloudsBox: MeshBounds?,
     ) {
         fun release() {
-            terrain.release(); trees.release(); buildings.release(); clouds.release()
+            terrain?.release(); trees.release(); buildings.release(); clouds.release()
         }
     }
 
@@ -137,7 +137,7 @@ class ChunkManager(private val world: World, radius: Int) {
     private fun upload(m: ChunkMeshes): GpuChunk {
         var lo = -60f
         var hi = 3500f
-        val c = world.cachedContent(m.cx, m.cz)
+        val c = if (m.terrainNear.isEmpty) null else world.cachedContent(m.cx, m.cz)
         if (c != null) {
             lo = Float.MAX_VALUE
             hi = -Float.MAX_VALUE
@@ -148,10 +148,14 @@ class ChunkManager(private val world: World, radius: Int) {
             lo = minOf(lo, World.SEA_LEVEL) - 10f
             hi = maxOf(hi + 10f, lo + 20f)
         }
-        val indices = grid ?: GpuMesh.GridIndices(m.terrainNear, m.terrainFar).also { grid = it }
+        // První načtený čtverec může být volné moře. IBO založí až první souš.
+        val terrain = if (m.terrainNear.isEmpty) null else {
+            val indices = grid ?: GpuMesh.GridIndices(m.terrainNear, m.terrainFar).also { grid = it }
+            GpuMesh(m.terrainNear, indices)
+        }
         return GpuChunk(
             m.cx, m.cz,
-            GpuMesh(m.terrainNear, indices), GpuMesh(m.trees), GpuMesh(m.buildings), GpuMesh(m.clouds),
+            terrain, GpuMesh(m.trees), GpuMesh(m.buildings), GpuMesh(m.clouds),
             lo, hi, m.treeBounds, m.buildingBounds, m.cloudBounds,
         )
     }
@@ -268,12 +272,13 @@ class ChunkManager(private val world: World, radius: Int) {
     fun drawTerrain(camX: Float, camZ: Float, frustum: FloatArray, lodDist: Float, maxDist: Float) {
         val limit = reachSquared(maxDist)
         for (c in loaded.values) {
+            val terrain = c.terrain ?: continue
             val d2 = distanceSquared(c, camX, camZ)
             if (d2 > limit) continue
             val x = c.cx * World.CHUNK
             val z = c.cz * World.CHUNK
             if (!boxVisible(frustum, x - 2f, c.yMin, z - 2f, x + World.CHUNK + 2f, c.yMax, z + World.CHUNK + 2f)) continue
-            if (d2 < lodDist * lodDist) c.terrain.draw() else c.terrain.drawCoarse()
+            if (d2 < lodDist * lodDist) terrain.draw() else terrain.drawCoarse()
         }
     }
 

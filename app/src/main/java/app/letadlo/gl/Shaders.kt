@@ -76,6 +76,8 @@ object Shaders {
         uniform float uAlpine;
         uniform float uCanyon;
         uniform float uIslands;
+        uniform vec3 uMirror;
+        uniform sampler2D uCoast;
         uniform sampler2D uNoise;
         uniform highp sampler2DShadow uLandDepth;
         uniform highp sampler2DShadow uCraftDepth;
@@ -527,6 +529,19 @@ object Shaders {
                 vec3 deep = mix(lake, vec3(0.008, 0.03, 0.08), uNight);
                 vec3 sky = mix(uSkyColor, uFogColor, 1.0 - smoothstep(-0.15, 0.38, ray.y));
                 vec3 col = mix(deep, sky, 0.12 + 0.76 * fres);
+                if (uIslands > 0.5) {
+                    // Hladina i zrcadlená krajina používají stejnou projekci.
+                    // Zlomy odrazu sledují krátké vlny, stejně jako odlesk slunce.
+                    if (uMirror.z > 0.0) {
+                        vec2 screen = gl_FragCoord.xy * uMirror.xy;
+                        vec2 uv = screen + slope * vec2(0.064, 0.26) * (0.20 + 0.80 * amp);
+                        vec4 coast = texture(uCoast, uv);
+                        float weight = coast.a * uMirror.z * (0.09 + 0.56 * grazing * grazing);
+                        col = mix(col, coast.rgb, weight);
+                    }
+                    float crest = smoothstep(0.55, 0.88, chop.y + 0.36 * (waves.x - 0.55));
+                    col += amp * (0.058 * (chop.y - 0.50) + crest * 0.17) * uLightColor;
+                }
                 float shine = max(dot(ray, uSunDir), 0.0);
                 float glint = pow(shine, 64.0);
                 col += uLightColor * (glint * 0.48 + glint * glint * glint * 1.36);

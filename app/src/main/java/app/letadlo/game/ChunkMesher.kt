@@ -110,12 +110,14 @@ internal class TerrainGrid(private val cells: Int, private val tiles: Int, priva
 
 /** Převádí obsah chunku na trojúhelníky. Běží na pracovním vlákně. */
 object ChunkMesher {
+    private val empty = MeshData(FloatArray(0), 0, IntArray(0), 0)
     private val grid = TerrainGrid(World.CELLS, 1, 45f)
     private val coarse = grid.triangles(2)
 
     fun airport(world: World): MeshData = AirportMesh(world).build()
 
     fun build(world: World, c: ChunkContent): ChunkMeshes {
+        if (c.submerged) return ChunkMeshes(c.cx, c.cz, empty, empty, empty, empty, clouds(c.clouds))
         val vertices = FloatArray(grid.vertexCount * MeshBuilder.STRIDE)
         for (j in 0 until World.VERTS) for (i in 0 until World.VERTS) {
             val idx = j * World.VERTS + i

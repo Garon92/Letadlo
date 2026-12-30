@@ -35,42 +35,69 @@ internal class RenderTarget(private val skyVao: Int) {
         null
     }
 
-    private val names = IntArray(3)
-    private val fbo get() = names[0]
-    private val depthOnly = intArrayOf(GL_DEPTH_ATTACHMENT)
+    private val buffer = SceneBuffer(3)
     private var windowWidth = 0
     private var windowHeight = 0
     private var reduced = false
-    private var width = 1
+    var width = 1
+        private set
     var height = 1
         private set
 
     /** Před přípravou částic. Při neúspěchu zkusíme znovu až po změně velikosti nebo kvality. */
     fun prepare(w: Int, h: Int, low: Boolean) {
         if (w == windowWidth && h == windowHeight && low == reduced) return
-        if (fbo != 0) releaseBuffers()
+        if (buffer.fbo != 0) buffer.release()
         windowWidth = w
         windowHeight = h
         reduced = low
+        width = w.coerceAtLeast(1)
         height = h.coerceAtLeast(1)
         if (!low || copy == null || w <= 0 || h <= 0) return
 
         width = (w * 0.72f).toInt().coerceAtLeast(1)
         height = (h * 0.72f).toInt().coerceAtLeast(1)
-        if (!allocate()) {
+        if (!buffer.allocate(width, height)) {
             Log.w("RenderTarget", "Scéna ${width}×$height není dostupná, ponechávám plné rozlišení.")
-            releaseBuffers()
+            buffer.release()
+            width = w
             height = h
         }
     }
 
-    private fun allocate(): Boolean {
+    /** Až po renderShadows(), které se vrací do okna. */
+    fun bind() {
+        if (buffer.fbo == 0) return
+        glBindFramebuffer(GL_FRAMEBUFFER, buffer.fbo)
+        glViewport(0, 0, width, height)
+    }
+
+    /** Po celé scéně včetně kabiny. Renderer tu má vypnuté míchání barev i ořez. */
+    fun present() {
+        if (buffer.fbo == 0 || copy == null) return
+        buffer.restore(windowWidth, windowHeight)
+        glDisable(GL_DEPTH_TEST)
+        copy.use()
+        glBindVertexArray(skyVao)
+        glDrawArrays(GL_TRIANGLES, 0, 3)
+        glBindVertexArray(0)
+        glEnable(GL_DEPTH_TEST)
+    }
+}
+
+/** Barevná textura s vlastní hloubkou pro odrazy a nižší rozlišení scény. */
+internal class SceneBuffer(private val unit: Int) {
+    private val names = IntArray(3)
+    val fbo get() = names[0]
+    private val depthOnly = intArrayOf(GL_DEPTH_ATTACHMENT)
+
+    fun allocate(width: Int, height: Int): Boolean {
         glGenFramebuffers(1, names, 0)
         glGenTextures(1, names, 1)
         glGenRenderbuffers(1, names, 2)
         if (names.any { it == 0 }) return false
-        // Na jednotce 3 může zůstat navázaná. Čte ji jen copy po odpojení FBO.
-        glActiveTexture(GL_TEXTURE3)
+        // Zůstane navázaná na vlastní jednotce až do příští změny velikosti.
+        glActiveTexture(GL_TEXTURE0 + unit)
         glBindTexture(GL_TEXTURE_2D, names[1])
         glTexStorage2D(GL_TEXTURE_2D, 1, GL_RGBA8, width, height)
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR)
@@ -89,31 +116,16 @@ internal class RenderTarget(private val skyVao: Int) {
         return valid
     }
 
-    private fun releaseBuffers() {
+    fun release() {
         glDeleteFramebuffers(1, names, 0)
         glDeleteTextures(1, names, 1)
         glDeleteRenderbuffers(1, names, 2)
         names.fill(0)
     }
 
-    /** Až po renderShadows(), které se vrací do okna. */
-    fun bind() {
-        if (fbo == 0) return
-        glBindFramebuffer(GL_FRAMEBUFFER, fbo)
-        glViewport(0, 0, width, height)
-    }
-
-    /** Po celé scéně včetně kabiny. Renderer tu má vypnuté míchání barev i ořez. */
-    fun present() {
-        if (fbo == 0 || copy == null) return
+    fun restore(w: Int, h: Int) {
         glInvalidateFramebuffer(GL_FRAMEBUFFER, 1, depthOnly, 0)
         glBindFramebuffer(GL_FRAMEBUFFER, 0)
-        glViewport(0, 0, windowWidth, windowHeight)
-        glDisable(GL_DEPTH_TEST)
-        copy.use()
-        glBindVertexArray(skyVao)
-        glDrawArrays(GL_TRIANGLES, 0, 3)
-        glBindVertexArray(0)
-        glEnable(GL_DEPTH_TEST)
+        glViewport(0, 0, w, h)
     }
 }
