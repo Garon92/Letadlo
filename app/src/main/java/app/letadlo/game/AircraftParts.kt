@@ -20,7 +20,10 @@ private val camber = floatArrayOf(0f, .72f, 1f, .5f, .46f, .12f, -.16f, -.68f, -
  * vzepětí, takže na konci může křídlo plynule přejít do svislého wingletu.
  * Pruhy laku jsou součástí sítě bez druhé vrstvy a blikání při oddálení.
  */
-internal fun MeshBuilder.wing(side: Float, vararg ribs: Rib, edge: FloatArray? = null) {
+internal fun MeshBuilder.wing(
+    side: Float, vararg ribs: Rib, edge: FloatArray? = null,
+    trailingEdge: ((Int, Array<FloatArray>, Array<FloatArray>) -> Boolean)? = null,
+) {
     val n = chord.size
     val sections = Array(ribs.size) { i ->
         val r = ribs[i]
@@ -43,7 +46,10 @@ internal fun MeshBuilder.wing(side: Float, vararg ribs: Rib, edge: FloatArray? =
     for (i in 0 until ribs.lastIndex) {
         val a = sections[i]
         val b = sections[i + 1]
+        // Dělená odtoková část převezme povrch mezi horním bodem 2 a spodním bodem 7.
+        val split = trailingEdge?.invoke(i, a, b) == true
         for (k in 0 until n) {
+            if (split && k in 2..6) continue
             val j = (k + 1) % n
             val paint = if (edge != null && (k == 0 || j == 0)) edge else ribs[i].paint
             val shade = when (k) {

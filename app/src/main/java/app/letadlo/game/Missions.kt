@@ -152,6 +152,7 @@ class Missions(
     private var seenLandings = 0
     private var rescueTimer = 0f
     private var stage = Stage.ROUTE
+    internal val landingCorridor: Boolean get() = stage == Stage.LAND
     private var routeDone = 0
     private var stageTimer = 0f
 

@@ -415,7 +415,7 @@ object AircraftMeshes {
 
     // ------------------------------------------------------------------ dopravní
 
-    private fun airliner(): MeshData {
+    internal fun airliner(panels: AirlinerPanels = AirlinerPanels()): MeshData {
         val mb = MeshBuilder(4608)
         val wing = floatArrayOf(.83f, .88f, .95f)
         val blue = floatArrayOf(.065f, .31f, .78f)
@@ -466,7 +466,9 @@ object AircraftMeshes {
                 Rib(17f, .52f, 4.64f, 6.57f, .11f, blue),
                 Rib(17.54f, 1.21f, 5.32f, 6.67f, .088f, aqua),
                 Rib(17.67f, 1.63f, 5.58f, 6.73f, .072f, blue),
-                Rib(17.83f, 2.38f, 6.13f, 6.8f, .054f, blue), edge = METAL)
+                Rib(17.83f, 2.38f, 6.13f, 6.8f, .054f, blue), edge = METAL) { i, a, b ->
+                panels.span(mb, s, i, a, b, wing)
+            }
             // Závěs motoru napojený na spodní stranu náběžné hrany.
             val x = s * 7f
             mb.hexa8(
@@ -491,7 +493,7 @@ object AircraftMeshes {
             Rib(0f, 7.07f, 16.86f, 20.4f, .18f, WHITE),
             Rib(0f, 7.58f, 17.25f, 20.46f, .16f, blue),
             Rib(0f, 9.48f, 18.82f, 20.67f, .09f, blue))
-        return mb.build()
+        return panels.finish(mb)
     }
 
     // ------------------------------------------------------------------ vrtulník

@@ -17,6 +17,7 @@ import app.letadlo.game.Turbine
 import app.letadlo.game.Weapon
 import app.letadlo.game.WakeTrail
 import app.letadlo.game.AircraftType
+import app.letadlo.game.AirlinerPose
 import app.letadlo.game.Canyon
 import app.letadlo.game.ChunkMesher
 import app.letadlo.game.Combat
@@ -332,6 +333,7 @@ class GameRenderer(
 
     private val fleet = java.util.EnumMap<AircraftType, FlightMeshes>(AircraftType::class.java)
     private lateinit var player: FlightMeshes
+    private val wingPose = if (aircraft == AircraftType.AIRLINER) AirlinerPose().also { it.reset(flight) } else null
     private var gearExtension = if (freeFlight && !flight.landingFlaps) 0f else 1f
     private lateinit var shadows: SunShadows
     private val lightFrustum = FloatArray(16)
@@ -458,6 +460,7 @@ class GameRenderer(
         chase.reset()
         rescueCam?.reset()
         gearExtension = if (freeFlight && !flight.landingFlaps) 0f else 1f
+        wingPose?.reset(flight)
         mapTimer = 1f
         hudTimer = 1f
         life.reset()
@@ -705,6 +708,7 @@ class GameRenderer(
             combat.update(dt, flight, weapon)
             traffic.update(dt, flight)
             missions.update(dt, flight, combat, traffic)
+            wingPose?.update(flight, dt, missions.landingCorridor)
             if (aircraft.airship && flight.phase != FlightPhase.CRASHED && flight.rotorSpin > 0.3f) puffSteam(dt)
             updateSmoke(dt)
             updateVapor(dt)
@@ -2002,7 +2006,7 @@ class GameRenderer(
             },
             drawCraft = { p ->
                 bodyModel(model, droneLean(), f.x, f.y, f.z)
-                player.draw(p, model, f.propeller, gearExtension)
+                player.draw(p, model, f.propeller, gearExtension, wingPose)
             })
     }
 
@@ -2113,7 +2117,7 @@ class GameRenderer(
             p.set("uSpot", 0f, 0f, 0f, 0f)
             p.set("uWorldOffset", camX, camY, camZ)
             p.set("uCraftOrigin", f.x - camX, f.y - camY, f.z - camZ)
-            player.draw(p, model, f.propeller, gearExtension)
+            player.draw(p, model, f.propeller, gearExtension, wingPose)
             p.set("uWorldOffset", 0f, 0f, 0f)
             p.set("uCraftOrigin", f.x, f.y, f.z)
             p.setMatrix("uViewProj", viewProj)
@@ -2425,7 +2429,7 @@ class GameRenderer(
         // zevnitř trupu nejsou vidět jeho vnitřní stěny, jen křídla a příď zvenku
         GLES30.glEnable(GLES30.GL_CULL_FACE)
         p.set("uShadows", 0f, 0f)
-        player.draw(p, model, f.propeller, gearExtension)
+        player.draw(p, model, f.propeller, gearExtension, wingPose)
         GLES30.glDisable(GLES30.GL_CULL_FACE)
         p.setMatrix("uModel", identity)
         // Palubní deska je před nosem letadla i v kabinách s odlišným měřítkem.

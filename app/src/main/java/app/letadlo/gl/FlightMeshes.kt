@@ -3,10 +3,14 @@ package app.letadlo.gl
 import android.opengl.Matrix
 import app.letadlo.game.AircraftMeshes
 import app.letadlo.game.AircraftType
+import app.letadlo.game.AirlinerPanels
+import app.letadlo.game.AirlinerPose
 
 /** Jediná sada bufferů na typ stroje, společná pro hráče, provoz a stojánku. */
 internal class FlightMeshes(type: AircraftType) {
-    private val body = GpuMesh(AircraftMeshes.body(type))
+    private val panels = if (type == AircraftType.AIRLINER) AirlinerPanels() else null
+    private val body = GpuMesh(if (panels != null) AircraftMeshes.airliner(panels) else AircraftMeshes.body(type))
+    private var moving: DynamicMesh? = null
     private val gear: GpuMesh?
     /** Horní konec podvozkových noh. Do něj se podvozek zasouvá, aby kola neprošla křídlem. */
     private val gearTop: Float
@@ -20,9 +24,16 @@ internal class FlightMeshes(type: AircraftType) {
         gearTop = wheels?.top ?: 0f
     }
 
-    fun draw(p: GlProgram, model: FloatArray, turns: Float, extension: Float) {
+    fun draw(p: GlProgram, model: FloatArray, turns: Float, extension: Float, pose: AirlinerPose? = null) {
         p.setMatrix("uModel", model)
-        body.draw()
+        if (panels == null || pose == null || (pose.flaps == 0f && pose.spoilers == 0f)) {
+            body.draw()
+        } else {
+            body.draw(0, panels.fixedCount)
+            val mesh = moving ?: DynamicMesh().also { it.init(); moving = it }
+            if (panels.update(pose.flaps, pose.spoilers)) mesh.upload(panels.batch)
+            mesh.draw()
+        }
         if (gear != null && extension > 0.01f) {
             Matrix.translateM(part, 0, model, 0, 0f, gearTop * (1f - extension), 0f)
             Matrix.scaleM(part, 0, 1f, extension, 1f)
