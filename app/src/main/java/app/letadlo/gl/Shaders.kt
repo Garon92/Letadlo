@@ -765,6 +765,13 @@ object Shaders {
             float r2 = dot(vUv, vUv);
             // stopa vedoucí těsně kolem kamery se rozplyne dřív, než ji rovně uřízne přední rovina obrazu
             float strength = vColor.a * smoothstep(uNear, uNear + 9.0, 1.0 / gl_FragCoord.w);
+            if (vKind > 5.5) {
+                float nearFlake = 1.0 - smoothstep(2.0, 10.0, dist);
+                float soft = 1.0 - smoothstep(0.13 - nearFlake * 0.13, 0.96, r2);
+                float a = vColor.a * soft * (1.0 - 0.72 * nearFlake) * smoothstep(0.9, 3.4, dist);
+                fragColor = vec4(vColor.rgb * a, a);
+                return;
+            }
             if (vKind > 4.5) {
                 vec2 churn = texture(uNoise, vec2(vUv.x * 0.16, vUv.y * 0.055) + uTime * vec2(0.028, 0.01)).rg;
                 float crest = abs(vUv.x + (churn.x - 0.5) * 0.45);

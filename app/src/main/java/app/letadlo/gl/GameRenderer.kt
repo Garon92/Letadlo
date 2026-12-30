@@ -105,6 +105,8 @@ class HudState(
     val trainDistance: Float,
     val burnerVolume: Float,
     val winch: Float,
+    val rain: Boolean,
+    val rainOnGlass: Boolean,
     val seaHint: String?,
     val phase: FlightPhase,
     val airTime: Float,
@@ -292,6 +294,9 @@ class GameRenderer(
     private var prevCamY = 0f
     private var prevCamZ = 0f
     private val snowing = map == MapType.MOUNTAINS
+    private val rain get() = tod == 3 && !snowing
+    private val rainOnGlass get() = rain && cockpit && !aircraft.drone && flight.phase != FlightPhase.CRASHED
+    private var glass: GlassPass? = null
 
     /** Dokud je terén blíž, kreslí se podrobně. Srázy kaňonů by se při zjednodušení viditelně pohnuly. */
     private val fineTerrain = if (map == MapType.CANYONS) 2500f else 1700f
@@ -668,6 +673,7 @@ class GameRenderer(
         decals.init()
         trails.init()
         precipMesh.init()
+        glass = null
         softMesh.init()
         scorchCount = -1
         if (fighter) coneMesh = GpuMesh(vaporCone())
@@ -913,13 +919,12 @@ class GameRenderer(
         refreshCaches()
         Matrix.multiplyMM(cullVP, 0, proj, 0, view, 0)
         extractFrustum(cullVP)
-        updatePrecip(dt)
         missions.winchGoal?.let { winchPose.update(it, flight, missions.winch) }
         buildBatch()
         readyToDrop = bombImpactValid && combat.readyToFire && missions.bombOnTarget(bombImpact)
         cannonReady = cannonSight?.update(flight, combat, missions.goals) == true
         target.prepare(screenWidth, screenHeight, quality == 0)
-        buildSoft()
+        buildSoft(dt)
         buildWinch()
         render()
         target.present()
@@ -947,6 +952,8 @@ class GameRenderer(
                     overWater = world.isWater(flight.x, flight.z),
                     waterDistance = flight.waterDistance,
                     winch = if (running) missions.winch else 0f,
+                    rain = running && rain,
+                    rainOnGlass = rainOnGlass,
                     seaHint = missions.raft?.hint(flight, missions.winch),
                     burnerVolume = festival?.volume ?: 0f,
                     trainDistance = if (viaduct != null) AlpineRail.distance(flight) else Float.POSITIVE_INFINITY,
@@ -1652,7 +1659,7 @@ class GameRenderer(
     }
 
     /** Kouř, oheň, stopy střel, výbuchy i kondenzace jako měkké částice, seřazené odzadu. */
-    private fun buildSoft() {
+    private fun buildSoft(dt: Float) {
         val pixel = tan(FlightModel.rad(fov) * 0.5f) / target.height * 1.3f
         soft.begin(camX, camY, camZ, pixel, when (quality) { 2 -> 6f; 1 -> 3.5f; else -> 2f }, frustum)
         for (b in combat.blasts) {
@@ -1755,6 +1762,7 @@ class GameRenderer(
                 light.glow(soft, camX, camY, camZ, time, if (tod == 2) 1f else .5f)
             }
         }
+        updatePrecip(dt)
         soft.finish()
         softMesh.upload(soft)
     }
@@ -1902,15 +1910,19 @@ class GameRenderer(
 
     /** Déšť (v horách sníh): kapky v krabici kolem kamery, které ji obtékají. */
     private fun updatePrecip(dt: Float) {
+        if (rainOnGlass) {
+            val pass = glass ?: GlassPass().also { glass = it }
+            pass.update(dt, flight.speed, flight.bank, aspect)
+        } else glass?.clear()
         val box = 32f
         val boxY = 22f
         if (tod != 3) {
             precipInit = false
-            precipBatch.clear()
-            precipMesh.upload(precipBatch)
             return
         }
-        if (!precipInit) {
+        // Po návratu v čase nebo přepnutí na vzdálenou kameru se celý objem přesune.
+        // Předchozí kamera se nesmí promítnout do délky šmouh.
+        if (!precipInit || abs(camX - prevCamX) > box || abs(camY - prevCamY) > boxY || abs(camZ - prevCamZ) > box) {
             precipInit = true
             for (i in 0 until precipN) {
                 precip[i * 3] = camX + (precipRnd.nextFloat() * 2f - 1f) * box
@@ -1933,17 +1945,11 @@ class GameRenderer(
         val dx = if (longDrop) ex else 0f
         val dy = if (longDrop) ey else -0.25f
         val dz = if (longDrop) ez else 0f
-        val sz2 = 0.07f // polovina strany vločky
+        val maxSnow = .095f
         val halfRain = 0.012f
-        if (snowing) precipClip.prepare(frustum, sz2 * 1.415f) // polovina úhlopříčky
+        if (snowing) precipClip.prepare(frustum, maxSnow * 1.415f) // polovina úhlopříčky
         else precipClip.prepare(frustum, halfRain, dx, dy, dz)
         precipBatch.clear()
-        val rx = view[0]
-        val ry = view[4]
-        val rz = view[8]
-        val ux = view[1]
-        val uy = view[5]
-        val uz = view[9]
         for (i in 0 until precipN) {
             val o = i * 3
             var x = precip[o]
@@ -1960,18 +1966,14 @@ class GameRenderer(
             // Polohy se aktualizují i za kamerou. Vynecháme jen neviditelnou geometrii.
             if (!precipClip.visible(x, y, z)) continue
             if (snowing) {
-                precipBatch.addQuad(
-                    x - rx * sz2 - ux * sz2, y - ry * sz2 - uy * sz2, z - rz * sz2 - uz * sz2,
-                    x + rx * sz2 - ux * sz2, y + ry * sz2 - uy * sz2, z + rz * sz2 - uz * sz2,
-                    x + rx * sz2 + ux * sz2, y + ry * sz2 + uy * sz2, z + rz * sz2 + uz * sz2,
-                    x - rx * sz2 + ux * sz2, y - ry * sz2 + uy * sz2, z - rz * sz2 + uz * sz2,
-                    1f, 1f, 1f, 0.85f, 0.85f,
-                )
+                val scale = ((i * 73) and 255) / 255f
+                soft.puff(x, y, z, .049f + .046f * scale, SoftBatch.SNOW, scale,
+                    .94f, .97f, 1f, .68f + scale * .31f)
             } else {
                 line(precipBatch, x, y, z, x + dx, y + dy, z + dz, halfRain, 0.75f, 0.8f, 0.88f, 0.42f)
             }
         }
-        precipMesh.upload(precipBatch)
+        if (!snowing) precipMesh.upload(precipBatch)
     }
 
     /**
@@ -2585,7 +2587,7 @@ class GameRenderer(
 
         // kondenzace z konců křídel a ve výšce (stejný průhledný režim jako spálená zem), déšť / sníh
         trails.draw()
-        precipMesh.draw()
+        if (rain) precipMesh.draw()
 
         // zvuková bariéra: kužel páry kolem stíhačky, rychle zmizí
         if (fighter && sonicTime < SONIC_LIFE && !crashed && !inCockpit) {
@@ -2624,6 +2626,10 @@ class GameRenderer(
 
         if (!freeFlight && orbit == null) drawGoals(p)
         drawSoft()
+        if (rainOnGlass) {
+            glass?.draw()
+            p.use()
+        }
 
         GLES30.glDepthMask(true)
         GLES30.glDisable(GLES30.GL_BLEND)

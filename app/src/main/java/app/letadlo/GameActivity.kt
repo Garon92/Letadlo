@@ -1097,6 +1097,8 @@ class GameActivity : Activity(), GameRenderer.Listener {
             it.flybyHeight = if (s.phase == FlightPhase.AIRBORNE) s.agl.toFloat() else Float.POSITIVE_INFINITY
             it.spray = s.spray
             if (aircraft.helicopter) it.winchProgress = s.winch
+            it.rain = s.rain
+            it.rainOnGlass = s.rainOnGlass
             it.lift = s.vario
             it.airBrake = s.airBrake
             if (map == MapType.COUNTRYSIDE) it.burnerVolume = s.burnerVolume

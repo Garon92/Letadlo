@@ -27,6 +27,8 @@ class SoftBatch(private val capacity: Int = 4000) {
         const val GLOW = 4
         /** Pěna na vodě, podélná souřadnice sleduje uraženou dráhu. */
         const val FOAM = 5
+        /** Sněhová vločka s měkkým okrajem a rozostřením těsně před kamerou. */
+        const val SNOW = 6
 
         private const val FLOATS = 4 * MeshBuilder.STRIDE
     }
