@@ -24,6 +24,7 @@ import app.letadlo.game.TurbineRotor
 import app.letadlo.game.Weapon
 import app.letadlo.game.FloatSpray
 import app.letadlo.game.WakeTrail
+import app.letadlo.game.BalloonFestival
 import app.letadlo.game.Dolphins
 import app.letadlo.game.Islands
 import app.letadlo.game.AircraftType
@@ -100,6 +101,7 @@ class HudState(
     val overWater: Boolean,
     val waterDistance: Float,
     val trainDistance: Float,
+    val burnerVolume: Float,
     val phase: FlightPhase,
     val airTime: Float,
     val hasTakenOff: Boolean,
@@ -197,6 +199,9 @@ class GameRenderer(
     private val life = Life(world)
     private val batch = DynamicBatch()
     private val windSock = WindSock()
+    private val festival = if (map == MapType.COUNTRYSIDE) FestivalView() else null
+    private val balloonFlight = freeFlight && alternate && festival != null && BalloonFestival.featured(aircraft)
+    private var festivalSight = false
 
     /** Cizí letadla na obloze (rodí se až za mlhou). */
     private val pairFlight = freeFlight && alternate && map == MapType.CANYONS && aircraft == AircraftType.SPORT
@@ -219,6 +224,7 @@ class GameRenderer(
     @Volatile var timeOfDay = when {
         freeFlight && !alternate && map == MapType.MOUNTAINS && aircraft == AircraftType.SPORT -> 1
         !alternate || firefighting -> 0
+        balloonFlight -> 1
         map == MapType.MOUNTAINS -> 2
         map == MapType.CANYONS || map == MapType.CITY || map == MapType.ISLANDS -> 1
         else -> 0
@@ -548,6 +554,7 @@ class GameRenderer(
         scoop?.reset(restored)
         touchdown?.reset()
         combat.reset()
+        festivalSight = false
         missions.reset()
         chunks.loadNow(flight.x, flight.z, 1)
         crashTime = 0f
@@ -884,6 +891,7 @@ class GameRenderer(
             combat.dirtyChunks.clear()
         }
         if (combat.launches > 0 || combat.booms > 0) {
+            if (balloonFlight && combat.launches > 0) festivalSight = true
             listener.onWeapons(combat.launches, combat.booms)
             combat.launches = 0
             combat.booms = 0
@@ -933,6 +941,7 @@ class GameRenderer(
                     overDeck = flight.deckRun || world.onCarrier(flight.x, flight.z),
                     overWater = world.isWater(flight.x, flight.z),
                     waterDistance = flight.waterDistance,
+                    burnerVolume = festival?.volume ?: 0f,
                     trainDistance = if (viaduct != null) AlpineRail.distance(flight) else Float.POSITIVE_INFINITY,
                     phase = flight.phase,
                     airTime = flight.airTime,
@@ -1232,6 +1241,10 @@ class GameRenderer(
             lz = f.z + cfz * ahead + uz * up
             if (cableway != null && aircraft.helicopter && freeFlight) {
                 ly += back * .185f * Cableway.lookUp(f, hx, hz) * (1f - chase.focus)
+            }
+            if (balloonFlight && !festivalSight && f.phase == FlightPhase.AIRBORNE) {
+                ly += back * .21f * BalloonFestival.lookUp(f, hx, hz) * (1f - chase.focus) *
+                    (1f - aeroCam) * (1f - World.smoothstep(.22f, .8f, abs(f.bank)))
             }
             // Při shozu ustoupit nad křídlo, aby v záběru zůstal i proud vody pod strojem.
             if (scoop != null && scoop.camera > 0f && f.phase == FlightPhase.AIRBORNE) {
@@ -1663,6 +1676,7 @@ class GameRenderer(
         if (aircraft.helicopter) effects.downwash(flight, time)
         wake.draw(soft, quality > 0)
         dolphins?.draw(soft, quality)
+        festival?.flames(soft, flight.totalTime)
         floatSpray?.draw(soft, quality)
         scoop?.draw(soft, quality)
         touchdown?.draw(soft)
@@ -2077,6 +2091,7 @@ class GameRenderer(
 
     private fun buildBatch() {
         batch.clear()
+        festival?.append(batch, flight, camX, camY, camZ, zoomK, ::near)
         val airfieldTime = flight.totalTime + crashTime
         val air = flight.soaring
         if (air != null && air.distance < 700f && flight.altitudeAgl > 55f && flight.y < 3650f &&
@@ -2905,6 +2920,8 @@ class GameRenderer(
 
     /** Průhledný zelený zaměřovač v místě, kam míří nos (a kam poletí rakety). */
     private fun drawReticle(p: GlProgram) {
+        // Na vyhlídkovém letu mezi balóny se zaměřovač objeví až s prvním výstřelem.
+        if (balloonFlight && !festivalSight) return
         val f = flight
         Matrix.multiplyMM(viewProj, 0, proj, 0, view, 0)
         p.setMatrix("uViewProj", viewProj)

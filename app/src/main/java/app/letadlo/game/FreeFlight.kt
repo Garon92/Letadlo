@@ -41,6 +41,7 @@ private fun mapStartName(map: MapType, aircraft: AircraftType, alternate: Boolea
     }
     MapType.COUNTRYSIDE -> when {
         !alternate -> "Nad jezerem"
+        BalloonFestival.featured(aircraft) -> "Mezi balóny"
         aircraft.drone -> "Mezi lopatkami"
         else -> "Mezi větrníky"
     }
@@ -99,6 +100,10 @@ internal fun FlightModel.startFreeFlight(alternate: Boolean = false) {
                 }
             }
             MapType.COUNTRYSIDE -> {
+                if (BalloonFestival.featured(type)) {
+                    placeInAir(BalloonFestival.X, 105f, if (type.airship) 6740f else 6870f, 0f, speed)
+                    return
+                }
                 if (type.drone) {
                     // U prvního větrníku se po 6,9 s otevře mezera 21 m od náboje.
                     // Za ním je možné zahnout k dalším dvěma ve stejné výšce.

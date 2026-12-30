@@ -158,7 +158,8 @@ class Combat(private val world: World, private val life: Life, seed: Long = 11L)
 
     /** Po návratu do letu nesmí před pilotem dál hořet jeho vlastní stroj. */
     internal fun igniteWreck(f: FlightModel, size: Float) {
-        if (f.crashReason == CrashReason.MIDAIR || f.crashReason == CrashReason.WATER ||
+        if (f.crashReason == CrashReason.MIDAIR || f.crashReason == CrashReason.BALLOON ||
+            f.crashReason == CrashReason.WATER ||
             fires.size >= MAX_FIRES || world.isWater(f.x, f.z)) return
         val fire = Fire(f.x, world.surfaceHeight(f.x, f.z), f.z, size)
         wreck = fire

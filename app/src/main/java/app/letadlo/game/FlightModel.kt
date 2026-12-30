@@ -30,6 +30,7 @@ enum class CrashReason(val text: String) {
     WATER("Pád do vody."),
     SHORE("Náraz do břehu."),
     OFF_RUNWAY("Sjetí z dráhy."),
+    BALLOON("Srážka s balónem."),
     MIDAIR("Srážka s jiným letadlem."),
 }
 
@@ -863,6 +864,7 @@ class FlightModel(val world: World, val type: AircraftType = AircraftType.SPORT)
     }
 
     private fun contact(x: Float, y: Float, z: Float, r: Float): CrashReason? {
+        if (world.map == MapType.COUNTRYSIDE && BalloonFestival.hit(x, y, z, r, totalTime)) return CrashReason.BALLOON
         if (world.map == MapType.MOUNTAINS && AlpineRail.hitTrain(x, y, z, r, totalTime)) return CrashReason.TRAIN
         if (world.map == MapType.MOUNTAINS && Cableway.hitCar(x, y, z, r, totalTime)) return CrashReason.CABLE
         return when (world.hitAircraft(x, y, z, r, turbineSweep)) {

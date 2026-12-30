@@ -653,7 +653,10 @@ object Shaders {
                 float shine = max(dot(ray, uSunDir), 0.0);
                 vec3 sky = mix(uAmbGround * 0.38, uSkyColor, smoothstep(-0.22, 0.24, ray.y));
                 float fres = rim * rim * rim;
-                if (vColor.a < 0.96) {
+                if (vColor.a > 1.0) {
+                    // Látka balónu prosvícená hořákem. Teplé barvy propustí nejvíc světla.
+                    lit += (vColor.a - 1.0) * (base * vec3(1.70, 1.02, 0.47) + vec3(0.42, 0.10, 0.018));
+                } else if (vColor.a < 0.96) {
                     // Tónované sklo kabin se zřetelným odleskem obzoru.
                     float horizon = 1.0 - smoothstep(0.01, 0.15, abs(ray.y - 0.13));
                     lit = base * ambient * 0.62 + sky * (0.37 + 0.46 * fres);

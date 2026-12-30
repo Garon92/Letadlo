@@ -250,6 +250,7 @@ class Missions(
     private val archStreak = Streak(40f)
     private val waterStreak = Streak(12f)
     private val waterRun = WaterRun(type)
+    private val baskets = if (world.map == MapType.COUNTRYSIDE) BasketPass() else null
     private val bridges = when (world.map) {
         MapType.CITY -> BridgePass()
         MapType.MOUNTAINS -> BridgePass(alpine = true)
@@ -292,6 +293,7 @@ class Missions(
         waterRun.reset()
         wasOnWater = false
         landingPad?.reset()
+        baskets?.reset()
         bridges?.reset()
         lastBridge = -100f
         seenRotors = 0
@@ -352,6 +354,7 @@ class Missions(
             if (seenRotors < f.rotorPasses) award(550, "Mezi lopatkami!", true, fx = Fx.WHOOSH)
             seenRotors = f.rotorPasses
         }
+        if (baskets?.update(f) == true) award(400, "Pod košem!", true, fx = Fx.WHOOSH)
         if (bridges?.update(f) == true && clock - lastBridge > 1f) {
             lastBridge = clock
             when {

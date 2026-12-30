@@ -28,6 +28,7 @@ import android.widget.Toast
 import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
 import app.letadlo.game.AircraftType
+import app.letadlo.game.BalloonFestival
 import app.letadlo.game.TrafficPass
 import app.letadlo.game.ApproachCue
 import app.letadlo.game.DeckCue
@@ -1097,6 +1098,7 @@ class GameActivity : Activity(), GameRenderer.Listener {
             it.spray = s.spray
             it.lift = s.vario
             it.airBrake = s.airBrake
+            if (map == MapType.COUNTRYSIDE) it.burnerVolume = s.burnerVolume
             if (map == MapType.MOUNTAINS) it.railway(s.trainDistance, s.airTime)
             it.boosting = s.boosting
         }
@@ -1270,6 +1272,8 @@ class GameActivity : Activity(), GameRenderer.Listener {
                     else -> "Drž výšku a leť podél modré stopy."
                 }
             }
+            alternate && map == MapType.COUNTRYSIDE && BalloonFestival.featured(aircraft) && s.airTime < 4f ->
+                "Zkus proletět těsně pod košem."
             alternate && aircraft.drone && map == MapType.MOUNTAINS && s.airTime < 4f ->
                 "Miř mezi světla ve stanici."
             aircraft == AircraftType.GLIDER && s.phase == FlightPhase.AIRBORNE -> when {
