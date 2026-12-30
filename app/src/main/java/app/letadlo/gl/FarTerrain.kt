@@ -1,8 +1,10 @@
 package app.letadlo.gl
 
+import android.opengl.GLES30
 import app.letadlo.game.FarMesher
 import app.letadlo.game.FarTile
 import app.letadlo.game.World
+import java.util.ArrayDeque
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
@@ -11,9 +13,8 @@ import kotlin.math.min
 import kotlin.math.sqrt
 
 /**
- * Hrubá krajina za podrobně načtenými chunky. Stíhačka uletí celé jejich okolí za pár sekund,
- * bez ní by se před ní hory vynořovaly z mlhy na poslední chvíli. Místa, kde už je podrobný
- * chunk, se nekreslí – obě podoby se tak nikdy nepřekrývají.
+ * Hrubá krajina za podrobně načtenými chunky pro rychlé stroje a pohled z výšky.
+ * Místa s již načteným podrobným chunkem se vynechají, aby se obě podoby nepřekrývaly.
  */
 internal class FarTerrain(private val world: World) {
 
@@ -50,8 +51,10 @@ internal class FarTerrain(private val world: World) {
 
     private var grid: GpuMesh.GridIndices? = null
     private val loaded = HashMap<Long, Tile>()
+    private val retired = ArrayDeque<Tile>()
     private val pending = HashMap<Long, Int>()
-    private val ready = ConcurrentLinkedQueue<Built>()
+    // Při vypnutí či ztrátě kontextu rozpracované úlohy patří do staré fronty.
+    @Volatile private var ready = ConcurrentLinkedQueue<Built>()
     private val executor = Executors.newSingleThreadExecutor { r ->
         Thread(r, "letadlo-dalky").apply {
             isDaemon = true
@@ -60,21 +63,24 @@ internal class FarTerrain(private val world: World) {
     }
     private var sequence = 0
     private var coveredVersion = -1
-    private var scannedRange = -1f
+    private var scannedRange = 0f
     private var scanX = 0f
     private var scanZ = 0f
+    private val preloadRange get() = range + 700f
+    private val keepRange get() = preloadRange + FarMesher.SIZE * 0.6f
 
-    val busy: Boolean get() = range > 0f && (pending.isNotEmpty() || !ready.isEmpty())
+    val busy: Boolean get() = pending.isNotEmpty() || retired.isNotEmpty() || range != scannedRange
 
     /** Po ztrátě GL kontextu jsou všechny buffery neplatné – jen je zapomeneme. */
     fun onContextCreated() {
         grid = null
         loaded.clear()
+        retired.clear()
         pending.clear()
-        ready.clear()
+        ready = ConcurrentLinkedQueue()
         reach = 0f
         coveredVersion = -1
-        scannedRange = -1f
+        scannedRange = 0f
     }
 
     /** Vzdálenost bodu od nejbližšího místa dlaždice. */
@@ -87,6 +93,19 @@ internal class FarTerrain(private val world: World) {
     }
 
     fun update(camX: Float, camZ: Float, chunks: ChunkManager) {
+        if (range <= 0f) {
+            if (scannedRange != 0f) {
+                scannedRange = 0f
+                reach = 0f
+                pending.clear()
+                ready = ConcurrentLinkedQueue()
+                retired.addAll(loaded.values)
+                loaded.clear()
+            }
+            if (retired.isNotEmpty()) releaseRetired()
+            return
+        }
+
         // 1) nahrát hotové dlaždice
         var changed = false
         for (k in 0 until 2) {
@@ -94,7 +113,8 @@ internal class FarTerrain(private val world: World) {
             if (pending[b.key] != b.gen) continue
             pending.remove(b.key)
             val t = b.tile ?: continue
-            loaded.remove(b.key)?.release()
+            if (distance(t.tx, t.tz, camX, camZ) > keepRange) continue
+            loaded.remove(b.key)?.let { retired.addLast(it) }
             val indices = grid ?: GpuMesh.GridIndices(t.terrain).also { grid = it }
             loaded[b.key] = Tile(t, indices)
             changed = true
@@ -108,9 +128,19 @@ internal class FarTerrain(private val world: World) {
             scan(camX, camZ)
         }
 
-        if (changed || coveredVersion != chunks.version) {
+        if (retired.isNotEmpty()) releaseRetired()
+        if (loaded.isNotEmpty() && (changed || coveredVersion != chunks.version)) {
             coveredVersion = chunks.version
             cover(chunks)
+        }
+    }
+
+    /** Při zkrácení dohledu mohou zmizet desítky dlaždic naráz. GL volání rozdělíme mezi snímky. */
+    private fun releaseRetired() {
+        repeat(2) { retired.pollFirst()?.release() }
+        if (retired.isEmpty() && loaded.isEmpty()) {
+            grid?.let { GLES30.glDeleteBuffers(1, intArrayOf(it.id), 0) }
+            grid = null
         }
     }
 
@@ -119,7 +149,7 @@ internal class FarTerrain(private val world: World) {
         scanZ = camZ
         val tx = Math.floorDiv(World.chunkOf(camX), FarMesher.TILE)
         val tz = Math.floorDiv(World.chunkOf(camZ), FarMesher.TILE)
-        val want = range + 700f
+        val want = preloadRange
         reach = range
         if (range > 0f) {
             val r = (want / FarMesher.SIZE).toInt() + 1
@@ -148,8 +178,8 @@ internal class FarTerrain(private val world: World) {
         while (it.hasNext()) {
             val t = it.next().value
             val d = distance(t.cx / FarMesher.TILE, t.cz / FarMesher.TILE, camX, camZ)
-            if (range <= 0f || d > want + FarMesher.SIZE * 0.6f) {
-                t.release()
+            if (d > keepRange) {
+                retired.addLast(t)
                 it.remove()
             }
         }
@@ -188,14 +218,16 @@ internal class FarTerrain(private val world: World) {
         scannedRange = -1f
         val gen = ++sequence
         pending[key] = gen
+        val queue = ready
         try {
             executor.execute {
+                if (queue !== ready) return@execute
                 val tile = try {
                     FarMesher.build(world, tx, tz)
                 } catch (t: Throwable) {
                     null // zkusí se to znovu
                 }
-                ready.add(Built(key, tile, gen))
+                if (queue === ready) queue.add(Built(key, tile, gen))
             }
         } catch (e: RejectedExecutionException) {
             pending.remove(key)
@@ -204,12 +236,14 @@ internal class FarTerrain(private val world: World) {
 
     /** Po zničení budovy v chunku: i zdálky už stát nemá. */
     fun rebuild(cx: Int, cz: Int) {
+        if (range <= 0f) return
         val tx = Math.floorDiv(cx, FarMesher.TILE)
         val tz = Math.floorDiv(cz, FarMesher.TILE)
         if (world.hasCity && loaded.containsKey(World.key(tx, tz)) && !executor.isShutdown) order(tx, tz)
     }
 
     private inline fun visibleTiles(camX: Float, camZ: Float, frustum: FloatArray, maxDist: Float, action: (Tile) -> Unit) {
+        if (loaded.isEmpty() || range <= 0f) return
         for (t in loaded.values) {
             if (t.open == 0) continue
             if (distance(t.cx / FarMesher.TILE, t.cz / FarMesher.TILE, camX, camZ) > min(range, maxDist)) continue

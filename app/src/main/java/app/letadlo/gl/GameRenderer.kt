@@ -30,6 +30,7 @@ import app.letadlo.game.DynamicBatch
 import app.letadlo.game.FlightModel
 import app.letadlo.game.FlightPhase
 import app.letadlo.game.FramePacing
+import app.letadlo.game.Horizon
 import app.letadlo.game.Life
 import app.letadlo.game.LifeMeshes
 import app.letadlo.game.MapRaster
@@ -176,11 +177,12 @@ class GameRenderer(
     private var fogEndTarget = fogEnd
     private val chunks = ChunkManager(world, radius)
 
-    /** Stíhačka vidí dál než ostatní: za podrobným okolím pokračuje hrubá krajina. */
-    private val far = if (aircraft == AircraftType.FIGHTER) FarTerrain(world).apply { range = FAR_VIEW[2] } else null
+    private val fighter = aircraft == AircraftType.FIGHTER
+    private val terrainHorizon = Horizon(fighter)
+    private val far = FarTerrain(world).apply { range = terrainHorizon.range }
 
     init {
-        traffic.setViewDistance(if (far != null) FAR_TRAFFIC else fogEnd)
+        traffic.setViewDistance(if (fighter) FAR_TRAFFIC else fogEnd)
     }
 
     // adaptivní kvalita: 2 plná, 1 kratší dohled, 0 ještě kratší a menší rozlišení
@@ -416,7 +418,6 @@ class GameRenderer(
 
     companion object {
         /** Dohled stíhačky podle kvality obrazu (nízká, snížená, plná) a odkud přilétají cizí letadla (m). */
-        private val FAR_VIEW = floatArrayOf(6000f, 8000f, 10500f)
         private const val FAR_TRAFFIC = 5600f
         private const val SMOKE_LIFE = 9f
         private const val VAPOR_LIFE = 1.4f
@@ -488,7 +489,7 @@ class GameRenderer(
 
     fun release() {
         chunks.shutdown()
-        far?.shutdown()
+        far.shutdown()
     }
 
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
@@ -521,7 +522,7 @@ class GameRenderer(
             }
         }
         // voda vždy na plný dohled (kvalita se může zase zvýšit)
-        water = GpuMesh(waterQuad((if (far != null) FAR_VIEW[2] else (radius - 0.8f) * World.CHUNK) + 1500f))
+        water = GpuMesh(waterQuad(Horizon.MAX_RANGE + 1500f))
         dynamic.init()
         decals.init()
         trails.init()
@@ -552,7 +553,7 @@ class GameRenderer(
         skyVao = ids[0]
 
         chunks.onContextCreated()
-        far?.onContextCreated()
+        far.onContextCreated()
         chunks.loadNow(flight.x, flight.z, 1)
         lastNanos = System.nanoTime()
     }
@@ -605,7 +606,7 @@ class GameRenderer(
     private var nearPlane = when {
         aircraft.drone -> 0.065f
         // při dalekém dohledu přesnější hloubka (jinak v dálce problikávají břehy)
-        far != null -> 2.2f
+        fighter -> 2.2f
         else -> 1.5f
     }
 
@@ -685,7 +686,11 @@ class GameRenderer(
         val wantFov = targetFov()
         // dohled se mění plynule (adaptivní kvalita, dopočítaná vzdálená krajina) – s ním i daleká ořezová rovina
         var projDirty = false
-        if (far != null) fogEndTarget = max((chunks.radius - 0.8f) * World.CHUNK, far.reach - 150f)
+        val previousRange = far.range
+        val detail = (chunks.radius - 0.8f) * World.CHUNK
+        fogEndTarget = terrainHorizon.update(flight.y - world.airportHeight, quality, detail, far.reach, fogEnd)
+        far.range = terrainHorizon.range
+        if (previousRange != far.range) traffic.setViewDistance(if (far.range > 0f) FAR_TRAFFIC else detail)
         if (abs(fogEnd - fogEndTarget) > 1f) {
             fogEnd += (fogEndTarget - fogEnd) * min(1f, frameDt * 1.5f)
             fogStart = fogEnd * 0.28f
@@ -711,7 +716,7 @@ class GameRenderer(
         if (combat.dirtyChunks.isNotEmpty()) {
             for (k in combat.dirtyChunks) {
                 chunks.rebuild((k shr 32).toInt(), k.toInt())
-                far?.rebuild((k shr 32).toInt(), k.toInt())
+                far.rebuild((k shr 32).toInt(), k.toInt())
             }
             combat.dirtyChunks.clear()
         }
@@ -721,7 +726,7 @@ class GameRenderer(
             combat.booms = 0
         }
         chunks.update(camX, camZ)
-        far?.update(camX, camZ, chunks)
+        far.update(camX, camZ, chunks)
         refreshCaches()
         Matrix.multiplyMM(cullVP, 0, proj, 0, view, 0)
         extractFrustum(cullVP)
@@ -734,7 +739,7 @@ class GameRenderer(
             listener.onFirstFrame()
         }
         // stojící hra se kreslí jen na požádání – dokud se dočítá okolí, požádat o další snímek
-        if (!running && (chunks.busy || far?.busy == true || abs(fogEnd - fogEndTarget) > 1f)) listener.onRequestRedraw()
+        if (!running && (chunks.busy || far.busy || abs(fogEnd - fogEndTarget) > 1f)) listener.onRequestRedraw()
 
         hudTimer += frameDt
         if (hudTimer > 0.1f) {
@@ -996,13 +1001,16 @@ class GameRenderer(
             val skim = if (aircraft.vertical) 0f else
                 (1f - World.smoothstep(3f, 18f, f.y - f.gearHeight)) * (1f - aeroCam) * (1f - chase.focus)
             val back = chase.distance * (1.85f / aspect).coerceIn(1f, 1.3f) * (1f + skim * 0.38f)
-            val lift = back * (chase.lift + intro * 0.05f - skim * 0.05f)
+            // Nad mraky sklonit pohled k zemi, zachovat ale v záběru obzor i trup.
+            val high = World.smoothstep(530f, 1650f, f.y - world.airportHeight) *
+                (1f - aeroCam) * (1f - chase.focus)
+            val lift = back * (chase.lift + intro * 0.05f - skim * 0.05f + high * 0.16f)
             tx = f.x - cfx * back + ux * lift
             ty = f.y - cfy * back + uy * lift
             tz = f.z - cfz * back + uz * lift
             // Krátký předstih ve směru kamery udrží ocas v záběru i v prudkém stoupání.
-            val ahead = back * (0.43f - 0.36f * skim) * (1f - chase.focus)
-            val up = back * World.lerp(chase.aim, 0.035f, chase.focus) * (1f - skim)
+            val ahead = back * (0.43f - 0.36f * skim - 0.18f * high) * (1f - chase.focus)
+            val up = back * World.lerp(chase.aim, 0.035f, chase.focus) * (1f - skim - 0.36f * high)
             lx = f.x + cfx * ahead + ux * up
             ly = f.y + cfy * ahead + uy * up
             lz = f.z + cfz * ahead + uz * up
@@ -1288,7 +1296,7 @@ class GameRenderer(
         curFog[2] = sk.fog[2] + (cb - sk.fog[2]) * cloudK
         val cloudFar = 80f + 45f * camScale
         // v dešti / sněžení je vidět jen na kratší vzdálenost
-        val wk = if (tod != 3) 1f else if (far != null) 0.42f else 0.6f
+        val wk = if (tod != 3) 1f else if (fighter) 0.42f else 0.6f
         curFogEnd = fogEnd * wk + (cloudFar - fogEnd * wk) * cloudK
         curFogStart = fogStart * wk * (1f - cloudK)
     }
@@ -1694,7 +1702,7 @@ class GameRenderer(
         val r = (radius - (2 - q)).coerceAtLeast(4)
         chunks.radius = r
         fogEndTarget = (r - 0.8f) * World.CHUNK
-        if (far == null) traffic.setViewDistance(fogEndTarget) else far.range = FAR_VIEW[q]
+        if (far.range == 0f) traffic.setViewDistance(fogEndTarget)
         rangeK = when (q) {
             2 -> 1f
             1 -> 0.8f
@@ -1986,16 +1994,16 @@ class GameRenderer(
         val maxDist = curFogEnd + World.CHUNK
         p.set("uMode", Shaders.MODE_TERRAIN)
         chunks.drawTerrain(camX, camZ, frustum, fineTerrain * rangeK * zoomK, maxDist)
-        far?.drawTerrain(camX, camZ, frustum, maxDist)
+        far.drawTerrain(camX, camZ, frustum, maxDist)
 
         p.set("uMode", Shaders.MODE_OBJECTS)
         chunks.drawObjects(camX, camZ, frustum, 2300f * rangeK * zoomK, maxDist)
-        far?.drawTowers(camX, camZ, frustum, maxDist)
+        far.drawTowers(camX, camZ, frustum, maxDist)
         drawBridges(maxDist)
         if (abs(camX) < maxDist + 400f && abs(camZ) < maxDist + 1900f) airport.draw()
         p.set("uMode", Shaders.MODE_CLOUD)
         chunks.drawClouds(camX, camZ, frustum, maxDist)
-        far?.drawClouds(camX, camZ, frustum, maxDist)
+        far.drawClouds(camX, camZ, frustum, maxDist)
 
         p.set("uMode", Shaders.MODE_WATER)
         Matrix.setIdentityM(model, 0)

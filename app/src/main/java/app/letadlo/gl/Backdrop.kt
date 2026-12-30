@@ -17,6 +17,7 @@ internal class Backdrop(map: MapType) {
         layout(location=2) in vec4 aColor;
         uniform mat4 uViewProj;
         uniform float uAltitude;
+        uniform float uGroundDip;
         uniform vec3 uSun;
         uniform vec3 uFog;
         uniform vec3 uSky;
@@ -56,8 +57,13 @@ internal class Backdrop(map: MapType) {
             }
             // Při pohledu ze dna kaňonu zvedneme vrcholky, ale úpatí musí zůstat
             // u obzoru. Posun celé sítě odkrýval pod plošinou pruh oblohy.
+            float radius = length(p.xz);
             float lift = max(-uAltitude, 0.0) / 15.0;
-            p.y += lift * smoothstep(0.0, 0.045, p.y / length(p.xz)) - max(uAltitude, 0.0) / 15.0;
+            // Při pohledu shora končí viditelný terén pod obzorem. Vést k němu
+            // úpatí, nechat vzdálené vrcholy výš a protáhnout opar pod horizont.
+            float peak = smoothstep(0.0, 0.045, p.y / radius);
+            float drop = min(max(uAltitude, 0.0) / 15.0, uGroundDip * radius);
+            p.y += mix(-uGroundDip * radius, lift - drop, peak);
             gl_Position = uViewProj * vec4(p, 1.0);
             gl_Position.z = gl_Position.w;
             float day = max(dot(aNormal, uSun), 0.0);
@@ -67,7 +73,8 @@ internal class Backdrop(map: MapType) {
             vec3 stone = mix(uFog, uSky, 0.30 + 0.15 * aColor.g - 0.17 * slope);
             vec3 snow = uFog * (0.80 + 0.10 * day) + uLight * light * (0.08 + 0.12 * day);
             vec3 col = mix(stone, snow, aColor.r) + uLight * sun * 0.19;
-            vColor = mix(uFog, col, smoothstep(0.0, 0.032 + lift * 0.001, p.y / length(p)) * uClarity);
+            float fade = smoothstep(0.0, 0.032 + lift * 0.001 + 0.45 * uGroundDip, p.y / radius + uGroundDip);
+            vColor = mix(uFog, col, fade * uClarity * (1.0 - smoothstep(0.10, 0.24, uGroundDip)));
         }
         """,
         """#version 300 es
@@ -97,6 +104,7 @@ internal class Backdrop(map: MapType) {
         p.use()
         p.setMatrix("uViewProj", skyVP)
         p.set("uAltitude", altitude)
+        p.set("uGroundDip", altitude.coerceAtLeast(0f) / (fogEnd * 0.94f).coerceAtLeast(1500f))
         p.set("uSun", sun[0], sun[1], sun[2])
         p.set("uFog", fog[0], fog[1], fog[2])
         p.set("uSky", zenith[0], zenith[1], zenith[2])
