@@ -64,7 +64,8 @@ object FarMesher {
         val towers = MeshBuilder(64)
         val towerStart = IntArray(TILE * TILE + 1)
         val groups = Array(TILE * TILE) { world.cloudsOf(tx * TILE + it % TILE, tz * TILE + it / TILE) }
-        val clouds = ChunkMesher.cloudBuilder(groups.sumOf { it.size })
+        val cloudLod = CloudLod.FAR
+        val clouds = ChunkMesher.cloudBuilder(groups.sumOf { it.size }, cloudLod)
         val cloudStart = IntArray(TILE * TILE + 1)
         for (cj in 0 until TILE) for (ci in 0 until TILE) {
             val cx = tx * TILE + ci
@@ -76,7 +77,7 @@ object FarMesher {
                 Canyon.addArch(towers, a)
             }
             for (c in groups[cj * TILE + ci]) {
-                LandscapeMeshes.cloud(clouds, c)
+                LandscapeMeshes.cloud(clouds, c, cloudLod)
             }
             towerStart[cj * TILE + ci + 1] = towers.indexCount
             cloudStart[cj * TILE + ci + 1] = clouds.indexCount

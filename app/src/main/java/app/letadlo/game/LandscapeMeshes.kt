@@ -167,44 +167,61 @@ internal object LandscapeMeshes {
         }
     }
 
-    private val levels = floatArrayOf(0.90f, 0.62f, 0.23f, -0.07f, -0.29f)
-    private val radii = floatArrayOf(0.44f, 0.79f, 0.97f, 0.94f, 0.61f)
-    private val slopes = floatArrayOf(0.90f, 0.62f, 0.18f, -0.42f, -0.91f)
-    private const val CLOUD_SIDES = 12
-
     /** Uzavřená kupa s mírně odkloněnou špičkou. Spodek opisuje objem [Cloud.mistAt]. */
-    fun cloud(mb: MeshBuilder, c: Cloud) {
+    fun cloud(mb: MeshBuilder, c: Cloud, lod: CloudLod = CloudLod.NEAR) {
+        val sides = lod.sides
+        val step = DIRECTIONS / sides
         val phase = (Noise.hash(c.x.toInt(), c.z.toInt(), 391) ushr 1) % DIRECTIONS
         val leanX = dx[phase] * c.rx * 0.10f
         val leanZ = dz[phase] * c.rx * 0.10f
         val top = mb.vertex(c.x + leanX, c.y + c.ry, c.z + leanZ, 0f, 1f, 0f, c.shade, c.shade, c.shade)
         val y = c.y - 0.37f * c.ry
         val base = mb.vertex(c.x, y, c.z, 0f, -1f, 0f, c.shade * 0.75f, c.shade * 0.80f, c.shade * 0.88f)
-        for (i in levels.indices) {
-            val h = levels[i]
-            val foot = i == levels.lastIndex
-            val r = radii[i]
-            val ny = slopes[i] * c.rx / c.ry
+        for (i in lod.levels.indices) {
+            val h = lod.levels[i]
+            val foot = i == lod.levels.lastIndex
+            val r = lod.radii[i]
+            val ny = lod.slopes[i] * c.rx / c.ry
             val inv = 1f / sqrt(r * r + ny * ny)
             val light = c.shade * (0.86f + 0.15f * h)
             val cx = c.x + leanX * h * h
             val cz = c.z + leanZ * h * h
             val first = mb.vertexCount
-            for (s in 0 until CLOUD_SIDES) {
-                val k = 2 * s
+            for (s in 0 until sides) {
+                val k = step * s
                 val radius = r * c.rx * (0.96f + 0.04f * dx[(3 * k + phase) % DIRECTIONS])
                 mb.vertex(cx + radius * dx[k], c.y + c.ry * h, cz + radius * dz[k],
                     r * dx[k] * inv, ny * inv, r * dz[k] * inv, light, light * 1.02f, light * 1.04f)
                 val a = first + s
-                val b = first + (s + 1) % CLOUD_SIDES
+                val b = first + (s + 1) % sides
                 if (i == 0) {
                     mb.tri(top, b, a)
                 } else {
-                    mb.tri(a - CLOUD_SIDES, b - CLOUD_SIDES, b)
-                    mb.tri(a - CLOUD_SIDES, b, a)
+                    mb.tri(a - sides, b - sides, b)
+                    mb.tri(a - sides, b, a)
                 }
                 if (foot) mb.tri(a, b, base)
             }
         }
     }
+}
+
+/** Prstence od vrcholu dolů. Oba profily sdílejí špičku, spodek, náklon i odstín. */
+internal enum class CloudLod(val sides: Int, val levels: FloatArray, val radii: FloatArray, val slopes: FloatArray) {
+    NEAR(
+        12,
+        floatArrayOf(0.90f, 0.62f, 0.23f, -0.07f, -0.29f),
+        floatArrayOf(0.44f, 0.79f, 0.97f, 0.94f, 0.61f),
+        floatArrayOf(0.90f, 0.62f, 0.18f, -0.42f, -0.91f),
+    ),
+    // Dva nejširší prstence nahrazuje jeden. Poloměr větší o 2 % kompenzuje plošší boky osmiúhelníku.
+    FAR(
+        8,
+        floatArrayOf(0.85f, 0.48f, 0f, -0.29f),
+        floatArrayOf(0.55f, 0.89f, 0.99f, 0.645f),
+        floatArrayOf(0.85f, 0.46f, -0.28f, -0.91f),
+    );
+
+    val vertices = sides * levels.size + 2
+    val indices = sides * levels.size * 6
 }

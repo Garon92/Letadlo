@@ -264,8 +264,8 @@ object ChunkMesher {
         TownMeshes.house(mb, h)
     }
 
-    /** Pět prstenců po dvanácti bodech a dvě špičky na jeden oblak. */
-    internal fun cloudBuilder(count: Int) = MeshBuilder((count * 62).coerceAtLeast(1), count * 360)
+    internal fun cloudBuilder(count: Int, lod: CloudLod = CloudLod.NEAR) =
+        MeshBuilder((count * lod.vertices).coerceAtLeast(1), count * lod.indices)
 
     fun clouds(list: List<Cloud>): MeshData {
         val mb = cloudBuilder(list.size)
