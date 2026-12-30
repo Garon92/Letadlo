@@ -58,8 +58,8 @@ internal object Cableway {
     fun hit(x: Float, y: Float, z: Float, r: Float): Boolean {
         val dz = abs(z - Z)
         if (dz > 12f + r || x < WEST - 12f - r || x > EAST + 12f + r) return false
-        if (abs(x - WEST) <= 12f + r && y in 228f - r..262f + r ||
-            abs(x - EAST) <= 12f + r && y in 725f - r..759f + r) return true
+        if (abs(x - WEST) <= 12f + r && CableStation.hit(x - WEST, y - 256f, dz, r, false)) return true
+        if (abs(x - EAST) <= 12f + r && CableStation.hit(EAST - x, y - 753f, dz, r, true)) return true
         if (x < WEST || x > EAST) return false
         val dy = y - height(x)
         if (abs(dy) > (r + 4.5f) * 1.12f) return false

@@ -350,6 +350,7 @@ class Missions(
             lastBridge = clock
             when {
                 world.hasCity -> award(350, "Pod mostem!", true, fx = Fx.WHOOSH)
+                bridges.throughStation -> award(700, "Skrz stanici!", true, fx = Fx.WHOOSH)
                 bridges.underCable -> award(450, "Pod lanovkou!", true, fx = Fx.WHOOSH)
                 bridges.underTrain -> award(550, "Pod vlakem!", true, fx = Fx.WHOOSH)
                 else -> award(350, "Pod viaduktem!", true, fx = Fx.WHOOSH)

@@ -69,4 +69,47 @@ class CablewayTest {
         }
         assertEquals(759f, CableMesh.build().top, .1f)
     }
+
+    @Test fun neutralDroneClearsStationAtAllFrameRates() {
+        for (rate in listOf(20, 60, 120)) {
+            val f = FlightModel(w, AircraftType.DRONE)
+            val m = Missions(w, f.type, freeFlight = true)
+            f.startFreeFlight(alternate = true)
+            repeat(rate * 10) {
+                repeat(3) { f.update(1f / (3 * rate), 0f, 0f) }
+                m.update(1f / rate, f, null)
+                assertEquals(FlightPhase.AIRBORNE, f.phase)
+                assertEquals(if (f.z <= z - 12f) 1 else 0, m.popups.count { it.text == "Skrz stanici!" })
+            }
+            assertTrue(m.popups.none { it.text == "Pod lanovkou!" || it.text == "Těsně!" })
+            assertEquals(0, m.score)
+        }
+    }
+
+    @Test fun openPlatformsHaveSolidPillarsTicketOfficeAndDeck() {
+        for (upper in listOf(true, false)) {
+            val center = if (upper) Cableway.EAST else Cableway.WEST
+            val dir = if (upper) -1 else 1
+            val deck = Cableway.height(center) - if (upper) 8.7f else 6f
+            fun hit(u: Float, altitude: Float, offset: Float) =
+                Cableway.hit(center + dir * u, deck + altitude, z + offset, .45f)
+            assertFalse(hit(7.9f, 3f, 10.1f))
+            assertFalse(hit(7.9f, 3f, 0f))
+            assertTrue(hit(9.8f, 3f, 10.1f))
+            assertTrue(hit(3f, 2f, 0f))
+            assertTrue(hit(7.9f, .4f, 0f))
+        }
+    }
+
+    @Test fun aDroneTwoMetresOffLineCrashesWithoutAReward() {
+        val f = FlightModel(w, AircraftType.DRONE)
+        val m = Missions(w, f.type, freeFlight = true)
+        f.placeInAir(Cableway.EAST - 9.8f, 747.6f, z + 38f, 0f, 42f)
+        repeat(70) {
+            f.update(1f / 60f, 0f, 0f)
+            m.update(1f / 60f, f, null)
+        }
+        assertEquals(CrashReason.CABLE, f.crashReason)
+        assertTrue(m.popups.none { it.fx == Fx.WHOOSH })
+    }
 }

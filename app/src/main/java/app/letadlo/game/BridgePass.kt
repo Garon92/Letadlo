@@ -8,6 +8,8 @@ internal class BridgePass(private val alpine: Boolean = false) {
         private set
     var underCable = false
         private set
+    var throughStation = false
+        private set
     private var time = 0f
     private var px = 0f
     private var py = 0f
@@ -19,6 +21,7 @@ internal class BridgePass(private val alpine: Boolean = false) {
         pz = Float.NaN
         underTrain = false
         underCable = false
+        throughStation = false
         inside = -1
     }
 
@@ -57,7 +60,13 @@ internal class BridgePass(private val alpine: Boolean = false) {
             val bridge = if (alpine) null else RiverBridge.all[i]
             val cable = alpine && i == 1
             val center = bridge?.z ?: if (cable) Cableway.Z else AlpineRail.Z
-            val half = if (cable) Cableway.OFFSET else if (alpine) AlpineRail.HALF_DEPTH else RiverBridge.HALF_WIDTH
+            val station = cable && (abs(x - Cableway.WEST) < 12f || abs(x - Cableway.EAST) < 12f)
+            val half = when {
+                station -> 12f
+                cable -> Cableway.OFFSET
+                alpine -> AlpineRail.HALF_DEPTH
+                else -> RiverBridge.HALF_WIDTH
+            }
             val entry = center - sign * half
             val exit = center + sign * half
             if ((z - entry) * sign < 0f || (pz - exit) * sign >= 0f) continue
@@ -71,6 +80,7 @@ internal class BridgePass(private val alpine: Boolean = false) {
             if ((z - exit) * sign >= 0f) {
                 val success = inside == i && sign == direction && opening(bridge, cable, x, y, (exit - pz) / dz)
                 underCable = success && cable
+                throughStation = success && station
                 inside = -1
                 return success
             }
@@ -81,7 +91,8 @@ internal class BridgePass(private val alpine: Boolean = false) {
     private fun opening(bridge: RiverBridge?, cable: Boolean, x: Float, y: Float, t: Float): Boolean {
         val u = World.lerp(px, x, t)
         val v = World.lerp(py, y, t)
-        if (cable) return u > Cableway.WEST + 12f && u < Cableway.EAST - 12f && Cableway.height(u) - v in 0f..38f
+        if (cable) return CableStation.opening(u, v) ||
+            u > Cableway.WEST + 12f && u < Cableway.EAST - 12f && Cableway.height(u) - v in 0f..38f
         if (bridge == null) return AlpineRail.opening(u, v)
         return abs(u - bridge.x) < RiverBridge.TOWER_X && v < RiverBridge.BOTTOM
     }

@@ -19,6 +19,35 @@ internal object CableStation {
     private val pane = floatArrayOf(.88f, .61f, .31f, .14f)
     private val blue = floatArrayOf(.16f, .34f, .43f, 1f)
     private val light = floatArrayOf(1f, .83f, .51f, .05f)
+    private val guide = floatArrayOf(.2f, .95f, .76f, .05f)
+
+    fun opening(x: Float, y: Float): Boolean {
+        val upper = x > Cableway.MID
+        val u = if (upper) Cableway.EAST - x else x - Cableway.WEST
+        val h = y - if (upper) 753f else 256f
+        return u in 1.56f..9.34f && h > deck(upper) && h < 1.98f
+    }
+
+    private fun pit(upper: Boolean) = if (upper) -14.1f else -8.7f
+    private fun deck(upper: Boolean) = if (upper) -8.7f else -6.0f
+
+    /** Uvnitř střechy je místo na průlet. U je vzdálenost od kotvy k protější stanici. */
+    fun hit(u: Float, h: Float, v: Float, radius: Float, upper: Boolean): Boolean {
+        val r = radius
+        if (abs(u) > 12f + r || v > 12f + r || h > 6f + r || h < -28f - r) return false
+        val roof = 5.94f - .21f * v
+        if ((u <= 3.4f + r || v >= 1.5f - r) && h >= roof - .6f - r && h <= roof + r) return true
+        if (u <= -.49f + r && u >= -11.2f - r && v < 11f + r && h <= roof + r) return true
+        if (h <= pit(upper) + r && v <= 11.5f + r && abs(u) < 11.5f + r) return true
+        val deck = deck(upper)
+        if (h <= deck + r && u <= 10.7f + r &&
+            (v < 4.92f + r || abs(v - 10.14f) < .96f + r)) return true
+        if (h <= deck + 4.94f + r && u <= 6.43f + r && v <= 3.93f + r) return true
+        if (abs(v - 10.14f) <= .85f + r && h >= 1.98f - r && h <= 3.32f + r) return true
+        if (abs(v - 10.14f) <= .48f + r && h <= 2.35f + r &&
+            (abs(u - 1.1f) <= .46f + r || abs(u - 9.8f) <= .46f + r)) return true
+        return u < .31f + r && abs(v - 7f) <= .86f + r && abs(h) <= .66f + r
+    }
 
     fun add(m: MeshBuilder, x: Float, y: Float, z: Float, upper: Boolean) {
         val d = if (upper) -1f else 1f
@@ -48,8 +77,8 @@ internal object CableStation {
 
         // Kabina může přečnívat dovnitř o 2,8 m, když je vozík ještě před hranou stavby.
         // Na horní stanici je proto dno obou šachet níž než postranní nástupiště.
-        val pit = if (upper) -14.1f else -8.7f
-        val deck = if (upper) -8.7f else -6.0f
+        val pit = pit(upper)
+        val deck = deck(upper)
         block(-11f, 10.9f, -28f, pit-4.1f, -11f, 11f, rock)
         block(-10.8f, 10.7f, pit-4.1f, pit-.9f, -10.8f, 10.8f, oak)
         block(-11.5f, 11.4f, pit-.9f, pit-.24f, -11.5f, 11.5f, ashlar, true)
@@ -90,6 +119,10 @@ internal object CableStation {
                 block(u-.46f, u+.46f, deck, 2.35f, edge-.48f, edge+.48f, paint)
                 side(s*10.69f, u-.46f, u+.46f, deck+1.05f, deck+1.64f, ivory)
             }
+            // Osvětlená hrana průchodu mezi posledním sloupem a výpravnou.
+            side(s*10.72f, 9.35f, 9.57f, deck+.12f, deck+5.25f, guide)
+            side(s*4.96f, 6.60f, 9.25f, deck-.18f, deck-.02f, guide)
+            side(s*3.59f, 5.63f, 5.86f, deck+.12f, deck+4.49f, guide)
             block(-11.5f, 11.5f, 1.98f, 3.32f, edge-.85f, edge+.85f, paint, true)
             side(s*11.06f, -11.48f, 11.48f, 2.26f, 2.58f, ivory)
             side(s*11.03f, -10.7f, -.9f, deck-.23f, deck+.18f, oak)

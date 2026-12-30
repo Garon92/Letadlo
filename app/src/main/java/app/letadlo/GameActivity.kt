@@ -63,6 +63,7 @@ class GameActivity : Activity(), GameRenderer.Listener {
 
     private var overlay = Overlay.NONE
     private var freeFlight = false
+    private var alternate = false
     private var knowsControls = false
     private var started = false
     private var resumed = false
@@ -244,7 +245,7 @@ class GameActivity : Activity(), GameRenderer.Listener {
         hudMap.text = "${map.title} · ${aircraft.title}"
 
         if (freeFlight) findViewById<View>(R.id.scorePanel).visibility = View.GONE
-        val alternate = freeFlight && intent.getBooleanExtra(EXTRA_ALTERNATE, false)
+        alternate = freeFlight && intent.getBooleanExtra(EXTRA_ALTERNATE, false)
         renderer = GameRenderer(map, aircraft, tilt, this, freeFlight, alternate)
         miniMap.setRange(renderer.mapRange)
         renderer.paused = true
@@ -1249,6 +1250,8 @@ class GameActivity : Activity(), GameRenderer.Listener {
                     else -> "Drž výšku a leť podél modré stopy."
                 }
             }
+            alternate && aircraft.drone && map == MapType.MOUNTAINS && s.airTime < 4f ->
+                "Miř mezi světla ve stanici."
             freeFlight && aircraft == AircraftType.FIGHTER && s.airTime < 4f && knowsControls ->
                 if (renderer.flight.airBrakeInput) null else "Pro těsnější zatáčku podrž brzdu vpravo."
             freeFlight -> if (s.airTime >= 3f) null else if (knowsControls) {

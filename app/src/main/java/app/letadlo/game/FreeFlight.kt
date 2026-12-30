@@ -35,6 +35,7 @@ internal fun freeStartName(map: MapType, aircraft: AircraftType, alternate: Bool
         else -> "Mezi větrníky"
     }
     MapType.MOUNTAINS -> when {
+        alternate && aircraft.drone -> "Noční lanovka"
         alternate -> "Polární záře"
         aircraft == AircraftType.SPORT -> "Pod viaduktem"
         aircraft.drone -> "Za expresem"
@@ -79,7 +80,10 @@ internal fun FlightModel.startFreeFlight(alternate: Boolean = false) {
                 val height = if (type == AircraftType.FIGHTER) 148f else 105f
                 placeInAir(6435f, height, z, 0f, speed)
             }
-            MapType.MOUNTAINS -> placeInAir(0f, 930f, -3120f, 0f, speed)
+            MapType.MOUNTAINS -> if (type.drone) {
+                placeInAir(Cableway.EAST - 7.9f, Cableway.height(Cableway.EAST) - 5.4f,
+                    Cableway.Z + speed * 6f, 0f, speed)
+            } else placeInAir(0f, 930f, -3120f, 0f, speed)
             MapType.CANYONS -> if (type == AircraftType.AIRLINER) {
                 startFinalApproach()
             } else placeInAir(Canyon.axis(-5700f) - 730f, Canyon.CLEAR + 20f, -5700f, 0.56f, speed)
