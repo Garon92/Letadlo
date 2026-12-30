@@ -11,6 +11,8 @@ object Shaders {
     const val MODE_DECAL = 6
     const val MODE_GLOW = 7
     const val MODE_CLOUD = 8
+    const val CLOUD_EDGE = .93f
+    const val CLOUD_MIN_RANGE = 300f
 
     // Přízemní opar města: v jaké výšce nad ulicí z něj věže vystupují a jak moc jsou na konci
     // dohledu modré. Detailní město i vzdálená silueta (Backdrop) ho musí mít stejný, jinak by
@@ -451,8 +453,6 @@ object Shaders {
             float up = clamp((vWorld.y - uCamPos.y) / max(dist, 1.0), 0.0, 1.0);
             float rise = up / (0.18 + 0.82 * up);
             float blue = max(uAloft.a * rise, uCityHaze * smoothstep(${HAZE_FROM}, ${HAZE_TO}, vWorld.y - uCity.w));
-            // Oblačnost na konci dohledu splyne s oblohou i při pohledu vzhůru.
-            if (uMode == ${MODE_CLOUD} && uWeather >= 2) blue = rise;
             vec3 mist = mix(uSkyColor, mix(uFogColor, uAloft.rgb, blue), haze);
             return mix(c, mist, mix(haze, smoothstep(uFog.x, uFog.y, dist), 0.6));
         }
@@ -522,7 +522,12 @@ object Shaders {
                 vec3 cloud = vColor.rgb * (uAmbSky * 0.93 + uLightColor * light);
                 // V těsné blízkosti plášť z obou stran zanikne v barvě oparu.
                 float fog = max(smoothstep(0.0, 0.64, uCloudMix), 1.0 - smoothstep(2.0, 23.0, dist));
-                fragColor = vec4(mix(applyFog(cloud, dist), uFogColor, fog), 1.0);
+                // Modrá barva oparu by na světlém pozadí vyřízla ostré skvrny.
+                // Vzdálené okraje mizí dřív než osvětlené jádro. Průlet uvnitř zůstane plný.
+                float range = dist / max($CLOUD_MIN_RANGE, uFog.y);
+                float fade = smoothstep(0.20, $CLOUD_EDGE, range + 0.13 * rim * rim * smoothstep(0.20, 0.6, range));
+                float haze = 0.32 * smoothstep(0.04, 0.77, range);
+                fragColor = vec4(mix(cloud, uFogColor, max(fog, haze)), 1.0 - fade);
                 return;
             }
             float sun = visibility(dist);

@@ -274,11 +274,10 @@ class ChunkManager(private val world: World, radius: Int) {
         }
     }
 
-    fun drawClouds(camX: Float, camZ: Float, frustum: FloatArray, maxDist: Float) {
-        val limit = reachSquared(maxDist)
+    fun drawClouds(camX: Float, camY: Float, camZ: Float, frustum: FloatArray, maxDist: Float) {
         for (c in loaded.values) {
             val bounds = c.cloudsBox ?: continue
-            if (distanceSquared(c, camX, camZ) <= limit && bounds.visible(frustum)) c.clouds.draw()
+            if (bounds.within(camX, camY, camZ, maxDist) && bounds.visible(frustum)) c.clouds.draw()
         }
     }
 

@@ -2265,7 +2265,8 @@ class GameRenderer(
         System.arraycopy(view, 0, viewRot, 0, 16)
         viewRot[12] = 0f; viewRot[13] = 0f; viewRot[14] = 0f
         Matrix.multiplyMM(skyVP, 0, proj, 0, viewRot, 0)
-        Matrix.invertM(invSky, 0, skyVP, 0)
+        val deepMist = cloudK >= .995f
+        if (!deepMist) Matrix.invertM(invSky, 0, skyVP, 0)
 
         // svět
         val p = worldProg
@@ -2308,17 +2309,6 @@ class GameRenderer(
         far.drawTowers(camX, camZ, frustum, maxDist)
         drawLandmarks(maxDist)
         if (abs(camX) < maxDist + 400f && abs(camZ) < maxDist + 1900f) airport.draw()
-        p.set("uMode", Shaders.MODE_CLOUD)
-        p.set("uCloudMix", cloudK)
-        val cloudDepth = if (vm == 0 && orbit == null && flight.phase != FlightPhase.CRASHED) {
-            val behind = craftDistance + chase.distance * 0.85f
-            // Mez v normalizované hloubce podle stejné projekce jako letadlo.
-            -proj[10] + proj[14] / behind
-        } else 0f
-        p.set("uCloudDepth", cloudDepth)
-        chunks.drawClouds(camX, camZ, frustum, maxDist)
-        far.drawClouds(camX, camZ, frustum, maxDist)
-
         water?.let {
             p.set("uMode", Shaders.MODE_WATER)
             Matrix.setIdentityM(model, 0)
@@ -2365,32 +2355,56 @@ class GameRenderer(
             applySpot(p)
         }
 
-        // Až po neprůhledné geometrii: vrcholy oblohy leží v hloubce 1, takže
-        // GL_LEQUAL vynechá výpočet mraků tam, kde už je terén nebo letadlo.
         GLES30.glDepthMask(false)
-        skyProg.use()
-        skyProg.setMatrix("uInvViewProj", invSky)
-        val l = sk.dir
-        skyProg.set("uSunDir", l[0], l[1], l[2])
-        skyProg.set("uFogColor", fog[0], fog[1], fog[2])
-        setSkyColor(skyProg, "uZenith", sk.zenith)
-        // V mraku nebo při srážkách mizí měsíc, slunce i vysoká oblačnost.
-        skyProg.set("uNight", sk.nightK)
-        skyProg.set("uClarity", if (tod == 3) 0f else 1f - cloudK)
-        skyProg.set("uSunColor", sk.sunColor[0], sk.sunColor[1], sk.sunColor[2])
-        skyProg.set("uHalo", sk.halo)
-        skyProg.set("uTime", time)
-        skyProg.set("uWeather", tod)
-        skyProg.set("uAlpine", if (snowing) 1f else 0f)
-        skyProg.set("uCamPos", camX, camY, camZ)
-        GLES30.glBindVertexArray(skyVao)
-        GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, 3)
-        backdrop.draw(skyVP, camX, camY, camZ, curFogEnd, fogEnd, camY - horizon,
-            sk.dir, fog, sk.zenith, sk.skyColor, sk.light,
-            if (tod == 3) 0f else 1f - cloudK)
-        p.use()
+        // V hustém oblaku už pozadí vyplnil glClear barvou mlhy.
+        if (!deepMist) {
+            // Až po neprůhledné geometrii: vrcholy oblohy leží v hloubce 1, takže
+            // GL_LEQUAL vynechá výpočet mraků tam, kde už je terén nebo letadlo.
+            skyProg.use()
+            skyProg.setMatrix("uInvViewProj", invSky)
+            val l = sk.dir
+            skyProg.set("uSunDir", l[0], l[1], l[2])
+            skyProg.set("uFogColor", fog[0], fog[1], fog[2])
+            setSkyColor(skyProg, "uZenith", sk.zenith)
+            // V mraku nebo při srážkách mizí měsíc, slunce i vysoká oblačnost.
+            skyProg.set("uNight", sk.nightK)
+            skyProg.set("uClarity", if (tod == 3) 0f else 1f - cloudK)
+            skyProg.set("uSunColor", sk.sunColor[0], sk.sunColor[1], sk.sunColor[2])
+            skyProg.set("uHalo", sk.halo)
+            skyProg.set("uTime", time)
+            skyProg.set("uWeather", tod)
+            skyProg.set("uAlpine", if (snowing) 1f else 0f)
+            skyProg.set("uCamPos", camX, camY, camZ)
+            GLES30.glBindVertexArray(skyVao)
+            GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, 3)
+            backdrop.draw(skyVP, camX, camY, camZ, curFogEnd, fogEnd, camY - horizon,
+                sk.dir, fog, sk.zenith, sk.skyColor, sk.light,
+                if (tod == 3) 0f else 1f - cloudK)
+            p.use()
+        }
         GLES30.glEnable(GLES30.GL_BLEND)
         GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
+
+        if (!deepMist) {
+            // V dálce prosvítá skutečná obloha včetně záře a vysokých mraků.
+            // Hloubka dál chrání přístroje, světla a kouř za blízkým mrakem.
+            p.setMatrix("uModel", identity)
+            GLES30.glDepthMask(true)
+            if (cloudK == 0f) GLES30.glEnable(GLES30.GL_CULL_FACE)
+            p.set("uMode", Shaders.MODE_CLOUD)
+            p.set("uCloudMix", cloudK)
+            val cloudDepth = if (vm == 0 && orbit == null && flight.phase != FlightPhase.CRASHED) {
+                val behind = craftDistance + chase.distance * 0.85f
+                // Mez v normalizované hloubce podle stejné projekce jako letadlo.
+                -proj[10] + proj[14] / behind
+            } else 0f
+            p.set("uCloudDepth", cloudDepth)
+            val range = max(Shaders.CLOUD_MIN_RANGE, curFogEnd) * Shaders.CLOUD_EDGE
+            chunks.drawClouds(camX, camY, camZ, frustum, range)
+            far.drawClouds(camX, camY, camZ, frustum, range)
+            if (cloudK == 0f) GLES30.glDisable(GLES30.GL_CULL_FACE)
+            GLES30.glDepthMask(false)
+        }
 
         // Průsvitné listy až po obloze. Model je stále ve stejné soustavě jako trup.
         p.set("uMode", Shaders.MODE_DECAL)

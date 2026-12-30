@@ -369,8 +369,9 @@ internal class FarTerrain(private val world: World) {
         }
     }
 
-    fun drawClouds(camX: Float, camZ: Float, frustum: FloatArray, maxDist: Float) {
-        visibleTiles(camX, camZ, frustum, maxDist, { it.cloudBounds }) { t ->
+    fun drawClouds(camX: Float, camY: Float, camZ: Float, frustum: FloatArray, maxDist: Float) {
+        visibleTiles(camX, camZ, frustum, maxDist + World.CHUNK, { it.cloudBounds }) { t ->
+            if (t.cloudBounds?.within(camX, camY, camZ, maxDist) != true) return@visibleTiles
             runs(t.open) { from, to ->
                 t.clouds.draw(t.cloudStart[from], t.cloudStart[to] - t.cloudStart[from])
             }

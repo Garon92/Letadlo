@@ -19,6 +19,10 @@ class MeshBoundsTest {
         assertEquals(-219f, box.maxY, 0f)
         assertEquals(-901f, box.minZ, 0f)
         assertEquals(-619f, box.maxZ, 0f)
+        assertTrue(box.within(600f, -250f, -800f, 0f))
+        assertTrue(box.within(597f, -215f, -700f, 5f))
+        assertFalse(box.within(597f, -215f, -700f, 4.9f))
+        assertFalse(box.within(601f, 1000f, -800f, 1200f))
     }
 
     @Test

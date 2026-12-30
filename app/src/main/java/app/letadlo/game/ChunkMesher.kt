@@ -25,6 +25,14 @@ internal class MeshBounds private constructor(
     val minX: Float, val minY: Float, val minZ: Float,
     val maxX: Float, val maxY: Float, val maxZ: Float,
 ) {
+    /** Nejbližší bod sítě může být přes hranici chunku i vysoko nad kamerou. */
+    fun within(x: Float, y: Float, z: Float, range: Float): Boolean {
+        val dx = x - x.coerceIn(minX, maxX)
+        val dy = y - y.coerceIn(minY, maxY)
+        val dz = z - z.coerceIn(minZ, maxZ)
+        return dx * dx + dy * dy + dz * dz <= range * range
+    }
+
     companion object {
         fun of(mesh: MeshData): MeshBounds? {
             if (mesh.isEmpty) return null
