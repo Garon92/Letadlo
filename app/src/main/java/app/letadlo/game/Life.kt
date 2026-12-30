@@ -23,6 +23,9 @@ class Agent(val car: Boolean, val variant: Int) {
     var alongX = true
     // Přiřazení ulice při vzniku auta, i když ještě není na mostě.
     var bridge: RiverBridge? = null
+    // Střed naposledy ověřeného volného okolí v ulici.
+    internal var clearX = Float.POSITIVE_INFINITY
+    internal var clearZ = 0f
     var turn = 0f
     var turnX = 0f
     var turnZ = 0f
@@ -80,6 +83,10 @@ class Life(private val world: World, seed: Long = 7L) {
         const val CAR_VARIANTS = 7
         const val PERSON_VARIANTS = 6
         private const val AGENT_RANGE = 950f
+        private const val STREET_END = World.CITY_ROAD_RADIUS - 40f
+        private const val BANK = 190f
+        private const val CLEAR = 24f
+        private const val GUARD = CLEAR + 1f
         private const val LANE = World.ROAD / 4f
         private const val G = 9.81f
         private const val ESCAPE_TIME = 10f
@@ -115,9 +122,24 @@ class Life(private val world: World, seed: Long = 7L) {
     private fun cityNear(camX: Float, camZ: Float) =
         world.hasCity && world.distToCity(camX, camZ) < World.CITY_ROAD_RADIUS + AGENT_RANGE + 200f
 
-    private fun onCityStreets(x: Float, z: Float, bridge: RiverBridge? = null): Boolean =
-        world.distToCity(x, z) < World.CITY_ROAD_RADIUS - 40f &&
-            (bridge != null || abs(x - World.riverX(z)) > 190f) && world.airportWeight(x, z) <= 0f
+    private fun onCityStreets(x: Float, z: Float, bridge: RiverBridge? = null, a: Agent? = null): Boolean {
+        if (a != null && abs(x - a.clearX) + abs(z - a.clearZ) <= CLEAR) return true
+        val city = world.distToCity(x, z)
+        if (city >= STREET_END) return false
+        val bank = if (bridge == null) abs(x - World.riverX(z)) else Float.POSITIVE_INFINITY
+        if (bank <= BANK) return false
+
+        // Vzdálenost od středu i odstup od řeky se změní nejvýš o |dx| + |dz|.
+        // Max. sklon World.riverX je 700/1700 + 300/650 < 1. U letiště ověříme
+        // bod čtverce nejbližší k počátku. Jeden metr navíc pokryje zaokrouhlení.
+        if (a != null && city < STREET_END - GUARD && bank > BANK + GUARD &&
+            world.airportWeight((abs(x) - GUARD).coerceAtLeast(0f), (abs(z) - GUARD).coerceAtLeast(0f)) <= 0f) {
+            a.clearX = x
+            a.clearZ = z
+            return true
+        }
+        return world.airportWeight(x, z) <= 0f
+    }
 
     private fun updateAgents(list: Array<Agent>, dt: Float, camX: Float, camZ: Float) {
         var spawns = 0
@@ -229,6 +251,7 @@ class Life(private val world: World, seed: Long = 7L) {
     private fun reset(a: Agent) {
         a.active = true
         a.state = Agent.NORMAL
+        a.clearX = Float.POSITIVE_INFINITY
         a.yaw = Rot.yawFor(a.dirX, a.dirZ)
         a.pitch = 0f
         a.roll = 0f
@@ -242,7 +265,7 @@ class Life(private val world: World, seed: Long = 7L) {
         val nx = a.x + a.dirX * a.speed * dt
         val nz = a.z + a.dirZ * a.speed * dt
         if (a.turn == 0f) {
-            if (onCityStreets(nx + a.dirX * 12f, nz + a.dirZ * 12f, a.bridge)) {
+            if (onCityStreets(nx + a.dirX * 12f, nz + a.dirZ * 12f, a.bridge, a)) {
                 a.x = nx
                 a.z = nz
                 a.y = roadHeight(nx, a.bridge)
@@ -265,26 +288,27 @@ class Life(private val world: World, seed: Long = 7L) {
         }
     }
 
+    private fun reversePerson(a: Agent) {
+        a.dirX = -a.dirX
+        a.dirZ = -a.dirZ
+        a.yaw = Rot.yawFor(a.dirX, a.dirZ)
+    }
+
     private fun walkPerson(a: Agent, dt: Float) {
         a.walk += dt * a.speed * 4f
-        if (rnd.nextFloat() < dt * 0.04f) {
-            a.dirX = -a.dirX
-            a.dirZ = -a.dirZ
-        }
+        if (rnd.nextFloat() < dt * 0.04f) reversePerson(a)
         val nx = a.x + a.dirX * a.speed * dt
         val nz = a.z + a.dirZ * a.speed * dt
         val city = world.hasCity && abs(a.y - World.CITY_HEIGHT) < 0.01f
-        val ok = if (city) onCityStreets(nx, nz) else world.inVillage(nx, nz, 0f)
+        val ok = if (city) onCityStreets(nx, nz, a = a) else world.inVillage(nx, nz, 0f)
         val ground = if (city || !ok) World.CITY_HEIGHT else world.groundHeight(nx, nz)
         if (!ok || ground < World.SEA_LEVEL + 0.5f) {
-            a.dirX = -a.dirX
-            a.dirZ = -a.dirZ
+            reversePerson(a)
         } else {
             a.x = nx
             a.z = nz
             a.y = ground
         }
-        a.yaw = Rot.yawFor(a.dirX, a.dirZ)
     }
 
     private fun fly(a: Agent, dt: Float) {

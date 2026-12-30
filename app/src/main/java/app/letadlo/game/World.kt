@@ -255,7 +255,7 @@ class World(val map: MapType) {
         val fz = z / CELL - gz
         val ix = gx.toInt()
         val iz = gz.toInt()
-        val c = cache[key(Math.floorDiv(ix, CELLS), Math.floorDiv(iz, CELLS))]
+        val c = cachedContent(Math.floorDiv(ix, CELLS), Math.floorDiv(iz, CELLS))
         if (c != null) {
             val li = ix - c.cx * CELLS
             val lj = iz - c.cz * CELLS
@@ -365,17 +365,22 @@ class World(val map: MapType) {
 
     // ------------------------------------------------------------------ chunky
 
+    // Long.hashCode kombinuje obě poloviny přes XOR. Bez promíchání by celé
+    // úhlopříčky mapy skončily v jediném koši. Liché násobky zachovají jedinečnost
+    // obou souřadnic i při přetečení. Ostatní uživatelé key dál čtou původní x a z.
+    private fun cacheKey(cx: Int, cz: Int) = key(cx * 73856093, cz * 19349663)
+
     fun content(cx: Int, cz: Int): ChunkContent {
-        val k = key(cx, cz)
+        val k = cacheKey(cx, cz)
         cache[k]?.let { return it }
         val c = generate(cx, cz)
         return cache.putIfAbsent(k, c) ?: c
     }
 
-    fun hasContent(cx: Int, cz: Int): Boolean = cache.containsKey(key(cx, cz))
+    fun hasContent(cx: Int, cz: Int): Boolean = cachedContent(cx, cz) != null
 
     /** Obsah chunku jen pokud už je spočítaný (nic negeneruje). */
-    fun cachedContent(cx: Int, cz: Int): ChunkContent? = cache[key(cx, cz)]
+    fun cachedContent(cx: Int, cz: Int): ChunkContent? = cache[cacheKey(cx, cz)]
 
     private val archCache = ConcurrentHashMap<Long, List<Arch>>()
 
