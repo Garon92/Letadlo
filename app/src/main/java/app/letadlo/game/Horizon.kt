@@ -24,7 +24,13 @@ internal class Horizon(private val fighter: Boolean) {
 
     /** Překrytí okraje během načítání. Nemění dohled, podle kterého se objednává krajina. */
     fun visible(dt: Float, detail: Float, available: Float, fog: Float): Float {
-        val cap = if (available < detail * .94f) max(available, 2f * World.CHUNK) else Float.POSITIVE_INFINITY
+        // Při rychlém otočení do méně načteného směru uzavřít výhled hned.
+        // Podrobné okolí má vlastní pokrytí, pro vzdálené dlaždice necháme rezervu na pohyb.
+        val cap = when {
+            available < detail -> max(available, 100f)
+            fog > detail -> max(detail, available - 150f)
+            else -> Float.POSITIVE_INFINITY
+        }
         opening = min(cap, opening + 2600f * dt)
         if (opening >= fog && cap.isInfinite()) opening = Float.POSITIVE_INFINITY
         return min(fog, opening)

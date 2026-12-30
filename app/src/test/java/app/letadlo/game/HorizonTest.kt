@@ -7,6 +7,19 @@ class HorizonTest {
     private val terrain = Horizon(fighter = false)
     private val near = 3328f
 
+    @Test fun smallInitialCoverageDoesNotRevealTheEdgeOfAnEmptyMountainTile() {
+        assertEquals(650f, terrain.visible(.02f, near, 650f, near), 0f)
+        assertEquals(702f, terrain.visible(.02f, near, near, near), .01f)
+    }
+
+    @Test fun turningBehindThePlaneImmediatelyHidesMissingFarTiles() {
+        val jet = Horizon(fighter = true)
+        assertEquals(10350f, jet.visible(.02f, near, 10500f, 10350f), 0f)
+        assertEquals(4350f, jet.visible(.02f, near, 4500f, 10350f), 0f)
+        assertEquals(4402f, jet.visible(.02f, near, 10500f, 9000f), .01f)
+        assertEquals(near, jet.visible(.02f, near, near, 8500f), 0f)
+    }
+
     @Test fun startupMaskOpensSmoothlyWithoutShorteningTheStreamingRange() {
         val jet = Horizon(fighter = true)
         assertEquals(1500f, jet.visible(.02f, near, 1500f, near), 0f)

@@ -858,8 +858,12 @@ class GameRenderer(
             combat.booms = 0
         }
         chunks.update(camX, camZ)
+        if (far.range > 0f) {
+            far.setView(-view[2], -view[10], TerrainView.halfCosine(proj[0], proj[5], view[6]))
+        }
         far.update(camX, camZ, chunks)
-        val coverage = if (far.reach >= detail) far.reach else max(far.reach, chunks.coverage(camX, camZ))
+        val coverage = if (far.reach >= detail) far.reach
+            else max(far.reach, min(detail, chunks.coverage(camX, camZ)))
         curFogEnd = terrainHorizon.visible(frameDt, detail, coverage, curFogEnd)
         curFogStart = min(curFogStart, curFogEnd * .28f)
         refreshCaches()

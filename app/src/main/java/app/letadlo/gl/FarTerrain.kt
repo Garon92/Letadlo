@@ -72,10 +72,17 @@ internal class FarTerrain(private val world: World) {
     private var scannedRange = 0f
     private var scanX = 0f
     private var scanZ = 0f
+    private var scanReach = 0f
+    private val view = TerrainView()
+    private var incomplete = true
     private val preloadRange get() = range + 700f
     private val keepRange get() = preloadRange + FarMesher.SIZE * 0.6f
 
     val busy: Boolean get() = pending.isNotEmpty() || damaged.isNotEmpty() || retired.isNotEmpty() || range != scannedRange
+
+    fun setView(forwardX: Float, forwardZ: Float, halfCos: Float) {
+        if (view.set(forwardX, forwardZ, halfCos) && incomplete && range > 0f) scannedRange = -1f
+    }
 
     /** Po ztrátě GL kontextu jsou všechny buffery neplatné – jen je zapomeneme. */
     fun onContextCreated(x: Float, z: Float, heading: Float) {
@@ -87,6 +94,7 @@ internal class FarTerrain(private val world: World) {
         ready = ConcurrentLinkedQueue()
         reach = 0f
         coveredVersion = -1
+        incomplete = true
         scannedRange = 0f
         if (range <= 0f) return
 
@@ -94,14 +102,14 @@ internal class FarTerrain(private val world: World) {
         // připraví okolí letadla. Upřednostníme výhled před nosem.
         val tx = Math.floorDiv(World.chunkOf(x), FarMesher.TILE)
         val tz = Math.floorDiv(World.chunkOf(z), FarMesher.TILE)
-        val aheadX = x + kotlin.math.sin(heading) * 1100f
-        val aheadZ = z - kotlin.math.cos(heading) * 1100f
+        val aheadX = x + kotlin.math.sin(heading) * 1750f
+        val aheadZ = z - kotlin.math.cos(heading) * 1750f
         order(tx, tz)
         for (i in 1..8) {
             var nearest = Float.MAX_VALUE
             var nextX = tx
             var nextZ = tz
-            for (cz in tz - 1..tz + 1) for (cx in tx - 1..tx + 1) {
+            for (cz in tz - 2..tz + 2) for (cx in tx - 2..tx + 2) {
                 if (pending.containsKey(World.key(cx, cz))) continue
                 val d = distance(cx, cz, aheadX, aheadZ)
                 if (d < nearest) {
@@ -171,11 +179,16 @@ internal class FarTerrain(private val world: World) {
             changed = true
         }
 
-        // S plnou frontou se pokrytí změní až po převzetí výsledku nebo pohybu kamery.
+        // S plnou frontou se pokrytí změní až po převzetí výsledku nebo pohybu či otočení kamery.
         val dx = camX - scanX
         val dz = camZ - scanZ
         if (range != scannedRange || dx * dx + dz * dz >= 120f * 120f) {
             scan(camX, camZ)
+            scanReach = reach
+        } else if (scanReach < range) {
+            // Mezi dvěma kontrolami se nejbližší prázdné místo může přiblížit
+            // nejvýš o délku pohybu kamery, a to i při letu pozpátku.
+            reach = max(0f, scanReach - sqrt(dx * dx + dz * dz))
         }
 
         if (retired.isNotEmpty()) releaseRetired()
@@ -201,6 +214,7 @@ internal class FarTerrain(private val world: World) {
         val tz = Math.floorDiv(World.chunkOf(camZ), FarMesher.TILE)
         val want = preloadRange
         reach = range
+        incomplete = false
         scannedRange = range
         if (range > 0f) {
             val r = (want / FarMesher.SIZE).toInt() + 1
@@ -212,9 +226,16 @@ internal class FarTerrain(private val world: World) {
                 if (d > want) continue
                 val key = World.key(tx + dx, tz + dz)
                 if (loaded.containsKey(key)) continue
-                reach = min(reach, d)
-                if (d < best && !pending.containsKey(key)) {
-                    best = d
+                incomplete = true
+                val ahead = view.includes(
+                    (tx + dx + .5f) * FarMesher.SIZE - camX,
+                    (tz + dz + .5f) * FarMesher.SIZE - camZ,
+                )
+                // Mezery za zády nezacloní obzor. Blízké okolí doplňujeme i před otočením.
+                if (ahead) reach = min(reach, d)
+                val priority = if (ahead) d else d * 1.65f + 3800f
+                if (priority < best && !pending.containsKey(key)) {
+                    best = priority
                     bestX = tx + dx
                     bestZ = tz + dz
                 }
