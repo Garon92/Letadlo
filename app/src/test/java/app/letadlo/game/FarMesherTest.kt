@@ -2,11 +2,30 @@ package app.letadlo.game
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Assert.assertArrayEquals
 import org.junit.Test
 
 /** Hrubá krajina za dohledem podrobných chunků musí ležet přesně tam, kde ten podrobný terén. */
 class FarMesherTest {
     private val stride = MeshBuilder.STRIDE
+
+    @Test
+    fun damagedSkylineMatchesAFullRebuildAcrossSeveralBlocks() {
+        val w = World(MapType.CITY)
+        val before = FarMesher.build(w, 0, -3)
+        for (z in -11..-9) for (x in 0..2) {
+            val b = w.content(x, z).buildings.first { it.maxY - World.CITY_HEIGHT >= 35f }
+            w.damage((b.minX + b.maxX) / 2f, b.maxY - 1f, (b.minZ + b.maxZ) / 2f, 1f)
+        }
+        val update = FarMesher.buildTowers(w, 0, -3)
+        val full = FarMesher.build(w, 0, -3)
+        assertTrue(update.mesh.indexCount < before.towers.indexCount)
+        assertArrayEquals(full.towerStart, update.starts)
+        assertArrayEquals(full.towers.vertices, update.mesh.vertices, 0f)
+        assertArrayEquals(full.towers.indices, update.mesh.indices)
+        assertArrayEquals(before.terrain.vertices, full.terrain.vertices, 0f)
+        assertArrayEquals(before.clouds.vertices, full.clouds.vertices, 0f)
+    }
 
     @Test
     fun terrainMatchesTheWorldAndEveryChunkHasItsOwnPart() {

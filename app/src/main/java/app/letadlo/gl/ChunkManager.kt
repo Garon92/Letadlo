@@ -285,7 +285,8 @@ class ChunkManager(private val world: World, radius: Int) {
     /** Znovu postaví sítě chunku (např. po zničení budov). */
     fun rebuild(cx: Int, cz: Int) {
         val k = World.key(cx, cz)
-        if (!loaded.containsKey(k) || executor.isShutdown) return
+        // Zásah mezi vygenerováním objektů a prvním uploadem musí také zneplatnit starou síť.
+        if (executor.isShutdown || (!loaded.containsKey(k) && !pending.containsKey(k))) return
         order(cx, cz, k)
     }
 

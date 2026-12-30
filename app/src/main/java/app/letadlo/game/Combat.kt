@@ -129,7 +129,7 @@ class Combat(private val world: World, private val life: Life, seed: Long = 11L)
     val scorches = ArrayList<MeshData>()
 
     /** Chunky s nově zničenými budovami – renderer je přestaví. */
-    val dirtyChunks = ArrayList<Long>()
+    val dirtyChunks = linkedSetOf<Long>()
 
     /** Výbuchy od posledního přečtení (x, y, z, poloměr) – čtou je mise. */
     val recentExplosions = ArrayList<FloatArray>()

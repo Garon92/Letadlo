@@ -2,6 +2,9 @@ package app.letadlo.game
 
 import kotlin.math.sqrt
 
+/** Po zásahu se mění jen městské věže, terén i obloha zůstávají na GPU. */
+internal class FarTowers(val mesh: MeshData, val starts: IntArray)
+
 /**
  * Dlaždice hrubé krajiny pro pohled za podrobně načtené okolí: 4 × 4 chunky s terénem po
  * 80 m, vyššími budovami města, skalními oblouky a mraky. Vše je seřazené po chuncích, aby šlo každý vynechat,
@@ -61,12 +64,23 @@ object FarMesher {
             world.groundColor(x, z, y, ny, vertices, v + 6)
         }
 
-        val towers = MeshBuilder(64)
-        val towerStart = IntArray(TILE * TILE + 1)
+        val towers = buildTowers(world, tx, tz)
         val groups = Array(TILE * TILE) { world.cloudsOf(tx * TILE + it % TILE, tz * TILE + it / TILE) }
         val cloudLod = CloudLod.FAR
         val clouds = ChunkMesher.cloudBuilder(groups.sumOf { it.size }, cloudLod)
         val cloudStart = IntArray(TILE * TILE + 1)
+        for (i in groups.indices) {
+            for (c in groups[i]) LandscapeMeshes.cloud(clouds, c, cloudLod)
+            cloudStart[i + 1] = clouds.indexCount
+        }
+        return FarTile(
+            tx, tz, grid.finish(vertices), towers.mesh, towers.starts, clouds.build(), cloudStart,
+        )
+    }
+
+    internal fun buildTowers(world: World, tx: Int, tz: Int): FarTowers {
+        val towers = MeshBuilder(64)
+        val towerStart = IntArray(TILE * TILE + 1)
         for (cj in 0 until TILE) for (ci in 0 until TILE) {
             val cx = tx * TILE + ci
             val cz = tz * TILE + cj
@@ -76,15 +90,9 @@ object FarMesher {
             if (world.map == MapType.CANYONS) for (a in Canyon.arches(cx, cz)) {
                 Canyon.addArch(towers, a)
             }
-            for (c in groups[cj * TILE + ci]) {
-                LandscapeMeshes.cloud(clouds, c, cloudLod)
-            }
             towerStart[cj * TILE + ci + 1] = towers.indexCount
-            cloudStart[cj * TILE + ci + 1] = clouds.indexCount
         }
-        return FarTile(
-            tx, tz, grid.finish(vertices), towers.build(), towerStart, clouds.build(), cloudStart,
-        )
+        return FarTowers(towers.build(), towerStart)
     }
 
     /** Zjednodušený dům: jen stěny (okna podle průhlednosti doplní shader) a střecha. */
