@@ -66,7 +66,21 @@ class House(
 class DamageReport(val chunks: List<Long>, val fires: List<FloatArray>, val anything: Boolean)
 
 /** Jeden „chuchvalec" mraku (zploštělá koule). */
-class Cloud(val x: Float, val y: Float, val z: Float, val rx: Float, val ry: Float, val shade: Float)
+class Cloud(val x: Float, val y: Float, val z: Float, val rx: Float, val ry: Float, val shade: Float) {
+    /** Mlha v měkké vrstvě okolo kupy. Na zaoblené základně přechází do spodního oblouku. */
+    fun mistAt(px: Float, py: Float, pz: Float): Float {
+        val dy = py - y
+        if (dy < -0.65f * ry || dy > 1.24f * ry) return 0f
+        val dx = px - x
+        val dz = pz - z
+        val r2 = (dx * dx + dz * dz) / (rx * rx)
+        if (r2 >= 1.5f) return 0f
+        val h = dy / ry
+        val body = 1f - r2 - h * h
+        val foot = 2f * (h + 0.37f - 0.19f * r2)
+        return World.smoothstep(-0.5f, 0.2f, min(body, foot))
+    }
+}
 
 enum class ObstacleKind { BUILDING, TREE, TURBINE, ROCK, CACTUS, BRIDGE }
 
@@ -199,16 +213,16 @@ class World(val map: MapType) {
     }
 
     private fun cityTerrainHeight(x: Float, z: Float): Float {
-        val dcx = x - CITY_X
-        val dcz = z - CITY_Z
-        val dc = sqrt(dcx * dcx + dcz * dcz)
+        val dc = distToCity(x, z)
+        val bank = smoothstep(55f, 130f, abs(x - riverX(z)))
+        // Městská rovina potřebuje jen profil řeky, oba horské šumy by měly nulovou váhu.
+        if (dc <= CITY_ROAD_RADIUS + 60f) return lerp(-7f, CITY_HEIGHT, bank)
         var h = 35f + Noise.fbm(x / 3000f, z / 3000f, 4, 41) * 60f
         // v ose přiblížení na dráhu hřebeny nestojí (sestup vede jen 3° nad terénem)
         val approach = lerp(1f, smoothstep(500f, 1600f, abs(x)), smoothstep(-500f, 1500f, z))
         h += Noise.ridged(x / 4000f, z / 4000f, 4, 43).pow(2f) * 520f * smoothstep(5000f, 12000f, dc) * approach
         h = lerp(CITY_HEIGHT, h, smoothstep(CITY_ROAD_RADIUS + 60f, CITY_ROAD_RADIUS + 1200f, dc))
-        val d = abs(x - riverX(z))
-        return lerp(-7f, h, smoothstep(55f, 130f, d))
+        return lerp(-7f, h, bank)
     }
 
     private fun countrysideHeight(x: Float, z: Float): Float {
@@ -263,10 +277,11 @@ class World(val map: MapType) {
         if (abs(x) < 240f && abs(z) < CORRIDOR_Z) return 0f // volný koridor pro vzlet
         // v poušti rostou stromy jen v pásu kolem řeky
         if (map == MapType.CANYONS) return 0.7f * Canyon.riverside(x, z)
+        if (hasCity && distToCity(x, z) < CITY_ROAD_RADIUS + 300f) return 0f
         val f = Noise.fbm(x / 1400f, z / 1400f, 3, 91)
         val wild = when (map) {
             MapType.COUNTRYSIDE -> smoothstep(0.12f, 0.22f, f)
-            MapType.CITY -> if (distToCity(x, z) < CITY_ROAD_RADIUS + 300f) return 0f else smoothstep(0.10f, 0.20f, f)
+            MapType.CITY -> smoothstep(0.10f, 0.20f, f)
             else -> smoothstep(-0.08f, 0.08f, f)
         }
         // Lesy lemují i letištní údolí. Kolem osy dráhy je stále volný pás 480 m.
@@ -277,6 +292,10 @@ class World(val map: MapType) {
     }
 
     internal fun groundColor(x: Float, z: Float, h: Float, ny: Float, out: FloatArray, o: Int) {
+        if (hasCity && abs(h - CITY_HEIGHT) < 1f && distToCity(x, z) < CITY_ROAD_RADIUS + 60f) {
+            out[o] = 0.55f; out[o + 1] = 0.55f; out[o + 2] = 0.54f; out[o + 3] = 1f
+            return
+        }
         val v = Noise.fbm(x / 350f, z / 350f, 2, 5) * 0.5f + 0.5f
         if (map == MapType.CANYONS) {
             Canyon.ground(x, z, h, ny, v, out, o)
@@ -307,18 +326,13 @@ class World(val map: MapType) {
                 g = lerp(g, 0.96f, snow)
                 b = lerp(b, 0.99f, snow)
             }
-            MapType.CITY -> {
-                if (distToCity(x, z) < CITY_ROAD_RADIUS + 60f && abs(h - CITY_HEIGHT) < 1f) {
-                    r = 0.55f; g = 0.55f; b = 0.54f
-                }
-            }
             MapType.COUNTRYSIDE -> {
                 val fields = Noise.fbm(x / 2200f, z / 2200f, 2, 77)
                 if (forest < 0.25f && ny > 0.94f && h > SEA_LEVEL + 4f && fields > -0.3f &&
                     airportWeight(x, z) <= 0f
                 ) a = 0f
             }
-            MapType.CANYONS -> Unit
+            MapType.CITY, MapType.CANYONS -> Unit
         }
 
         // písek u vody, dno pod vodou
@@ -413,7 +427,7 @@ class World(val map: MapType) {
         val houses = ArrayList<House>()
         val clouds = ArrayList<Cloud>()
         if (hasCity) placeCity(cx, cz, heights, buildings, trees, houses)
-        placeVillages(cx, cz, houses)
+        placeVillages(cx, cz, hb, houses)
         placeTrees(cx, cz, heights, normals, trees)
         placeClouds(cx, cz, clouds)
         val turbines = ArrayList<Turbine>()
@@ -734,7 +748,7 @@ class World(val map: MapType) {
         )
     }
 
-    private fun placeVillages(cx: Int, cz: Int, out: MutableList<House>) {
+    private fun placeVillages(cx: Int, cz: Int, hb: FloatArray, out: MutableList<House>) {
         val x0 = cx * CHUNK
         val z0 = cz * CHUNK
         val vx0 = floor((x0 - 400f) / VILLAGE_CELL).toInt()
@@ -745,13 +759,30 @@ class World(val map: MapType) {
             val v = villageInCell(vx, vz) ?: continue
             if (v.x + v.radius + 30f < x0 || v.x - v.radius - 30f > x0 + CHUNK) continue
             if (v.z + v.radius + 30f < z0 || v.z - v.radius - 30f > z0 + CHUNK) continue
-            villageHouses(v) { h ->
-                if (h.x >= x0 && h.x < x0 + CHUNK && h.z >= z0 && h.z < z0 + CHUNK) out.add(h)
-            }
+            villageHouses(v, cx, cz, hb, out)
         }
     }
 
-    private inline fun villageHouses(v: Village, add: (House) -> Unit) {
+    private fun villageHouses(v: Village, cx: Int, cz: Int, hb: FloatArray, out: MutableList<House>) {
+        val x0 = cx * CHUNK
+        val z0 = cz * CHUNK
+        fun owns(x: Float, z: Float) = x >= x0 && x < x0 + CHUNK && z >= z0 && z < z0 + CHUNK
+
+        // Chunk ještě není v cache. Využijeme mřížku včetně okraje pro normály,
+        // zlomky počítáme ve světových souřadnicích stejně jako groundHeight.
+        fun sample(x: Float, z: Float): Float {
+            val gx = floor(x / CELL)
+            val gz = floor(z / CELL)
+            val i = gx.toInt() - cx * CELLS
+            val j = gz.toInt() - cz * CELLS
+            if (i !in -1..CELLS || j !in -1..CELLS) return groundHeight(x, z)
+            val stride = VERTS + 2
+            val k = (j + 1) * stride + i + 1
+            return triInterp(hb[k], hb[k + 1], hb[k + stride], hb[k + stride + 1], x / CELL - gx, z / CELL - gz)
+        }
+        fun groundBase(x: Float, z: Float, r: Float): Float =
+            min(min(sample(x - r, z - r), sample(x + r, z - r)), min(sample(x - r, z + r), sample(x + r, z + r)))
+
         val spacing = 24f
         val n = (v.radius / spacing).toInt()
         var idx = 0
@@ -769,26 +800,26 @@ class World(val map: MapType) {
                     val off = side * (13f + Noise.hash01(sx, sz, 212) * 6f)
                     val hx = if (streetAlongX) v.x + along else v.x + off
                     val hz = if (streetAlongX) v.z + off else v.z + along
+                    if (!owns(hx, hz)) continue
                     val base = groundBase(hx, hz, 6f)
                     if (base < SEA_LEVEL + 1f) continue
                     val ridgeAlongX = if (Noise.hash01(sx, sz, 213) < 0.65f) streetAlongX else !streetAlongX
-                    add(makeHouse(hx, base, hz, Noise.hash01(sx, sz, 214), Noise.hash01(sx, sz, 215), ridgeAlongX))
+                    out.add(makeHouse(hx, base, hz, Noise.hash01(sx, sz, 214), Noise.hash01(sx, sz, 215), ridgeAlongX))
                 }
             }
         }
-        // kostel s věží na rohu návsi
+        // Věž může být v sousedním chunku, ale má společný základ s kostelem.
         val chx = v.x + 24f
         val chz = v.z + 26f
+        val church = owns(chx, chz)
+        val tower = owns(chx, chz + 15f)
+        if (!church && !tower) return
         val cb = groundBase(chx, chz, 12f)
         if (cb > SEA_LEVEL + 1f) {
-            add(House(chx, cb, chz, 6.5f, 12f, 10f, 6.5f, false, 0.96f, 0.95f, 0.9f, 0.32f, 0.33f, 0.36f))
-            add(House(chx, cb, chz + 15f, 3.2f, 3.2f, 22f, 10f, true, 0.96f, 0.95f, 0.9f, 0.20f, 0.42f, 0.36f))
+            if (church) out.add(House(chx, cb, chz, 6.5f, 12f, 10f, 6.5f, false, 0.96f, 0.95f, 0.9f, 0.32f, 0.33f, 0.36f))
+            if (tower) out.add(House(chx, cb, chz + 15f, 3.2f, 3.2f, 22f, 10f, true, 0.96f, 0.95f, 0.9f, 0.20f, 0.42f, 0.36f))
         }
     }
-
-    /** Nejnižší bod terénu pod půdorysem (aby dům nevisel ve vzduchu). */
-    private fun groundBase(x: Float, z: Float, r: Float): Float =
-        min(min(groundHeight(x - r, z - r), groundHeight(x + r, z - r)), min(groundHeight(x - r, z + r), groundHeight(x + r, z + r)))
 
     // ------------------------------------------------------------------ zvířata, balvany, elektrárny
 
@@ -884,18 +915,25 @@ class World(val map: MapType) {
                 else -> 1050f + 450f * hb
             }
             val puffs = 4 + (Noise.hash01(cx, cz, 317 + k) * 5f).toInt()
+            // Jedna vysoká kupa s nižšími laloky po obvodu. Počet částí je pro oba LOD stejný.
+            val start = Noise.hash01(cx, cz, 327 + k) * 6.283185f
+            val spread = 6.283185f / (puffs - 1)
             for (p in 0 until puffs) {
                 val hx = cx * 31 + p
                 val hz = cz * 17 + k
-                val r = 40f + 50f * Noise.hash01(hx, hz, 323)
-                out.add(
-                    Cloud(
-                        ccx + (Noise.hash01(hx, hz, 321) - 0.5f) * 230f,
-                        base + Noise.hash01(hx, hz, 324) * 35f,
-                        ccz + (Noise.hash01(hx, hz, 322) - 0.5f) * 160f,
-                        r, r * 0.62f, 0.92f + 0.08f * Noise.hash01(hx, hz, 325),
-                    )
-                )
+                val angle = start + (p + 0.42f * Noise.hash01(hx, hz, 321)) * spread
+                val d = if (p == 0) 0f else 48f + 39f * Noise.hash01(hx, hz, 322)
+                val size = Noise.hash01(hx, hz, 323)
+                val r = if (p == 0) 62f + 23f * size else 35f + 29f * size
+                val ratio = when {
+                    p == 0 -> 0.73f
+                    p % 3 == 1 -> 0.72f
+                    else -> 0.48f
+                } + 0.25f * Noise.hash01(hx, hz, 324)
+                val ry = r * ratio
+                val floorY = base - 6f + 17f * Noise.hash01(hx, hz, 326)
+                out.add(Cloud(ccx + cos(angle) * d, floorY + 0.37f * ry, ccz + sin(angle) * d,
+                    r, ry, 0.92f + 0.08f * Noise.hash01(hx, hz, 325)))
             }
         }
     }

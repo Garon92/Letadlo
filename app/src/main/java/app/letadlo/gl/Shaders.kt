@@ -26,6 +26,8 @@ object Shaders {
         layout(location = 2) in vec4 aColor;
         uniform mat4 uViewProj;
         uniform mat4 uModel;
+        uniform highp int uMode;
+        uniform float uCloudDepth;
         out vec3 vWorld;
         out vec3 vNormal;
         out vec4 vColor;
@@ -35,6 +37,11 @@ object Shaders {
             vNormal = mat3(uModel) * aNormal;
             vColor = aColor;
             gl_Position = uViewProj * w;
+            // Při průletu nech nejbližší povrch oblaku opticky za vlastním
+            // strojem. Skutečná vzdálenost pro mlhu a prostorové osvětlení zůstává.
+            if (uMode == ${MODE_CLOUD} && uCloudDepth > 0.0) {
+                gl_Position.z = max(gl_Position.z, uCloudDepth * gl_Position.w);
+            }
         }
     """.trimIndent()
 
@@ -44,7 +51,7 @@ object Shaders {
         in vec3 vWorld;
         in vec3 vNormal;
         in vec4 vColor;
-        uniform int uMode;
+        uniform highp int uMode;
         uniform vec3 uSunDir;
         uniform vec3 uCamPos;
         uniform vec3 uFogColor;
@@ -62,6 +69,7 @@ object Shaders {
         uniform vec3 uSkyColor;
         uniform vec4 uAloft;
         uniform float uCityHaze;
+        uniform float uCloudMix;
         uniform vec4 uSpot;
         uniform vec3 uSpotDir;
         uniform int uWeather;
@@ -322,34 +330,66 @@ object Shaders {
             return mix(c, vec3(0.28, 0.40, 0.19), edge * 0.7);
         }
 
-        vec3 towerWindows(vec3 base, vec3 p, vec3 n, float dist, inout vec3 emis) {
+        vec3 towerWindows(vec3 base, vec3 p, vec3 n, vec3 view, float dist, inout vec3 emis) {
             if (abs(n.y) > 0.5) return base;
-            float u = abs(n.x) > abs(n.z) ? p.z : p.x;
-            // Měkčí hrany malých oken a přechod k průměru omezují blikání v dálce.
-            vec2 pane = abs(fract(vec2(u / 3.2, p.y / 3.6)) - vec2(0.50, 0.56));
-            float blur = clamp(dist * 0.00027, 0.01, 0.22);
-            vec2 coverage = smoothstep(vec2(-blur), vec2(blur), vec2(0.32, 0.26) - pane);
-            float win = coverage.x * coverage.y;
-            vec2 cell = vec2(floor(u / 3.2), floor(p.y / 3.6)) + floor(p.xz * 0.013);
-            float r = hash12(cell);
-            vec3 glass = mix(vec3(0.15, 0.21, 0.29), uSkyColor, 0.35 * r + 0.30 * smoothstep(0.0, 180.0, p.y - uCity.w));
-            float far = smoothstep(380.0, 1350.0, dist);
             bool curtain = vColor.a < 0.4;
+            if (curtain) base = base * 0.5 + vec3(0.08, 0.13, 0.18);
+            vec3 avg = mix(base, vec3(0.30, 0.38, 0.47), 0.32);
+            float glow = curtain ? 0.16 : 0.20;
+            const float end = 1350.0;
+            if (dist >= end) {
+                if (uNight > 0.5) emis += glow * WARM;
+                return avg;
+            }
+
+            // Výšku pater odvozuj od chodníku, semínko oken jen od polohy stěny.
+            vec2 wall = abs(n.x) > abs(n.z) ? p.zx : p.xz;
+            float seed = floor(wall.y * 0.25 + 0.5);
+            float h = p.y - uCity.w;
+            vec2 grid = vec2(wall.x / 3.2, h / 3.6);
+            vec2 cell = floor(grid) + vec2(seed, 0.0);
+            float r = hash12(cell);
+            vec2 uv = fract(grid) - vec2(0.50, 0.56);
+            vec2 edge = (curtain ? vec2(0.46, 0.42) : vec2(0.32, 0.26)) - abs(uv);
+            float blur = clamp(dist * 0.00027, 0.01, 0.22);
+            vec2 coverage = smoothstep(vec2(-blur), vec2(blur), edge);
+            float win = coverage.x * coverage.y;
+            vec3 glass;
             if (curtain) {
-                vec3 ray = reflect(normalize(p - uCamPos), n);
-                float sheen = smoothstep(-0.24, 0.6, ray.y + 0.07 * sin(u * 0.06));
+                vec3 ray = reflect(-view, n);
+                float sheen = smoothstep(-0.24, 0.6, ray.y + 0.07 * sin(wall.x * 0.06));
                 glass = mix(vec3(0.08, 0.17, 0.26), uSkyColor, 0.22 + 0.70 * sheen);
                 glass += uLightColor * pow(max(dot(ray, uSunDir), 0.0), 60.0);
-                vec2 bars = smoothstep(vec2(-blur), vec2(blur), vec2(0.46, 0.42) - pane);
-                win = bars.x * bars.y;
-                base = base * 0.5 + vec3(0.08, 0.13, 0.18);
                 glass *= 0.86 + r * 0.21;
+                // Výlohy pod barevným nadpražím, jen v přízemí městských bloků.
+                if (h < 3.8 && dist < 300.0 && uCity.z > 0.0 && p.z < uCity.y + uCity.z) {
+                    float nearShop = 1.0 - smoothstep(115.0, 300.0, dist);
+                    float band = 1.0 - smoothstep(0.26, 0.36, abs(h - 3.10));
+                    float shop = fract(floor((grid.x + seed) * 0.25) * 0.382);
+                    vec3 trim = mix(vec3(0.05, 0.52, 0.55), vec3(0.90, 0.34, 0.14), shop);
+                    base = mix(base, trim, band * nearShop);
+                    win *= 1.0 - nearShop * smoothstep(2.58, 2.77, h);
+                    emis += trim * (0.44 * band * nearShop);
+                }
+            } else {
+                glass = mix(vec3(0.15, 0.21, 0.29), uSkyColor, 0.35 * r + 0.30 * smoothstep(0.0, 180.0, h));
+                if (dist < 500.0) {
+                    // Střídání zapuštěných sekcí po 3–4 oknech, tmavé ostění a světlý parapet.
+                    float detail = 1.0 - smoothstep(180.0, 500.0, dist);
+                    float period = fract(seed * 0.5) < 0.5 ? 0.125 : 1.0 / 6.0;
+                    float bay = abs(fract((grid.x + seed) * period) - 0.5);
+                    float inset = 1.0 - smoothstep(0.225, 0.255, bay);
+                    float reveal = 1.0 - smoothstep(0.01, 0.06 + blur, -min(edge.x, edge.y));
+                    float sill = smoothstep(0.22, 0.30, -uv.y);
+                    base *= 1.0 - detail * (inset * vec3(0.20, 0.14, 0.09) + reveal * (0.33 - 0.51 * sill));
+                    glass *= 1.0 - detail * (0.12 * inset + 0.29 * smoothstep(0.06, 0.26, uv.y));
+                }
             }
             vec3 detailed = mix(base, glass, win);
-            vec3 avg = mix(base, vec3(0.30, 0.38, 0.47), 0.32);
+            float far = smoothstep(380.0, end, dist);
             if (uNight > 0.5) {
                 float lit = step(0.45, hash12(cell + 71.3));
-                emis += mix(win * lit * (curtain ? 0.38 + 0.42 * r : 0.72 + 0.42 * r), curtain ? 0.16 : 0.20, far) * WARM;
+                emis += mix(win * lit * (curtain ? 0.38 + 0.42 * r : 0.72 + 0.42 * r), glow, far) * WARM;
             }
             return mix(detailed, avg, far);
         }
@@ -415,14 +455,19 @@ object Shaders {
             }
             vec3 v = normalize(uCamPos - vWorld);
             if (uMode == ${MODE_CLOUD}) {
-                // Rozptýlené světlo na spodku obláčku, teplý lem na prosvícené straně.
-                // Mraky jsou vysoko nad dosahem mapy stínů, nic není třeba vzorkovat.
+                // Měkké členění v oblačnosti. Jeden vzorek sdílené textury pro
+                // více měřítek, promítnutý šikmo, aby fungoval i při pohledu zdola.
+                vec2 uv = vWorld.xz + vec2(0.61, -0.85) * vWorld.y;
+                vec3 mass = texture(uNoise, uv * 0.0027).rgb;
+                float variation = dot(mass - vec3(0.5), vec3(0.42, 0.14, 0.08));
                 vec3 n = normalize(vNormal);
-                float scatter = smoothstep(-0.45, 0.82, dot(n, uSunDir));
-                float rim = 1.0 - clamp(dot(n, v), 0.0, 1.0);
-                float light = 0.20 + 0.58 * scatter + rim * rim * 0.34;
-                vec3 cloud = vColor.rgb * (uAmbSky * (0.95 + 0.12 * n.y) + uLightColor * light);
-                fragColor = vec4(applyFog(cloud, dist), 1.0);
+                float scatter = smoothstep(-0.56, 0.91, dot(n, uSunDir) + variation);
+                float rim = 1.0 - abs(dot(n, v));
+                float light = 0.155 + scatter * (0.39 + 0.13 * rim * rim) + variation * 0.25;
+                vec3 cloud = vColor.rgb * (uAmbSky * 0.93 + uLightColor * light);
+                // V těsné blízkosti plášť z obou stran zanikne v barvě oparu.
+                float fog = max(smoothstep(0.0, 0.64, uCloudMix), 1.0 - smoothstep(2.0, 23.0, dist));
+                fragColor = vec4(mix(applyFog(cloud, dist), uFogColor, fog), 1.0);
                 return;
             }
             float sun = visibility(dist);
@@ -471,7 +516,7 @@ object Shaders {
                     base = landscape(vWorld, base, n, dist);
                 }
             } else if (uMode == 1 && vColor.a < 0.6) {
-                base = towerWindows(base, vWorld, n, dist, emis);
+                base = towerWindows(base, vWorld, n, v, dist, emis);
             } else if (uMode == 1 && vColor.a < 0.9) {
                 base = houseWindows(base, vWorld, n, dist, emis);
             } else if (uMode == 1 && vColor.a < 0.97) {

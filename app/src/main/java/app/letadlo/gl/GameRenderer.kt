@@ -1294,21 +1294,15 @@ class GameRenderer(
 
     /** Uvnitř mraku vše zbělá (v noci ztmavne) a mlha se přiblíží. */
     private fun updateCloudFog(dt: Float) {
-        var inside = 0f
+        var want = 0f
         for (c in clouds) {
-            // chuchvalec má rovný spodek ve 37 % poloměru pod středem
-            if (camY < c.y - 0.37f * c.ry) continue
-            val ex = (camX - c.x) / c.rx
-            if (ex > 1f || ex < -1f) continue
-            val ez = (camZ - c.z) / c.rx
-            if (ez > 1f || ez < -1f) continue
-            val ey = (camY - c.y) / c.ry
-            val d = ex * ex + ey * ey + ez * ez
-            if (d < 1f) inside = max(inside, 1f - d)
+            want = max(want, c.mistAt(camX, camY, camZ))
+            if (want >= 1f) break
         }
-        val want = World.smoothstep(0f, 0.3f, inside)
-        cloudK += (want - cloudK) * (1f - exp(-dt * 5f))
-        if (want == 0f && cloudK < 0.01f) cloudK = 0f
+        // I při rychlém průletu musí náběh proběhnout na pár metrech, výstup může doznívat.
+        val rate = if (want > cloudK) 9f + flight.speed * 0.15f else 5f + flight.speed * 0.02f
+        cloudK += (want - cloudK) * (1f - exp(-dt * rate))
+        if (want == 0f && cloudK < 0.001f) cloudK = 0f
         val sk = sky
         val cr = if (tod == 2) 0.13f else if (tod == 1) 0.86f else 0.93f
         val cg = if (tod == 2) 0.14f else if (tod == 1) 0.76f else 0.94f
@@ -1316,7 +1310,7 @@ class GameRenderer(
         curFog[0] = sk.fog[0] + (cr - sk.fog[0]) * cloudK
         curFog[1] = sk.fog[1] + (cg - sk.fog[1]) * cloudK
         curFog[2] = sk.fog[2] + (cb - sk.fog[2]) * cloudK
-        val cloudFar = 80f + 45f * camScale
+        val cloudFar = max(46f, chase.distance * 2.85f)
         // v dešti / sněžení je vidět jen na kratší vzdálenost
         val wk = if (tod != 3) 1f else if (fighter) 0.42f else 0.6f
         curFogEnd = fogEnd * wk + (cloudFar - fogEnd * wk) * cloudK
@@ -2009,6 +2003,16 @@ class GameRenderer(
         drawBridges(maxDist)
         if (abs(camX) < maxDist + 400f && abs(camZ) < maxDist + 1900f) airport.draw()
         p.set("uMode", Shaders.MODE_CLOUD)
+        p.set("uCloudMix", cloudK)
+        val cloudDepth = if (vm == 0 && orbit == null && flight.phase != FlightPhase.CRASHED) {
+            val dx = camX - flight.x
+            val dy = camY - flight.y
+            val dz = camZ - flight.z
+            val behind = sqrt(dx * dx + dy * dy + dz * dz) + chase.distance * 0.85f
+            // Mez v normalizované hloubce podle stejné projekce jako letadlo.
+            -proj[10] + proj[14] / behind
+        } else 0f
+        p.set("uCloudDepth", cloudDepth)
         chunks.drawClouds(camX, camZ, frustum, maxDist)
         far.drawClouds(camX, camZ, frustum, maxDist)
 
