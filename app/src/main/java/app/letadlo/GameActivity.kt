@@ -77,10 +77,11 @@ class GameActivity : Activity(), GameRenderer.Listener {
     private var hintFlash = ""
     private var hintFlashUntil = 0L
     // vlastní rozpoznávání ťuknutí (po prstech)
-    private val downTime = LongArray(10)
-    private val downX = FloatArray(10)
-    private val downY = FloatArray(10)
-    private val downOnControl = BooleanArray(10)
+    private val downTime = LongArray(32)
+    private val downX = FloatArray(downTime.size)
+    private val downY = FloatArray(downTime.size)
+    private val downOnControl = BooleanArray(downTime.size)
+    private var overlappingTaps = false
     private var tapSlop2 = 400f
     private var orbitPointer = -1
     private var lastTapTime = 0L
@@ -548,6 +549,7 @@ class GameActivity : Activity(), GameRenderer.Listener {
 
     private fun setOverlay(o: Overlay) {
         handler.removeCallbacks(toggleGauges)
+        lastTapTime = 0L
         if (renderer.hideHud) setGaugesHidden(false)
         if (o != Overlay.PAUSED && freeCamera.visibility == View.VISIBLE) closeFreeCamera()
         overlay = o
@@ -891,12 +893,23 @@ class GameActivity : Activity(), GameRenderer.Listener {
         val idx = e.actionIndex
         val id = e.getPointerId(idx)
         when (e.actionMasked) {
-            MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> if (id in 0 until 10) {
+            MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> if (id in downTime.indices) {
                 handler.removeCallbacks(toggleGauges)
                 downTime[id] = e.eventTime
                 downX[id] = e.getX(idx)
                 downY[id] = e.getY(idx)
                 downOnControl[id] = overControl(e.getX(idx), e.getY(idx)) || (overlay != Overlay.NONE && overlay != Overlay.COUNTDOWN)
+                // Palce držící brzdu, spoušť či vis se do gesta nepočítají.
+                // Dva současné dotyky plochy nesmějí přepnout HUD ani kalibrovat náklon.
+                if (e.actionMasked == MotionEvent.ACTION_DOWN) overlappingTaps = false
+                if (!downOnControl[id]) for (i in 0 until e.pointerCount) {
+                    val other = e.getPointerId(i)
+                    if (other != id && other in downTime.indices && !downOnControl[other]) {
+                        overlappingTaps = true
+                        lastTapTime = 0L
+                        break
+                    }
+                }
             }
             MotionEvent.ACTION_MOVE -> trackOrbit(e)
             MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> if (id in downTime.indices && !downOnControl[id]) {
@@ -905,7 +918,10 @@ class GameActivity : Activity(), GameRenderer.Listener {
                     return
                 }
                 // prst zrušený systémem (odmítnutá dlaň, FLAG_CANCELED) není ťuknutí
-                if ((e.flags and 0x20) != 0) return
+                if (overlappingTaps || (e.flags and 0x20) != 0) {
+                    lastTapTime = 0L
+                    return
+                }
                 val dx = e.getX(idx) - downX[id]
                 val dy = e.getY(idx) - downY[id]
                 if (e.eventTime - downTime[id] < 250L && dx * dx + dy * dy < tapSlop2) {
@@ -914,6 +930,8 @@ class GameActivity : Activity(), GameRenderer.Listener {
             }
             MotionEvent.ACTION_CANCEL -> {
                 stopOrbit()
+                handler.removeCallbacks(toggleGauges)
+                lastTapTime = 0L
                 downTime.fill(0L)
             }
         }

@@ -9,6 +9,50 @@ class BridgePassTest {
     private val pass = BridgePass()
     private val b = RiverBridge.all.first()
 
+    @Test fun draggingTheChaseCameraDoesNotPushItThroughTheDeck() {
+        for (bridge in RiverBridge.all) {
+            val x = bridge.x
+            for (z in -12..12) {
+                val cz = z + bridge.z
+                val under = RiverBridge.cameraY(x, 13.5f, cz, 29.08f)
+                val over = RiverBridge.cameraY(x, 50f, cz, 15f)
+                assertFalse(bridge.hit(x, under, cz, 2f))
+                assertFalse(bridge.hit(x, over, cz, 2f))
+                assertTrue(under < RiverBridge.BOTTOM && over > RiverBridge.TOP)
+            }
+            var last = 23.5f
+            for (i in 0..125) {
+                val y = RiverBridge.cameraY(x, 13.5f, bridge.z - i, 29.08f)
+                assertTrue(y - last in 0f..0.1f)
+                last = y
+            }
+            assertEquals(29.08f, last, .001f)
+            assertEquals(18f, RiverBridge.cameraY(x, 12f, bridge.z, 18f), 0f)
+        }
+    }
+
+    @Test fun flyByStationCanEscapeADeckAndARoof() {
+        val chase = ChaseCamera(AircraftType.BOMBER)
+        val y = chase.clearHeight(world, b.x, 28f, b.z)
+        assertTrue(y > RiverBridge.TOP && !b.hit(b.x, y, b.z, 3f))
+        val c = world.content(World.chunkOf(World.CITY_X), World.chunkOf(World.CITY_Z))
+        val tower = c.buildings.maxBy { it.top }
+        val x = (tower.minX + tower.maxX) * .5f
+        val z = (tower.minZ + tower.maxZ) * .5f
+        val high = chase.clearHeight(world, x, World.CITY_HEIGHT, z)
+        assertTrue(high > tower.top)
+        assertNull(world.hitObstacle(x, high, z, 3f))
+    }
+
+    @Test fun cameraAboveTheBridgeClearsTowersAndHangersAlongTheCable() {
+        val z = b.z + 9.35f
+        for (i in -173..173) {
+            val x = b.x + i
+            val y = RiverBridge.cameraY(x, 100f, z, 20f)
+            assertFalse("x = $i, y = $y", b.hit(x, y, z, 2f))
+        }
+    }
+
     private fun sample(z: Float, y: Float = 12f, offset: Float = 0f): Boolean {
         f.placeInAir(b.x + offset, y, b.z + z, 0f, 85f)
         return pass.update(f)

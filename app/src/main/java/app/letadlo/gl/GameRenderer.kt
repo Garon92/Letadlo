@@ -1142,6 +1142,7 @@ class GameRenderer(
         if (viaduct != null && !crashed && abs(camZ - AlpineRail.Z) < 125f) {
             camY = AlpineRail.cameraY(camX, f.y, camZ, camY)
         }
+        if (world.hasCity && !crashed) camY = RiverBridge.cameraY(camX, f.y, camZ, camY)
         val minY = world.surfaceHeight(camX, camZ) + if (aircraft.drone) 0.28f else 2.5f
         if (camY < minY) camY = minY
 
@@ -1214,13 +1215,16 @@ class GameRenderer(
                 val cx = ax + rx * off * side
                 val cz = az + rz * off * side
                 val cy = max(ay + (if (k == 2) 8f else 3f) * s, world.surfaceHeight(cx, cz) + 3f)
-                if (k < 2 && world.hitObstacleCached(cx, cy, cz, 3f, ObstacleKind.BUILDING) != null) continue
+                if (world.hitObstacleCached(cx, cy, cz, 3f, ObstacleKind.BUILDING) != null) continue
                 flyCam[0] = cx; flyCam[1] = cy; flyCam[2] = cz
                 placed = true
                 break
             }
             if (!placed) {
-                flyCam[0] = ax; flyCam[1] = ay + 8f * s; flyCam[2] = az
+                // I třetí stanoviště může být uvnitř výškové budovy nebo mostu.
+                flyCam[0] = ax
+                flyCam[1] = chase.clearHeight(world, ax, ay + 8f * s, az)
+                flyCam[2] = az
             }
             flyTimer = t * 2.2f + 1.5f
         }

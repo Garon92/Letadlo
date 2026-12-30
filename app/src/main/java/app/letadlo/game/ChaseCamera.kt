@@ -19,6 +19,16 @@ class ChaseCamera(type: AircraftType) {
     }
 
     val aim = if (type.airship) 0.018f else 0.073f
+
+    /** Nouzové stanoviště filmového pohledu nad střechou, případně nad stromem či obloukem. */
+    internal fun clearHeight(world: World, x: Float, y: Float, z: Float): Float {
+        val ground = world.surfaceHeight(x, z)
+        var height = maxOf(y, ground + 4f, (world.roofTop(x, z) ?: ground) + 4f)
+        while (world.hitObstacleCached(x, height, z, 3f, null) != null && height < ground + 400f) {
+            height += 10f
+        }
+        return height
+    }
     val lift = when (type) {
         AircraftType.AIRSHIP -> 0.18f
         AircraftType.AIRLINER -> 0.22f

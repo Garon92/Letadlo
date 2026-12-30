@@ -15,6 +15,30 @@ class RiverBridge(val z: Float) {
         const val TOWER_X = 72f
         val all = listOf(RiverBridge(-4239f), RiverBridge(-4989f), RiverBridge(-6639f), RiverBridge(-9039f))
 
+        /** Při obletu prstem držíme pohled na stejné straně mostovky jako letoun. */
+        fun cameraY(x: Float, aircraftY: Float, z: Float, target: Float): Float {
+            if (aircraftY in BOTTOM..TOP) return target
+            for (i in all.indices) {
+                val b = all[i]
+                val depth = abs(z - b.z)
+                if (depth > 125f) continue
+                val u = abs(x - b.x)
+                if (u > HALF_LENGTH + 40f) continue
+                val safe = if (aircraftY < BOTTOM) minOf(target, BOTTOM - 2.5f) else {
+                    // Uprostřed pole visí od mostovky svislé závěsy až k hlavnímu lanu.
+                    val k = (u / STEP).toInt().coerceAtMost(END - 1)
+                    val wire = World.lerp(heights[k], heights[k + 1], (u / STEP - k).coerceAtMost(1f))
+                    val top = World.lerp(TOWER_TOP, wire, World.smoothstep(6f, 27f, abs(u - TOWER_X)))
+                    maxOf(target, top + 6f)
+                }
+                // Necháme rezervu i pro šikmý pohled přes kraj mostu k letounu.
+                val fade = maxOf(World.smoothstep(HALF_WIDTH + 18f, 125f, depth),
+                    World.smoothstep(HALF_LENGTH + 3f, HALF_LENGTH + 40f, u))
+                return World.lerp(safe, target, fade)
+            }
+            return target
+        }
+
         private const val EDGE = 9.35f
         private const val STEP = 8f
         private const val END = 21
