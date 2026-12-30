@@ -87,7 +87,7 @@ class Cloud(val x: Float, val y: Float, val z: Float, val rx: Float, val ry: Flo
     }
 }
 
-enum class ObstacleKind { BUILDING, TREE, TURBINE, ROCK, CACTUS, BRIDGE, CARRIER }
+enum class ObstacleKind { BUILDING, TREE, TURBINE, ROCK, CACTUS, BRIDGE, CARRIER, CABLE }
 
 /** Vše, co je potřeba pro vykreslení a kolize jednoho čtverce mapy. */
 class ChunkContent(
@@ -1116,6 +1116,7 @@ class World(val map: MapType) {
         if (map == MapType.ISLANDS && Carrier.hit(x, y, z, r, wheels)) return ObstacleKind.CARRIER
         if (light?.hit(x, y, z, r) == true) return ObstacleKind.BUILDING
         if (map == MapType.MOUNTAINS && AlpineRail.hit(x, y, z, r)) return ObstacleKind.BRIDGE
+        if (map == MapType.MOUNTAINS && Cableway.hit(x, y, z, r)) return ObstacleKind.CABLE
         if (hasCity && y - r <= RiverBridge.TOWER_TOP) {
             for (i in RiverBridge.all.indices) {
                 if (RiverBridge.all[i].hit(x, y, z, r)) return ObstacleKind.BRIDGE

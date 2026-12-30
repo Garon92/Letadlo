@@ -350,6 +350,7 @@ class Missions(
             lastBridge = clock
             when {
                 world.hasCity -> award(350, "Pod mostem!", true, fx = Fx.WHOOSH)
+                bridges.underCable -> award(450, "Pod lanovkou!", true, fx = Fx.WHOOSH)
                 bridges.underTrain -> award(550, "Pod vlakem!", true, fx = Fx.WHOOSH)
                 else -> award(350, "Pod viaduktem!", true, fx = Fx.WHOOSH)
             }
@@ -534,7 +535,8 @@ class Missions(
             type.drone -> world.hitObstacle(f.x, f.y, f.z, 5f)
             else -> world.hitObstacle(f.x, f.y, f.z, type.radius + 14f)
         }
-        if (probe != null && probe != ObstacleKind.BRIDGE && !(type.drone && probe == ObstacleKind.TURBINE)) {
+        if (probe != null && probe != ObstacleKind.BRIDGE && probe != ObstacleKind.CABLE &&
+            !(type.drone && probe == ObstacleKind.TURBINE)) {
             // Těsný průlet je úspěšný až při výletu z okolí překážky.
             nearPending = true
         } else if (nearPending) {

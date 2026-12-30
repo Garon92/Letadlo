@@ -38,6 +38,7 @@ internal fun freeStartName(map: MapType, aircraft: AircraftType, alternate: Bool
         alternate -> "Polární záře"
         aircraft == AircraftType.SPORT -> "Pod viaduktem"
         aircraft.drone -> "Za expresem"
+        aircraft.helicopter -> "Pod lanovkou"
         else -> "Údolí"
     }
 }
@@ -130,6 +131,7 @@ internal fun FlightModel.startFreeFlight(alternate: Boolean = false) {
             }
         }
         MapType.MOUNTAINS -> {
+            if (type.helicopter) return Cableway.start(this)
             if (type.drone) {
                 placeInAir(AlpineRail.trainX(0f) - 117f, AlpineRail.TRACK + 7.2f,
                     AlpineRail.Z + 3.2f, (PI / 2).toFloat(), speed)

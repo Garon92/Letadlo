@@ -2,9 +2,11 @@ package app.letadlo.game
 
 import kotlin.math.abs
 
-/** Průlet oběma hranami mostovky. Při vysoké rychlosti mohou obě padnout do téhož snímku. */
+/** Průlet oběma hranami mostovky či oběma lany. Při vysoké rychlosti mohou obě padnout do téhož snímku. */
 internal class BridgePass(private val alpine: Boolean = false) {
     var underTrain = false
+        private set
+    var underCable = false
         private set
     private var time = 0f
     private var px = 0f
@@ -16,6 +18,7 @@ internal class BridgePass(private val alpine: Boolean = false) {
     fun reset() {
         pz = Float.NaN
         underTrain = false
+        underCable = false
         inside = -1
     }
 
@@ -41,7 +44,7 @@ internal class BridgePass(private val alpine: Boolean = false) {
     }
 
     private fun cross(x: Float, y: Float, z: Float): Boolean {
-        val top = if (alpine) AlpineRail.TRACK else RiverBridge.BOTTOM
+        val top = if (alpine) Cableway.height(Cableway.EAST) else RiverBridge.BOTTOM
         if (y >= top && py >= top) {
             inside = -1
             return false
@@ -49,23 +52,25 @@ internal class BridgePass(private val alpine: Boolean = false) {
         val dz = z - pz
         if (dz == 0f) return false
         val sign = if (dz > 0) 1f else -1f
-        val count = if (alpine) 1 else RiverBridge.all.size
+        val count = if (alpine) 2 else RiverBridge.all.size
         for (i in 0 until count) {
             val bridge = if (alpine) null else RiverBridge.all[i]
-            val center = bridge?.z ?: AlpineRail.Z
-            val half = if (alpine) AlpineRail.HALF_DEPTH else RiverBridge.HALF_WIDTH
+            val cable = alpine && i == 1
+            val center = bridge?.z ?: if (cable) Cableway.Z else AlpineRail.Z
+            val half = if (cable) Cableway.OFFSET else if (alpine) AlpineRail.HALF_DEPTH else RiverBridge.HALF_WIDTH
             val entry = center - sign * half
             val exit = center + sign * half
             if ((z - entry) * sign < 0f || (pz - exit) * sign >= 0f) continue
             if ((pz - entry) * sign < 0f) {
                 val t = (entry - pz) / dz
-                if (opening(bridge, x, y, t)) {
+                if (opening(bridge, cable, x, y, t)) {
                     inside = i
                     direction = sign
                 }
             }
             if ((z - exit) * sign >= 0f) {
-                val success = inside == i && sign == direction && opening(bridge, x, y, (exit - pz) / dz)
+                val success = inside == i && sign == direction && opening(bridge, cable, x, y, (exit - pz) / dz)
+                underCable = success && cable
                 inside = -1
                 return success
             }
@@ -73,9 +78,10 @@ internal class BridgePass(private val alpine: Boolean = false) {
         return false
     }
 
-    private fun opening(bridge: RiverBridge?, x: Float, y: Float, t: Float): Boolean {
+    private fun opening(bridge: RiverBridge?, cable: Boolean, x: Float, y: Float, t: Float): Boolean {
         val u = World.lerp(px, x, t)
         val v = World.lerp(py, y, t)
+        if (cable) return u > Cableway.WEST + 12f && u < Cableway.EAST - 12f && Cableway.height(u) - v in 0f..38f
         if (bridge == null) return AlpineRail.opening(u, v)
         return abs(u - bridge.x) < RiverBridge.TOWER_X && v < RiverBridge.BOTTOM
     }

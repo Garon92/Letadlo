@@ -22,6 +22,7 @@ enum class CrashReason(val text: String) {
     CARRIER("Náraz do letadlové lodi."),
     DECK("Minul jsi záchytná lana."),
     TRAIN("Srážka s vlakem."),
+    CABLE("Náraz do lanovky."),
     TUNNEL("Náraz v tunelu."),
     TREE("Zachycení o stromy."),
     CACTUS("Náraz do kaktusu."),
@@ -626,6 +627,26 @@ class FlightModel(val world: World, val type: AircraftType = AircraftType.SPORT)
         val dx = sin(heading) * cp * speed * dt
         val dz = -cos(heading) * cp * speed * dt
         val dy = sin(pitch) * speed * dt - sink * dt
+        // Při 720 m/s může být mezi vzorky polohy 12 m. Otestuj i průlet
+        // uvnitř kroku včetně letu podél lana nebo kolmo dolů.
+        if (world.map == MapType.MOUNTAINS && speed * dt > type.radius &&
+            abs(z - Cableway.Z) < 12f + type.radius + abs(dz)) {
+            val parts = (speed * dt / type.radius).toInt() + 1
+            for (i in 1 until parts) {
+                val t = i.toFloat() / parts
+                val u = x + t * dx
+                val v = y + t * dy
+                val w = z + t * dz
+                if (Cableway.hit(u, v, w, type.radius) ||
+                    Cableway.hitCar(u, v, w, type.radius, totalTime - (1f - t) * dt)) {
+                    x = u
+                    y = v
+                    z = w
+                    crash(CrashReason.CABLE)
+                    return
+                }
+            }
+        }
         // U rychlé stíhačky může jediný podkrok obsáhnout celou šířku střechy vlaku.
         if (world.map == MapType.MOUNTAINS && abs(dz) > 3f && abs(z - AlpineRail.Z) <= abs(dz)) {
             val t = (AlpineRail.Z - z) / dz
@@ -825,7 +846,9 @@ class FlightModel(val world: World, val type: AircraftType = AircraftType.SPORT)
 
     private fun contact(x: Float, y: Float, z: Float, r: Float): CrashReason? {
         if (world.map == MapType.MOUNTAINS && AlpineRail.hitTrain(x, y, z, r, totalTime)) return CrashReason.TRAIN
+        if (world.map == MapType.MOUNTAINS && Cableway.hitCar(x, y, z, r, totalTime)) return CrashReason.CABLE
         return when (world.hitAircraft(x, y, z, r, turbineSweep)) {
+            ObstacleKind.CABLE -> CrashReason.CABLE
             ObstacleKind.BUILDING -> CrashReason.BUILDING
             ObstacleKind.CARRIER -> CrashReason.CARRIER
             ObstacleKind.BRIDGE -> if (world.map == MapType.MOUNTAINS && RailMouth.hit(x, y, z, r))

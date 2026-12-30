@@ -61,6 +61,8 @@ import app.letadlo.game.ObstacleKind
 import app.letadlo.game.Rot
 import app.letadlo.game.RescueCamera
 import app.letadlo.game.AlpineRail
+import app.letadlo.game.Cableway
+import app.letadlo.game.CableMesh
 import app.letadlo.game.AlpineTrain
 import app.letadlo.game.RiverBridge
 import app.letadlo.game.SoftBatch
@@ -440,6 +442,7 @@ class GameRenderer(
     private lateinit var shadow: GpuMesh
     private lateinit var airport: GpuMesh
     private var viaduct: GpuMesh? = null
+    private var cableway: GpuMesh? = null
     private var lighthouse: GpuMesh? = null
     private var carrier: GpuMesh? = null
     private var bridges: Array<GpuMesh> = emptyArray()
@@ -618,7 +621,10 @@ class GameRenderer(
                 GpuMesh(mesh.build())
             }
         }
-        if (world.map == MapType.MOUNTAINS) viaduct = GpuMesh(AlpineRail.mesh())
+        if (world.map == MapType.MOUNTAINS) {
+            viaduct = GpuMesh(AlpineRail.mesh())
+            cableway = GpuMesh(CableMesh.build())
+        }
         lighthouse = world.light?.let { GpuMesh(it.mesh()) }
         carrier = if (world.map == MapType.ISLANDS) GpuMesh(CarrierMesh.build()) else null
         // V horách je i dno údolí nad úrovní moře.
@@ -1179,6 +1185,9 @@ class GameRenderer(
             lx = f.x + cfx * ahead + ux * up
             ly = f.y + cfy * ahead + uy * up
             lz = f.z + cfz * ahead + uz * up
+            if (cableway != null && aircraft.helicopter && freeFlight) {
+                ly += back * .185f * Cableway.lookUp(f, hx, hz) * (1f - chase.focus)
+            }
             // Při shozu ustoupit nad křídlo, aby v záběru zůstal i proud vody pod strojem.
             if (scoop != null && scoop.camera > 0f && f.phase == FlightPhase.AIRBORNE) {
                 val w = scoop.camera * (1f - chase.focus) * (1f - aeroCam) *
@@ -2009,6 +2018,15 @@ class GameRenderer(
             if (near(x, AlpineRail.TRACK, AlpineRail.Z, 1950f * rangeK, 45f)) {
                 batch.add(AlpineTrain.mesh, x, AlpineRail.TRACK, AlpineRail.Z, 0f)
             }
+            val red = Cableway.redX(flight.totalTime)
+            for (s in -1..1 step 2) {
+                val cx = if (s < 0) red else 2f * Cableway.MID - red
+                val cy = Cableway.height(cx)
+                val cz = Cableway.Z + s * Cableway.OFFSET
+                if (near(cx, cy - 3f, cz, 1500f * rangeK * zoomK, 6f)) {
+                    batch.add(if (s < 0) CableMesh.red else CableMesh.yellow, cx, cy, cz, 0f)
+                }
+            }
         }
         if (world.hasCity) Avenues.append(batch, camX, camY, camZ, rangeK) { x, z, range ->
             near(x, World.CITY_HEIGHT + 4f, z, range, 5f)
@@ -2204,6 +2222,8 @@ class GameRenderer(
         }
         if (viaduct != null && abs(camZ - AlpineRail.Z) < range &&
             camX >= AlpineRail.WEST - range && camX <= AlpineRail.EAST + range) viaduct?.draw()
+        if (cableway != null && abs(camZ - Cableway.Z) < range + 12f &&
+            camX >= Cableway.WEST - range - 12f && camX <= Cableway.EAST + range + 12f) cableway?.draw()
         for (i in bridges.indices) {
             val bridge = RiverBridge.all[i]
             if (abs(camZ - bridge.z) < range && abs(camX - bridge.x) < range + RiverBridge.HALF_LENGTH) {
