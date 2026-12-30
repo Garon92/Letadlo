@@ -38,6 +38,7 @@ object AircraftMeshes {
     // ------------------------------------------------------------------ veřejné API
 
     fun body(type: AircraftType, floats: Boolean = false): MeshData = when (type) {
+        AircraftType.GLIDER -> GliderMesh.body()
         AircraftType.SPORT -> sport(floats)
         AircraftType.FIGHTER -> fighter()
         AircraftType.AIRLINER -> airliner()
@@ -75,6 +76,7 @@ object AircraftMeshes {
     fun pirateAirship(): MeshData = airship(true)
 
     fun rotors(type: AircraftType): List<RotorSpec> = when (type) {
+        AircraftType.GLIDER -> emptyList()
         AircraftType.SPORT -> listOf(RotorSpec(propeller(1.05f, 2, 0.18f, DARK), 0f, 0.05f, -3.72f, 'z', 1f))
         AircraftType.FIGHTER, AircraftType.AIRLINER -> emptyList()
         AircraftType.HELICOPTER -> listOf(
@@ -113,6 +115,7 @@ object AircraftMeshes {
 
     /** Poloha očí pilota v souřadnicích letadla. */
     fun eye(type: AircraftType): FloatArray = when (type) {
+        AircraftType.GLIDER -> floatArrayOf(0f, .60f, -1.05f)
         AircraftType.SPORT -> floatArrayOf(0f, 1.0f, -0.55f)
         AircraftType.FIGHTER -> floatArrayOf(0f, 1.18f, -3.55f)
         AircraftType.AIRLINER -> floatArrayOf(-0.55f, 0.95f, -16.6f)
@@ -130,6 +133,12 @@ object AircraftMeshes {
         fun rect(x0: Float, z0: Float, x1: Float, z1: Float) =
             mb.quad(x0, 0f, z1, x1, 0f, z1, x1, 0f, z0, x0, 0f, z0, 0f, 0f, 0f)
         when (type) {
+            AircraftType.GLIDER -> {
+                rect(-9f, -.34f, 9f, .38f)
+                rect(-.35f, -2.65f, .35f, 1f)
+                rect(-.13f, .85f, .13f, 4.65f)
+                rect(-1.55f, 4.22f, 1.55f, 4.72f)
+            }
             AircraftType.SPORT -> {
                 rect(-5.2f, -0.9f, 5.2f, 0.2f); rect(-0.6f, -3.7f, 0.6f, 3.9f); rect(-1.9f, 3.2f, 1.9f, 3.9f)
                 if (floats) SportFloats.addShadow(mb)

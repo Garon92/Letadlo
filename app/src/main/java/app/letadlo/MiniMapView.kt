@@ -80,7 +80,7 @@ class MiniMapView @JvmOverloads constructor(
     /** Značky i dosavadní podklad reagují hned, i když ještě čekáme na jemnější rastr. */
     fun setRange(meters: Float) {
         radiusMeters = meters
-        scaleLabel = (meters / 1000f).toString().removeSuffix(".0").replace('.', ',') + " km"
+        scaleLabel = if (meters < 1000f) "${meters.toInt()} m" else (meters / 1000f).toString().removeSuffix(".0").replace('.', ',') + " km"
         contentDescription = "Mapa do $scaleLabel. Klepnutím změníš měřítko."
         invalidate()
     }
@@ -110,6 +110,7 @@ class MiniMapView @JvmOverloads constructor(
         6 -> Color.rgb(255, 196, 64)
         7 -> Color.rgb(255, 80, 220)
         8 -> Color.argb(210, 235, 240, 255)
+        10 -> Color.rgb(89, 255, 201)
         9 -> Color.rgb(255, 91, 28)
         else -> Color.argb(150, 120, 220, 255)
     }
@@ -208,6 +209,21 @@ class MiniMapView @JvmOverloads constructor(
                 // cizí letadla (8) jsou jen malé tečky a na okraji se neukazují
                 if (kind == 8 && outside) continue
                 markerPaint.color = markerColor(kind)
+                // Kroužení je snazší, když hráč vidí, kde z proudu vylétá.
+                if (kind == 10 && !outside && radiusMeters < 1000f) {
+                    canvas.save()
+                    canvas.clipPath(clip)
+                    val radius = 175f * pxPerM
+                    markerPaint.alpha = 66
+                    canvas.drawCircle(cx + mx, cy + my, radius, markerPaint)
+                    markerPaint.alpha = 220
+                    markerPaint.style = Paint.Style.STROKE
+                    markerPaint.strokeWidth = 1.3f * dp
+                    canvas.drawCircle(cx + mx, cy + my, radius, markerPaint)
+                    markerPaint.style = Paint.Style.FILL
+                    markerPaint.alpha = 255
+                    canvas.restore()
+                }
                 val dot = if (kind == 8) 1.8f * dp else if (outside) 3f * dp else 2.6f * dp
                 canvas.drawCircle(cx + mx, cy + my, dot, markerPaint)
                 canvas.drawCircle(cx + mx, cy + my, dot, planeEdge)

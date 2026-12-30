@@ -31,6 +31,7 @@ class CockpitMeshes(private val type: AircraftType) {
         else -> Ink(0x46576B)
     }
     private val accent = when (type) {
+        AircraftType.GLIDER -> Ink(0xFF8428)
         AircraftType.SPORT -> Ink(0xE43530)
         AircraftType.HELICOPTER -> Ink(0xF9B322)
         AircraftType.FIGHTER -> Ink(0x32C99D)

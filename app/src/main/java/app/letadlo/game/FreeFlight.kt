@@ -9,7 +9,16 @@ import kotlin.math.sin
 private val AircraftType.lowOnRiver: Boolean
     get() = this == AircraftType.SPORT || drone || helicopter || this == AircraftType.BOMBER
 
-internal fun freeStartName(map: MapType, aircraft: AircraftType, alternate: Boolean): String = when (map) {
+internal fun freeStartName(map: MapType, aircraft: AircraftType, alternate: Boolean): String {
+    if (aircraft == AircraftType.GLIDER) return when {
+        alternate -> "Na přistání"
+        map == MapType.CANYONS -> "Pod obloukem"
+        else -> "Za dravci"
+    }
+    return mapStartName(map, aircraft, alternate)
+}
+
+private fun mapStartName(map: MapType, aircraft: AircraftType, alternate: Boolean): String = when (map) {
     MapType.ISLANDS -> when {
         alternate && aircraft == AircraftType.FIGHTER -> "Na palubu"
         alternate && aircraft == AircraftType.SPORT -> "Hašení z moře"
@@ -47,6 +56,25 @@ internal fun freeStartName(map: MapType, aircraft: AircraftType, alternate: Bool
 /** Nástupy přímo do zajímavé části mapy. Rychlejší stroje dostanou delší nálet. */
 internal fun FlightModel.startFreeFlight(alternate: Boolean = false) {
     floats = type == AircraftType.SPORT && world.map == MapType.ISLANDS
+    if (soaring != null) {
+        fun thermal(u: Int, v: Int, alt: Float) =
+            placeInAir(u * Soaring.STEP, alt, v * Soaring.STEP + 235f, 0f, type.cruise)
+        if (alternate) {
+            placeInAir(0f, world.airportHeight + gearHeight + 31f, World.RUNWAY_HALF_LENGTH + 720f, 0f, type.cruise)
+        } else when (world.map) {
+            MapType.ISLANDS -> thermal(-2, -3, 340f)
+            MapType.COUNTRYSIDE -> thermal(-1, 4, 385f)
+            MapType.CITY -> thermal(1, -3, 420f)
+            MapType.MOUNTAINS -> thermal(0, -4, 610f)
+            MapType.CANYONS -> {
+                val arch = Canyon.riverArch(-5)
+                val lead = type.cruise * 5f
+                placeInAir(arch.x - arch.uz * lead, 72f, arch.z + arch.ux * lead,
+                    atan2(arch.uz, arch.ux), type.cruise)
+            }
+        }
+        return
+    }
     val speed = if (type == AircraftType.FIGHTER && world.map == MapType.CANYONS) 120f else min(type.cruise, 165f)
     val slow = type.vertical
     if (alternate) {

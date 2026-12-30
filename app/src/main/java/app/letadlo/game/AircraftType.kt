@@ -91,6 +91,14 @@ enum class AircraftType(
         maxBankDeg = 70f, maxPitchUpDeg = 60f, maxPitchDownDeg = 65f,
         bankRate = 9f, pitchRate = 6f, maxTurnDeg = 150f, ceiling = 2500f,
         blastRadius = 22f, engineTone = 3f,
+    ),
+    GLIDER(
+        "Větroň", "🪽", false,
+        rotateSpeed = 23f, stallSpeed = 17f, groundThrust = 8.6f, thrust = 0f, drag = 0f,
+        minSpeed = 16f, maxSpeed = 85f, gearHeight = .78f, radius = 2.45f,
+        maxBankDeg = 52f, maxPitchUpDeg = 27f, maxPitchDownDeg = 46f,
+        bankRate = 3.2f, pitchRate = 2.6f, maxTurnDeg = 24f, ceiling = 3800f,
+        blastRadius = 50f, engineTone = 0f,
     );
 
     /** Závodní FPV dron – malý, rychlý a extrémně obratný. */
@@ -125,7 +133,11 @@ enum class AircraftType(
         }
 
     /** Cestovní rychlost (m/s). */
-    val cruise: Float get() = if (vertical) maxSpeed else kotlin.math.sqrt(thrust / drag)
+    val cruise: Float get() = when {
+        this == GLIDER -> 34f
+        vertical -> maxSpeed
+        else -> kotlin.math.sqrt(thrust / drag)
+    }
 
     companion object {
         fun fromName(name: String?): AircraftType = entries.firstOrNull { it.name == name } ?: SPORT

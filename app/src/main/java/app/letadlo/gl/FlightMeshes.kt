@@ -5,6 +5,7 @@ import app.letadlo.game.AircraftMeshes
 import app.letadlo.game.AircraftType
 import app.letadlo.game.AirlinerPanels
 import app.letadlo.game.AirlinerPose
+import app.letadlo.game.GliderBrakes
 import app.letadlo.game.FighterBrake
 import app.letadlo.game.RotorBlur
 import app.letadlo.game.RotorSpec
@@ -12,6 +13,7 @@ import app.letadlo.game.RotorSpec
 /** Sada bufferů pro danou variantu stroje. Provoz a stojánka sdílejí běžnou variantu. */
 internal class FlightMeshes(type: AircraftType, floats: Boolean = false, animateRotors: Boolean = false) {
     private val panels = if (type == AircraftType.AIRLINER) AirlinerPanels() else null
+    private val sailBrakes = if (type == AircraftType.GLIDER) GliderBrakes() else null
     private val shield = if (type == AircraftType.FIGHTER) FighterBrake() else null
     private val body = GpuMesh(if (panels != null) AircraftMeshes.airliner(panels) else AircraftMeshes.body(type, floats))
     private var moving: DynamicMesh? = null
@@ -49,6 +51,11 @@ internal class FlightMeshes(type: AircraftType, floats: Boolean = false, animate
         if (airBrake > 0f && shield != null) {
             val mesh = moving ?: DynamicMesh().also { it.init(); moving = it }
             if (shield.update(airBrake)) mesh.upload(shield.batch)
+            mesh.draw()
+        }
+        if (airBrake > 0f && sailBrakes != null) {
+            val mesh = moving ?: DynamicMesh().also { it.init(); moving = it }
+            if (sailBrakes.update(airBrake)) mesh.upload(sailBrakes.batch)
             mesh.draw()
         }
         if (gear != null && extension > 0.01f) {

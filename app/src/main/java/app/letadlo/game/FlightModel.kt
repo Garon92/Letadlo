@@ -159,6 +159,7 @@ class FlightModel(val world: World, val type: AircraftType = AircraftType.SPORT)
     @Volatile var boostInput = false
 
     /** Hřbetní brzda stíhačky. Odpor i kresba používají skutečné vysunutí štítu. */
+    internal val soaring = if (type == AircraftType.GLIDER) Soaring(world.map) else null
     @Volatile var airBrakeInput = false
     var airBrake = 0f
         private set
@@ -232,6 +233,7 @@ class FlightModel(val world: World, val type: AircraftType = AircraftType.SPORT)
         crashReason = null
         totalTime = 0f
         turbineSweep?.reset()
+        soaring?.reset()
         airTime = 0f
         distance = 0f
         maxAltitudeAgl = 0f
@@ -451,10 +453,11 @@ class FlightModel(val world: World, val type: AircraftType = AircraftType.SPORT)
                 heading = wrapPi(heading + sign(d) * turn)
             }
         }
+        if (soaring != null && brake && speed == 0f && taxiTarget.isNaN() && p > .22f) brake = false
         val accel = if (brake) {
             // Na zemi hráč nemá směrovku. Při dojezdu srovnávej kola s osou
             // pozvolna, bez přesouvání stroje i bez zásahu do samotného letu.
-            if (speed > 3f && type == AircraftType.AIRLINER) {
+            if (speed > 3f && (type == AircraftType.AIRLINER || soaring != null)) {
                 val forward = cos(heading) >= 0f
                 val axis = if (forward) 0f else PI.toFloat()
                 val steer = ((if (forward) -x else x) / 150f).coerceIn(-0.1f, 0.1f)
@@ -470,6 +473,7 @@ class FlightModel(val world: World, val type: AircraftType = AircraftType.SPORT)
         }
         speed = max(0f, speed + accel * dt)
         bank = approach(bank, 0f, dt, 6f)
+        if (soaring != null) speed = min(speed, 41f)
         val canRotate = readyForTakeoff
         val wantPitch = if (canRotate && p > 0.12f) min(p * maxPitchUp, maxRotatePitch) else 0f
         pitch = approach(pitch, wantPitch, dt, 3f)
@@ -479,6 +483,7 @@ class FlightModel(val world: World, val type: AircraftType = AircraftType.SPORT)
         y = world.groundHeight(x, z) + gearHeight
         verticalSpeed = 0f
         if (canRotate && pitch > rad(2f)) {
+            soaring?.launch()
             phase = FlightPhase.AIRBORNE
             hasTakenOff = true
             return
@@ -583,6 +588,26 @@ class FlightModel(val world: World, val type: AircraftType = AircraftType.SPORT)
         bank = wrapPi(bank + PI.toFloat())
     }
 
+    private fun poweredClimb(dt: Float): Float {
+        // v zatáčce trochu víc odporu, ve stoupání ubývá rychlost, v klesání přibývá
+        val bankDrag = 1f + 0.35f * abs(sin(bank))
+        // S klapkami při sestupu 3° vychází rovnováha tahu a odporu kolem 78 m/s.
+        val thrust = if (landingFlaps || deckRun) 1.65f else type.thrust
+        val drag = if (landingFlaps || deckRun) 0.00034f else if (floats) type.drag * 1.15f else type.drag
+        var accel = thrust - drag * bankDrag * speed * speed - G * sin(pitch) * 0.85f
+        if (type == AircraftType.FIGHTER) {
+            // Při plném vysunutí se vodorovný let ustálí na 175 m/s. Omezení
+            // brzdné síly chrání před skokem rychlosti i nad Mach 1.
+            val limit = if (deckRun) max(0f, speed - 72f) else 104f
+            accel -= airBrake * min(limit, 6f + 0.0007f * bankDrag * speed * speed)
+        }
+        speed = (speed + accel * dt).coerceIn(type.minSpeed, type.maxSpeed)
+
+        val stall = type.stallSpeed
+        val sink = if (speed < stall) (stall - speed) * 1.3f else 0f
+        return sin(pitch) * speed * dt - sink * dt
+    }
+
     private fun updateAir(dt: Float, r: Float, p: Float) {
         airTime += dt
         // Při výrazném přitažení nebo odletu od dráhy vrať cestovní výkon.
@@ -596,7 +621,10 @@ class FlightModel(val world: World, val type: AircraftType = AircraftType.SPORT)
             if (deckRun && (p > .38f || abs(r) > .72f || abs(x - Carrier.X) > 125f ||
                     dz < 47f || abs(heading) > rad(18f))) deckRun = false
         }
-        if (deckRun) {
+        val towing = soaring?.towing(dt, r, p, airBrakeInput) == true
+        if (towing) {
+            steer(dt, r * .15f, max(.84f, p), stallLimit = false)
+        } else if (deckRun) {
             steer(dt, r * .27f, Carrier.slope(this, p) / type.maxPitchDownDeg, stallLimit = true)
         } else if (landingFlaps) {
             steer(dt, r * 0.65f, p * (12f / type.maxPitchDownDeg), stallLimit = true)
@@ -605,28 +633,18 @@ class FlightModel(val world: World, val type: AircraftType = AircraftType.SPORT)
             val ease = (1f - World.smoothstep(10f, 18f, y)) * (1f - World.smoothstep(0.19f, 0.4f, -p))
             steer(dt, r, lerpF(p, -0.05f + (p + 0.05f) * 0.17f, ease), stallLimit = true)
         } else steer(dt, r, p, stallLimit = true)
-        val stall = type.stallSpeed
-
-        // v zatáčce trochu víc odporu, ve stoupání ubývá rychlost, v klesání přibývá
-        val bankDrag = 1f + 0.35f * abs(sin(bank))
-        // S klapkami při sestupu 3° vychází rovnováha tahu a odporu kolem 78 m/s.
-        val thrust = if (landingFlaps || deckRun) 1.65f else type.thrust
-        val drag = if (landingFlaps || deckRun) 0.00034f else if (floats) type.drag * 1.15f else type.drag
-        var accel = thrust - drag * bankDrag * speed * speed - G * sin(pitch) * 0.85f
-        if (type == AircraftType.FIGHTER) {
+        if (type == AircraftType.FIGHTER || soaring != null) {
             airBrake = if (airBrakeInput) min(1f, airBrake + dt * 2.5f) else max(0f, airBrake - dt * 3.5f)
-            // Při plném vysunutí se vodorovný let ustálí na 175 m/s. Omezení
-            // brzdné síly chrání před skokem rychlosti i nad Mach 1.
-            val limit = if (deckRun) max(0f, speed - 72f) else 104f
-            accel -= airBrake * min(limit, 6f + 0.0007f * bankDrag * speed * speed)
         }
-        speed = (speed + accel * dt).coerceIn(type.minSpeed, type.maxSpeed)
-
-        val sink = if (speed < stall) (stall - speed) * 1.3f else 0f
+        val dy = if (soaring != null) {
+            speed = soaring.step(this, dt, towing)
+            soaring.rate * dt
+        } else {
+            poweredClimb(dt)
+        }
         val cp = cos(pitch)
         val dx = sin(heading) * cp * speed * dt
         val dz = -cos(heading) * cp * speed * dt
-        val dy = sin(pitch) * speed * dt - sink * dt
         // Při 720 m/s může být mezi vzorky polohy 12 m. Otestuj i průlet
         // uvnitř kroku včetně letu podél lana nebo kolmo dolů.
         if (world.map == MapType.MOUNTAINS && speed * dt > type.radius &&
@@ -942,6 +960,11 @@ class FlightModel(val world: World, val type: AircraftType = AircraftType.SPORT)
                 lastLandingOnRunway = world.onRunway(x, z)
                 airBrakeInput = false
                 airBrake = 0f
+                if (soaring != null) {
+                    soaring.reset()
+                    brake = true
+                    taxiTarget = if (z >= 0f) 0f else PI.toFloat()
+                }
                 if (landingFlaps) {
                     brake = true
                     landingFlaps = false

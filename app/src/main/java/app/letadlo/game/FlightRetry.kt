@@ -62,7 +62,7 @@ internal class FlightRetry {
     }
 
     fun record(f: FlightModel) {
-        if (f.phase != FlightPhase.AIRBORNE || f.totalTime < after) return
+        if (f.phase != FlightPhase.AIRBORNE || f.totalTime < after || (f.soaring?.tow ?: 0f) > 0f) return
         after = f.totalTime + 0.25f
         // Nespouštět nový pokus uprostřed výkrutu, salta nebo letu na zádech.
         if (f.flipTime > 0f || abs(f.bank) > 1.2f || abs(f.pitch) > 0.9f) return

@@ -9,6 +9,7 @@ import kotlin.math.sin
 /** Kompozice vnějšího pohledu. Vzdálenost vychází z rozpětí i délky stroje. */
 class ChaseCamera(type: AircraftType) {
     val distance = when (type) {
+        AircraftType.GLIDER -> 19.2f
         AircraftType.SPORT -> 13.6f
         AircraftType.FIGHTER -> 17.5f
         AircraftType.AIRLINER -> 45f
@@ -18,7 +19,11 @@ class ChaseCamera(type: AircraftType) {
         AircraftType.DRONE -> 1.28f
     }
 
-    val aim = if (type.airship) 0.018f else 0.073f
+    val aim = when (type) {
+        AircraftType.AIRSHIP -> .018f
+        AircraftType.GLIDER -> .04f
+        else -> .073f
+    }
 
     /** Nouzové stanoviště filmového pohledu nad střechou, případně nad stromem či obloukem. */
     internal fun clearHeight(world: World, x: Float, y: Float, z: Float): Float {
@@ -30,6 +35,7 @@ class ChaseCamera(type: AircraftType) {
         return height
     }
     val lift = when (type) {
+        AircraftType.GLIDER -> .395f
         AircraftType.AIRSHIP -> 0.18f
         AircraftType.AIRLINER -> 0.22f
         AircraftType.FIGHTER, AircraftType.BOMBER -> 0.24f

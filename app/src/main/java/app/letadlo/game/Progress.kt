@@ -106,7 +106,7 @@ object Achievements {
         Def("daredevil", "😎", "Odvážlivec", "25 těsných průletů") { t, _, _ -> t.closeCalls >= 25 },
         Def("golden", "🥇", "Zlatý pilot", "zlatá medaile") { _, _, medal -> medal >= Medals.GOLD },
         Def("traveller", "🗺️", "Cestovatel", "celkem 100 km ve vzduchu") { t, _, _ -> t.distance >= 100_000f },
-        Def("allplanes", "🛩️", "Všechno umím", "vzlet se všemi 7 stroji") { t, _, _ ->
+        Def("allplanes", "🛩️", "Všechno umím", "vzlet se všemi stroji") { t, _, _ ->
             t.aircraftMask == (1 shl AircraftType.entries.size) - 1
         },
     )

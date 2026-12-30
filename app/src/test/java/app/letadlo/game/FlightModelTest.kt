@@ -54,6 +54,7 @@ class FlightModelTest {
     @Test
     fun cruiseSpeedsAreRealistic() {
         val minKmh = mapOf(
+            AircraftType.GLIDER to 105f,
             AircraftType.SPORT to 250f, AircraftType.FIGHTER to 2000f, AircraftType.AIRLINER to 750f,
             AircraftType.HELICOPTER to 230f, AircraftType.BOMBER to 420f, AircraftType.AIRSHIP to 110f, AircraftType.DRONE to 140f,
         )
@@ -67,8 +68,8 @@ class FlightModelTest {
     }
 
     @Test
-    fun fullClimbAfterTakeoffNeverNearsStall() {
-        for (type in AircraftType.entries.filter { !it.vertical }) {
+    fun poweredClimbAfterTakeoffNeverNearsStall() {
+        for (type in AircraftType.entries.filter { !it.vertical && it.thrust > 0f }) {
             val f = FlightModel(World(MapType.COUNTRYSIDE), type)
             f.placeInAir(0f, 800f, -20000f, 0f, type.rotateSpeed + 2f)
             var minSpeed = Float.MAX_VALUE

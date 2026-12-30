@@ -229,6 +229,7 @@ internal fun unlockedText(list: List<Achievements.Def>) =
 internal fun points(value: Number) = String.format(Locale.ROOT, "%,d", value).replace(',', ' ')
 
 internal val AircraftType.image get() = when (this) {
+    AircraftType.GLIDER -> R.drawable.plane_glider
     AircraftType.SPORT -> R.drawable.plane_sport
     AircraftType.FIGHTER -> R.drawable.plane_fighter
     AircraftType.AIRLINER -> R.drawable.plane_airliner
@@ -239,6 +240,7 @@ internal val AircraftType.image get() = when (this) {
 }
 
 internal val AircraftType.mission get() = when (this) {
+    AircraftType.GLIDER -> "Kruž s ptáky a nabírej výšku bez motoru."
     AircraftType.SPORT -> "Proleť zlatými kruhy a předveď akrobacii."
     AircraftType.FIGHTER -> "Proleť kruhy a zasáhni cíle na zemi i ve vzduchu."
     AircraftType.AIRLINER -> "Proleť čtyřmi body a hladce přistaň na dráze."

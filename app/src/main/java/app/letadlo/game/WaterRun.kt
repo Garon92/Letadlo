@@ -6,7 +6,7 @@ internal class WaterRun(type: AircraftType) {
         /** Světlá výška pod podvozkem v metrech, společná pro stopu i trik. */
         fun ceiling(type: AircraftType): Float = when (type) {
             AircraftType.DRONE -> 3f
-            AircraftType.SPORT, AircraftType.HELICOPTER -> 8f
+            AircraftType.SPORT, AircraftType.GLIDER, AircraftType.HELICOPTER -> 8f
             AircraftType.AIRSHIP -> 10f
             else -> 12f
         }
@@ -16,6 +16,7 @@ internal class WaterRun(type: AircraftType) {
     val minimum = when (type) {
         AircraftType.AIRSHIP, AircraftType.HELICOPTER -> 35
         AircraftType.DRONE -> 60
+        AircraftType.GLIDER -> 55
         AircraftType.SPORT -> 120
         AircraftType.BOMBER -> 180
         AircraftType.AIRLINER -> 240

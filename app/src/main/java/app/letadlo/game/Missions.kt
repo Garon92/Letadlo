@@ -11,7 +11,7 @@ import kotlin.math.min
 import kotlin.math.sin
 import kotlin.math.sqrt
 
-enum class GoalKind { RING, GROUND_TARGET, AIR_TARGET, PICKUP, DROPOFF, RUNWAY, GEAR, GATE }
+enum class GoalKind { RING, GROUND_TARGET, AIR_TARGET, PICKUP, DROPOFF, RUNWAY, GEAR, GATE, THERMAL }
 
 /** Cíl mise: kruh k průletu, terč ke zničení, místo k přistání… */
 class Goal(val kind: GoalKind, var x: Float, var y: Float, var z: Float, val radius: Float, val style: Int = 0) {
@@ -164,6 +164,7 @@ class Missions(
 
     private val rnd = Random(seed)
     internal val landingPad = if (freeFlight && type.helicopter && world.hasCity) RoofLanding() else null
+    private var climb = 0f
     private var started = false
     private var lowAccum = 0f
     private var lowTimer = 0f
@@ -178,6 +179,7 @@ class Missions(
     private var stageTimer = 0f
 
     private val ringRadius = when (type) {
+        AircraftType.GLIDER -> 30f
         AircraftType.SPORT -> 17f
         AircraftType.FIGHTER -> 24f
         AircraftType.AIRLINER -> 60f
@@ -187,6 +189,7 @@ class Missions(
         AircraftType.DRONE -> 3.5f
     }
     private val lowLimit = when (type) {
+        AircraftType.GLIDER -> 32f
         AircraftType.SPORT -> 45f
         AircraftType.FIGHTER -> 110f
         AircraftType.AIRLINER -> 120f
@@ -274,6 +277,7 @@ class Missions(
         nearPending = false
         gates = 0; flipsScored = 0; lapGates = 0; lapTime = 0f; seenFlips = 0
         seenLoops = 0; seenRolls = 0; aerobatics = 0
+        climb = 0f
         goals.clear(); popups.clear()
         lowFlying = false
         started = false; lowAccum = 0f; lowTimer = 0f; nearCooldown = 0f; seenLandings = 0
@@ -391,6 +395,14 @@ class Missions(
             }
         }
 
+        if (f.soaring != null && f.phase == FlightPhase.AIRBORNE) {
+            // Přitažení ani naviják nejsou výškové metry získané v termice.
+            climb += dt * min(f.verticalSpeed, f.soaring.vario).coerceAtLeast(0f)
+            if (climb >= 30f) {
+                climb -= 30f
+                award(300, "Termika · +30 m", true)
+            }
+        }
         updateRings(f)
         if (combat != null) updateTargets(f, combat)
         if (type.helicopter) updateRescue(dt, f)
@@ -421,6 +433,7 @@ class Missions(
 
     private fun start(f: FlightModel) {
         when (type) {
+            AircraftType.GLIDER -> Unit
             AircraftType.SPORT -> startRings(f, takeoff = true)
             AircraftType.FIGHTER -> startRings(f)
             AircraftType.AIRLINER -> {
@@ -488,7 +501,8 @@ class Missions(
 
     private fun updateLowFlying(dt: Float, f: FlightModel) {
         val agl = f.altitudeAgl
-        lowFlying = f.phase == FlightPhase.AIRBORNE && agl > 1.5f && agl < lowLimit && f.speed > cruise * 0.3f
+        lowFlying = f.phase == FlightPhase.AIRBORNE && (f.soaring?.tow ?: 0f) <= 0f &&
+            agl > 1.5f && agl < lowLimit && f.speed > cruise * 0.3f
         if (lowFlying) {
             val close = 1f - agl / lowLimit
             val rate = 70f * (f.speed / cruise).coerceIn(0f, 1.5f) * close * close
@@ -697,6 +711,7 @@ class Missions(
     }
 
     private fun ringDistance(speed: Float): Float = when (type) {
+        AircraftType.GLIDER -> 480f
         AircraftType.SPORT -> 650f
         AircraftType.FIGHTER -> (speed * 4.5f).coerceIn(900f, 2600f)
         AircraftType.AIRLINER -> 3800f
@@ -1821,6 +1836,15 @@ class Missions(
                     else -> "Cíle $t"
                 }
             }
+            AircraftType.GLIDER -> {
+                val air = requireNotNull(f.soaring)
+                when {
+                    f.brake -> "Na dráze"
+                    !f.hasTakenOff || air.tow > 0f -> "Start na navijáku"
+                    air.vario > .2f -> "Kruž v proudu · ${climb.toInt()}/30 m"
+                    else -> "K dravcům · ${fmtDist(air.distance)}"
+                }
+            }
             AircraftType.SPORT -> nearest(f, GoalKind.RING)?.let { "Kruh · ${d(it)}" } ?: "Vzlétni a proleť kruhy"
             AircraftType.DRONE -> {
                 val g = goals.firstOrNull { it.kind == GoalKind.GATE && !it.preview }
@@ -1869,6 +1893,9 @@ class Missions(
     fun primaryGoal(f: FlightModel): Goal? = when (type) {
         AircraftType.HELICOPTER -> goals.firstOrNull { it.kind == GoalKind.DROPOFF } ?: goals.firstOrNull { it.kind == GoalKind.PICKUP }
         AircraftType.AIRLINER -> if (stage == Stage.LAND) goals.firstOrNull { it.kind == GoalKind.RUNWAY } else firstActive(GoalKind.RING)
+        AircraftType.GLIDER -> f.soaring?.takeIf {
+            !freeFlight && f.phase == FlightPhase.AIRBORNE && it.tow <= 0f && it.distance > 170f
+        }?.target
         AircraftType.SPORT -> firstActive(GoalKind.RING)
         AircraftType.FIGHTER -> firstActive(GoalKind.RING) ?: run {
             val g = nearest(f, GoalKind.GROUND_TARGET)

@@ -13,6 +13,7 @@ object Medals {
 
     /** Hranice bronz / stříbro / zlato. */
     fun thresholds(type: AircraftType): IntArray = when (type) {
+        AircraftType.GLIDER -> intArrayOf(1_000, 4_000, 12_000)
         AircraftType.SPORT -> intArrayOf(5_000, 20_000, 60_000)
         AircraftType.FIGHTER -> intArrayOf(8_000, 30_000, 90_000)
         AircraftType.AIRLINER -> intArrayOf(4_000, 12_000, 30_000)

@@ -6,6 +6,7 @@ import android.opengl.Matrix
 import android.os.Handler
 import android.os.Looper
 import app.letadlo.game.Agent
+import app.letadlo.game.ThermalBirds
 import app.letadlo.game.Touchdown
 import app.letadlo.game.ApproachCue
 import app.letadlo.game.Avenues
@@ -89,6 +90,9 @@ class HudState(
     val altitude: Int,
     val agl: Int,
     val spray: Float,
+    val vario: Float,
+    val airBrake: Float,
+    val tow: Float,
     val floatsOverWater: Boolean,
     val overDeck: Boolean,
     val overWater: Boolean,
@@ -292,6 +296,7 @@ class GameRenderer(
     private val rescueCam = if (aircraft.helicopter && (!freeFlight || world.hasCity)) RescueCamera() else null
     private val eye = AircraftMeshes.eye(aircraft)
     private val camScale = when (aircraft) {
+        AircraftType.GLIDER -> 1.16f
         AircraftType.SPORT -> 1f
         AircraftType.FIGHTER -> 1.35f
         AircraftType.AIRLINER -> 2.7f
@@ -900,6 +905,9 @@ class GameRenderer(
                     speedKmh = (flight.speed * 3.6f).toInt(),
                     altitude = flight.y.toInt(),
                     agl = max(0f, if (flight.deckRun) flight.y - Carrier.DECK - flight.gearHeight else flight.altitudeAgl).toInt(),
+                    vario = flight.soaring?.vario ?: 0f,
+                    airBrake = flight.airBrake,
+                    tow = flight.soaring?.tow ?: 0f,
                     spray = max(wake.intensity, floatSpray?.intensity ?: 0f),
                     floatsOverWater = flight.floatsOverWater,
                     overDeck = flight.deckRun || world.onCarrier(flight.x, flight.z),
@@ -962,17 +970,18 @@ class GameRenderer(
     // přesah i pro zarovnání na pixel a krátké čekání na pracovní vlákno.
     private val mapMargin = aircraft.maxSpeed * 0.5f + 36f
     /**
-     * Poloměr minimapy (m) – ťuknutím se přepíná 3 ↔ 1,5 km. Dál by byla většina mapy
+     * Poloměr minimapy (m). Větroně vedeme blíž, aby byl čitelný celý obrat v termice. Dál by byla většina mapy
      * prázdná (terén je spočítaný jen asi 4 km kolem letadla); vzdálené cíle ukazují
      * tečky na okraji mapy.
      */
-    @Volatile var mapRange = 3000f
+    private val closeRange = if (aircraft == AircraftType.GLIDER) 600f else 1500f
+    @Volatile var mapRange = if (aircraft == AircraftType.GLIDER) closeRange else 3000f
         private set
     @Volatile private var mapDirty = false
 
     /** Přiblíží nebo oddálí minimapu (volá UI vlákno). */
     fun zoomMap() {
-        mapRange = if (mapRange > 2000f) 1500f else 3000f
+        mapRange = if (mapRange > 2000f) closeRange else 3000f
         mapDirty = true
     }
     private val mapUi = Handler(Looper.getMainLooper())
@@ -1727,6 +1736,13 @@ class GameRenderer(
     /** Konec lana i zraněný používají stejnou polohu i při visu mimo střed kruhu. */
     private fun buildWinch() {
         trailBatch.clear()
+        if (flight.soaring != null && (flight.soaring.tow > 0f ||
+                (flight.phase == FlightPhase.ROLLING && !flight.brake))) {
+            val forward = cos(flight.heading)
+            line(trailBatch, flight.x, flight.y - .38f, flight.z - forward * 1.15f,
+                0f, world.airportHeight + .8f, if (forward > 0f) -World.START_Z else World.START_Z,
+                .037f, .22f, .16f, .09f, .95f)
+        }
         if (missions.winchGoal != null && missions.winch > 0f && flight.phase == FlightPhase.AIRBORNE) {
             val top = flight.y - aircraft.gearHeight + 0.6f
             val by = winchPose.y + 1.6f
@@ -1940,8 +1956,14 @@ class GameRenderer(
 
     /** Pro minimapu: cíle misí a k nim cizí letadla (druh 8). */
     private fun mapMarkers(): FloatArray {
-        val goals = if (scoop != null && scoop.burning)
-            floatArrayOf(scoop.fireX, scoop.fireZ, 9f) else missions.markers()
+        val air = flight.soaring
+        val goals = when {
+            scoop != null && scoop.burning -> floatArrayOf(scoop.fireX, scoop.fireZ, 9f)
+            air != null && air.tow <= 0f && flight.phase == FlightPhase.AIRBORNE &&
+                air.distance.isFinite() && flight.altitudeAgl > 30f && flight.y < 3650f ->
+                floatArrayOf(air.centreX, air.centreZ, 10f)
+            else -> missions.markers()
+        }
         val n = traffic.activeCount()
         if (n == 0) return goals
         val out = goals.copyOf(goals.size + n * 3)
@@ -2000,6 +2022,11 @@ class GameRenderer(
     private fun buildBatch() {
         batch.clear()
         val airfieldTime = flight.totalTime + crashTime
+        val air = flight.soaring
+        if (air != null && air.distance < 700f && flight.altitudeAgl > 55f && flight.y < 3650f &&
+            near(air.centreX, flight.y + 17f, air.centreZ, 650f * zoomK, 78f)) {
+            ThermalBirds.add(batch, air.centreX, flight.y, air.centreZ, flight.totalTime)
+        }
         for (side in -1..1 step 2) {
             if (near(side * WindSock.X, world.airportHeight + WindSock.HEIGHT, side * WindSock.Z,
                     1600f * zoomK, 8f)) {
@@ -2615,6 +2642,7 @@ class GameRenderer(
 
     /** Výška značky nad cílem. Šipka při letu bránou nebo kruhem sleduje přímo otvor. */
     private fun markerY(g: Goal): Float = when (g.kind) {
+        GoalKind.THERMAL -> g.y
         GoalKind.GEAR -> g.y + 12f
         GoalKind.GATE -> g.y + g.radius * 2.2f
         GoalKind.RING -> g.y + g.radius * 1.6f
@@ -2633,6 +2661,7 @@ class GameRenderer(
             GoalKind.DROPOFF -> p.set("uTint", 0.35f, 0.65f, 1f, alpha)
             GoalKind.RUNWAY -> p.set("uTint", 1f, 1f, 1f, alpha)
             GoalKind.GEAR -> p.set("uTint", 1f, 0.8f, 0.25f, alpha)
+            GoalKind.THERMAL -> p.set("uTint", .38f, 1f, .82f, alpha)
             GoalKind.GATE -> p.set("uTint", 1f, 0.3f, 0.85f, alpha)
         }
     }

@@ -1,7 +1,7 @@
 # ✈ Letadlo.app
 
-Jednoduchý letecký simulátor pro Android, který se ovládá **jen náklonem telefonu**.
-Vyber si jeden ze sedmi strojů, leť volně nebo plň jeho úkoly a sbírej body. Když se vybouráš, let skončí.
+Jednoduchý letecký simulátor pro Android, který se řídí **náklonem telefonu**.
+Všech osm strojů i pět map máš k dispozici hned. Leť volně nebo si zkus úkoly na body.
 
 ## Stažení
 
@@ -38,7 +38,8 @@ Na telefonu povol instalaci z neznámých zdrojů a APK otevři. Vyžaduje Andro
 
 1. V menu vyber **letadlo** dole v řadě, šipkami nebo přejetím přes velký náhled.
    Vedle názvu vidíš přibližnou cestovní rychlost, pod ním úkol. Vpravo vyber **mapu**
-   (Hory, Kaňony, Město nebo Krajina). Hra si obě volby zapamatuje.
+   (Hory, Kaňony, Město, Krajina nebo Ostrovy). Hra si obě volby zapamatuje.
+   Šipkami nahoře přepínáš dvě výchozí pozice pro volný let.
    **Volný let** začíná ve vzduchu bez úkolů a skóre. **Vzlétnout** spustí na letišti let s úkoly.
 2. Drž telefon na šířku v pohodlné poloze. Během odpočtu si hra zapamatuje sklon i náklon pro rovný let.
    Jakmile je poloha uložená, ťuknutím odpočet přeskočíš. Při prvním letu s úkoly se ukáže krátký návod
@@ -61,7 +62,7 @@ Na telefonu povol instalaci z neznámých zdrojů a APK otevři. Vyžaduje Andro
    **ikona počasí** přepíná den, západ slunce, noc a **déšť** (v horách **sníh**) se zataženou oblohou
    a kratším dohledem.
    Když cíl není vidět, ukazuje k němu **šipka kolem středu obrazovky**.
-   Vpravo nahoře je průhledná mapa okolí natočená ve směru letu (ťuknutím se přiblíží na 1,5 km a zase oddálí na 3 km),
+   Vpravo nahoře je průhledná mapa okolí natočená ve směru letu (ťuknutím přepínáš mezi 3 km a 1,5 km, u větroně 600 m),
    vedle ní tlačítko **⏸ pauza** – nahoře, kam při držení telefonu nedosáhnou palce.
    Pauza se zapne i tlačítkem zpět a sama, když odejdeš z aplikace (hovor, oznámení); po návratu je zase odpočet.
    Tažení od okraje displeje za letu otáčí kamerou, systémové gesto Zpět tam proto neplatí.
@@ -98,7 +99,8 @@ volbu **Obrátit výškovku** a vypínače **Zvuku** a **Vibrací**.
 
 ## Hratelnost
 
-Ve **volném letu** si můžeš zkoušet akrobacii, těsné průlety i přistání. Rekordy, statistiky a medaile zůstanou beze změny.
+Ve **volném letu** si můžeš zkoušet akrobacii, těsné průlety i přistání.
+Když se vybouráš a máš za sebou dost bezpečného letu, tlačítko **Zpět o 6 s** tě vrátí před nehodu. Rekordy, statistiky a medaile zůstanou beze změny.
 
 Po startu přes **Vzlétnout** sbíráš **skóre** a **kombo**. Násobitel až ×8 se drží, dokud plníš cíle.
 
@@ -113,6 +115,7 @@ A každé letadlo má vlastní úkol (zářící značky ukazují cíle přes ce
 
 | Letadlo | Úkol |
 | --- | --- |
+| 🪽 Větroň | Po rozjezdu přitáhni a nech se vytáhnout na navijáku. Kruž s dravci v zeleném kruhu na mapě. Čím rychleji pípá variometr, tím silněji vzduch stoupá. Každých 30 m získaných v termice se počítá. |
 | 🛩️ Sportovní | zlaté kruhy nízko nad krajinou, mezi stromy a domy (modře je vidět i další kruh) |
 | ⚡ Stíhačka | kruhy v horských údolích a ulicích mezi mrakodrapy, terčové balony a pozemní cíle pro rakety |
 | 💣 Bombardér | továrny, sklady paliva a radary; tlačítko pohledu má navíc **🎯 pohled dolů** |
@@ -125,7 +128,7 @@ Do menu se vrátíš přes **⏸ pauzu** (nebo tlačítkem zpět). V menu je u k
 a **medaile** 🥉🥈🥇 – každé letadlo má vlastní hranice (dopravní let trvá minuty, dron sbírá body po vteřinách).
 Po letu je vidět i nejvyšší rychlost, nejvyšší kombo a kolik bodů chybí do další medaile.
 Pod **pohárem** v menu jsou **statistiky** (počet letů, čas ve vzduchu, kilometry, kruhy, záchrany…) a **13 úspěchů**
-– od prvního vzletu přes zvukovou bariéru a přistání za ★★★ po let se všemi sedmi stroji.
+– od prvního vzletu přes zvukovou bariéru a přistání za ★★★ po let se všemi stroji.
 Při první misi s každým letadlem se ukáže krátká karta s jeho ovládáním.
 
 ## Letadla
@@ -139,15 +142,17 @@ Při první misi s každým letadlem se ukáže krátká karta s jeho ovládán�
 | 💣 Bombardér | ~480 km/h, čtyři vrtule, neomezené bomby |
 | 🎥 FPV dron | ~150 km/h (střemhlav ~210 km/h), otočka o 90° za necelou vteřinu, výchozí pohled z FPV kamery, tlačítko salta |
 | ⚙️ Vzducholoď | ~125 km/h (s párou ~210 km/h), steampunk: plátěný balon, dřevěná gondola, mosazná děla, svislý vzlet, přistání kdekoli |
+| 🪽 Větroň | ~120 km/h, let bez motoru, vysouvací brzdy vpravo pro strmější sestup, další start po zastavení na dráze |
 
 ## Mapy
 
 | Mapa | Co v ní je |
 | --- | --- |
-| 🏔️ Hory | Dlouhé údolí od letiště, štíty přes 1 800 m se sněhem, jehličnaté lesy, balvany, ovce |
+| 🏔️ Hory | Dlouhé údolí od letiště, štíty přes 1 800 m se sněhem, jehličnaté lesy, balvany, ovce, viadukt s vlakem a lanovka |
 | 🏜️ Kaňony | Klikaté pískovcové kaňony s řekou, skalní oblouky, stolové hory, kaktusy a osada z nepálených cihel |
-| 🏙️ Město | Mrakodrapy, ulice s auty a chodci, předměstí, parky a řeka s loďkami |
+| 🏙️ Město | Mrakodrapy, ulice s auty a chodci, předměstí, parky a řeka s loďkami a mosty |
 | 🌾 Krajina | Pole, lesy, vesnice s kostelem, jezera s plachetnicemi, krávy, větrné elektrárny |
+| 🏝️ Ostrovy | Laguny, pláže s palmami, maják a delfíni. Ve volném letu vyzkoušej sportovní letadlo na plovácích, hašení z moře nebo přistání stíhačky na palubě. |
 
 Všude létají hejna ptáků a plují mraky. Při západu slunce je nebe oranžové a začínají se rozsvěcet okna,
 v noci svítí okna, pouliční lampy, světla dráhy, světla aut i přistávací světlo letadla.

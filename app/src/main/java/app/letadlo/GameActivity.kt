@@ -406,7 +406,7 @@ class GameActivity : Activity(), GameRenderer.Listener {
 
     /** Tlačítko vlevo dole: rakety, bomby, dělo, salto, kouř, vis, pára. */
     private fun setupActionButton() {
-        if (aircraft == AircraftType.FIGHTER) {
+        if (aircraft == AircraftType.FIGHTER || aircraft == AircraftType.GLIDER) {
             // Pravý palec brzdí, levý může současně střílet.
             holdToUse(btnAirBrake) { held ->
                 renderer.flight.airBrakeInput = held
@@ -494,7 +494,7 @@ class GameActivity : Activity(), GameRenderer.Listener {
     }
 
     private fun showAirBrake(phase: FlightPhase) {
-        if (aircraft != AircraftType.FIGHTER) return
+        if (aircraft != AircraftType.FIGHTER && aircraft != AircraftType.GLIDER) return
         btnAirBrake.visibility = if (phase == FlightPhase.AIRBORNE && overlay == Overlay.NONE && !crashing)
             View.VISIBLE else View.INVISIBLE
     }
@@ -665,6 +665,7 @@ class GameActivity : Activity(), GameRenderer.Listener {
         findViewById<TextView>(R.id.tutorialTitle).text = aircraft.title
         findViewById<ImageView>(R.id.tutorialImage).setImageResource(aircraft.image)
         val tip = when (aircraft) {
+            AircraftType.GLIDER -> "Po rozjezdu přitáhni. Naviják tě vynese vzhůru. Kde krouží ptáci, vzduch stoupá. Náklonem tam zatáčej a poslouchej pípání."
             AircraftType.SPORT -> "Když kruh zezelená, míříš dovnitř. Tlačítkem vlevo spustíš kouř. Větším náklonem uděláš výkrut nebo looping."
             AircraftType.FIGHTER -> "Vlevo střílíš. Podrž brzdu vpravo pro přesnější míření a těsnější zatáčky. Po puštění znovu zrychlíš až za hranici zvuku."
             AircraftType.AIRLINER -> "Sleduj přistávací koridor. Dvě bílá a dvě červená světla u dráhy značí správný sestup. Za měkké přistání získáš hvězdy."
@@ -1093,6 +1094,8 @@ class GameActivity : Activity(), GameRenderer.Listener {
             it.speed = s.speedKmh / 3.6f
             it.flybyHeight = if (s.phase == FlightPhase.AIRBORNE) s.agl.toFloat() else Float.POSITIVE_INFINITY
             it.spray = s.spray
+            it.lift = s.vario
+            it.airBrake = s.airBrake
             if (map == MapType.MOUNTAINS) it.railway(s.trainDistance, s.airTime)
             it.boosting = s.boosting
         }
@@ -1123,6 +1126,14 @@ class GameActivity : Activity(), GameRenderer.Listener {
             val mode = if (renderer.flight.airBrakeInput) "Brzda" else aircraft.title
             val speed = if (s.speedKmh > 900) String.format(Locale.ROOT, " · M%.2f", s.speedKmh / 1224f).replace('.', ',') else ""
             hudMap.updateText("${map.title} · $mode$speed")
+        } else if (aircraft == AircraftType.GLIDER) {
+            showAirBrake(s.phase)
+            val mode = when {
+                s.phase != FlightPhase.AIRBORNE -> aircraft.title
+                s.tow > 0f -> "Naviják"
+                else -> String.format(Locale.ROOT, "%+.1f m/s", s.vario).replace('.', ',')
+            }
+            hudMap.updateText("${map.title} · $mode")
         } else if (s.waterLoad >= 0) {
             hudMap.updateText("Nádrž · ${s.waterLoad} %")
             btnFire.alpha = if (s.waterLoad == 100) 1f else .62f
@@ -1210,6 +1221,10 @@ class GameActivity : Activity(), GameRenderer.Listener {
                 DeckCue.LAUNCH -> "Start! Drž směr."
                 DeckCue.ABORT -> "Přitáhni a opakuj nálet."
             }
+            aircraft == AircraftType.GLIDER && s.brake ->
+                if (s.speedKmh > 0) "Brzdění" else "Další start · nakloň telefon $lift."
+            aircraft == AircraftType.GLIDER && s.tow > 0f ->
+                if (s.tow > 8f) "Srovnej telefon, naviják tě vytáhne." else if (s.tow < 2f) "Za chvíli se odpojí lano." else null
             s.floatsOverWater && ready -> if (s.waterDistance < 240f) "Pro vzlet nakloň telefon $lift." else null
             s.floatsOverWater && s.phase == FlightPhase.ROLLING -> "Pro rozjezd srovnej telefon."
             ready && s.hasTakenOff -> "Přistání! Pro další vzlet nakloň telefon $lift."
@@ -1252,6 +1267,13 @@ class GameActivity : Activity(), GameRenderer.Listener {
             }
             alternate && aircraft.drone && map == MapType.MOUNTAINS && s.airTime < 4f ->
                 "Miř mezi světla ve stanici."
+            aircraft == AircraftType.GLIDER && s.phase == FlightPhase.AIRBORNE -> when {
+                freeFlight && alternate && s.airTime < 5f -> "Miř na dráhu. Brzdou vpravo zvýšíš klesání."
+                s.vario > .26f && kotlin.math.abs(s.bankDeg) < 20f && s.airTime < (if (freeFlight) 10f else 32f) -> "Stoupáš! Nakloň telefon do zatáčky."
+                freeFlight && !alternate && s.airTime < 4f ->
+                    if (map == MapType.CANYONS) "Za obloukem tě chytí stoupavý proud." else "Kde krouží dravci, vzduch stoupá."
+                else -> null
+            }
             freeFlight && aircraft == AircraftType.FIGHTER && s.airTime < 4f && knowsControls ->
                 if (renderer.flight.airBrakeInput) null else "Pro těsnější zatáčku podrž brzdu vpravo."
             freeFlight -> if (s.airTime >= 3f) null else if (knowsControls) {

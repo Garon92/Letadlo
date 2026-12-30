@@ -5,6 +5,7 @@ import android.media.AudioFormat
 import android.media.AudioTrack
 import app.letadlo.game.AircraftType
 import app.letadlo.game.AlpineRail
+import app.letadlo.game.GliderSound
 import app.letadlo.game.TrainSound
 import app.letadlo.game.RunwaySound
 import app.letadlo.game.DeckSound
@@ -30,6 +31,8 @@ class EngineSound(private val type: AircraftType = AircraftType.SPORT) {
     @Volatile var boosting = false
 
     /** Rychlost letadla v m/s – určuje otáčky a sílu větru. */
+    @Volatile var lift = 0f
+    @Volatile var airBrake = 0f
     @Volatile var speed = 0f
 
     /** Výška podvozku v metrech, mimo let nekonečno. Tříšť má stejnou sílu 0..1 jako ve scéně. */
@@ -170,6 +173,7 @@ class EngineSound(private val type: AircraftType = AircraftType.SPORT) {
      * telefonu tak, aby všechna zněla zhruba stejně hlasitě (a znělky byly slyšet).
      */
     private val engineGain = when (type) {
+        AircraftType.GLIDER -> 1.0
         AircraftType.SPORT -> 0.9
         AircraftType.FIGHTER, AircraftType.AIRLINER -> 0.3
         AircraftType.HELICOPTER -> 0.33
@@ -214,6 +218,7 @@ class EngineSound(private val type: AircraftType = AircraftType.SPORT) {
         val rnd = Random()
         val surface = SurfaceRush(type)
         val train = TrainSound(AlpineRail.TRAIN_SPEED)
+        val glider = if (type == AircraftType.GLIDER) GliderSound(rate) else null
         val wheels = if (jet) RunwaySound() else null
         val cable = if (type == AircraftType.FIGHTER) DeckSound() else null
         var scoop: ScoopSound? = null
@@ -297,7 +302,8 @@ class EngineSound(private val type: AircraftType = AircraftType.SPORT) {
                     else -> (62.0 + v * 0.8) * tone
                 }
                 // hlasitost a vítr podle rychlosti vůči cestovní (stíhačka sílí až do 2 000 km/h)
-                val rel = min(v / cruise, 1.3)
+                glider?.update(if (on) speed else 0f, if (on) lift else 0f, if (on) airBrake else 0f)
+                val rel = if (glider != null) 0.0 else min(v / cruise, 1.3)
                 val prop = !(jet || heli || steamEngine || droneMotors)
                 val targetV = if (!on) 0.0 else if (prop) 0.36 + rel * 0.04 else 0.28 + rel * 0.1
                 val targetWind = Math.pow(rel, 1.2) * 0.16
@@ -332,7 +338,9 @@ class EngineSound(private val type: AircraftType = AircraftType.SPORT) {
                     windHp += 0.085 * (windLp - windHp)
                     val wind = (windLp - windHp) * 2.2
                     var out: Double
-                    if (jet) {
+                    if (glider != null) {
+                        out = glider.sample().toDouble()
+                    } else if (jet) {
                         // hvízdání turbíny + hukot výtoku
                         roar = roar * 0.9 + (rnd.nextDouble() - 0.5) * 0.25
                         val s = 0.25 * sin(w * 9.0) + 0.15 * sin(w * 13.7) + 0.4 * sin(w)
