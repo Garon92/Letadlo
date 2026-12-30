@@ -150,6 +150,7 @@ class Missions(
     private var lowTimer = 0f
     private var nearCooldown = 0f
     private var seenLandings = 0
+    private var noTargetAhead = 0f
     private var rescueTimer = 0f
     private var stage = Stage.ROUTE
     internal val landingCorridor: Boolean get() = stage == Stage.LAND
@@ -246,6 +247,7 @@ class Missions(
         goals.clear(); popups.clear()
         lowFlying = false
         started = false; lowAccum = 0f; lowTimer = 0f; nearCooldown = 0f; seenLandings = 0
+        noTargetAhead = 0f
         carrying = false; rescueTimer = 0f
         nextGear = null
         stage = Stage.ROUTE; routeDone = 0; stageTimer = 0f
@@ -345,7 +347,7 @@ class Missions(
             updateFlips(f)
         }
         if (type == AircraftType.AIRLINER) updateAirliner(dt, f)
-        if (started) refreshTargets(f)
+        if (started) refreshTargets(dt, f, combat)
         // text úkolu stačí obnovit v rytmu HUD (formátování je drahé)
         hudTimer += dt
         if (hudTimer >= 0.1f) {
@@ -920,7 +922,7 @@ class Missions(
 
     // ------------------------------------------------------------------ cíle (stíhačka, bombardér)
 
-    private fun refreshTargets(f: FlightModel) {
+    private fun refreshTargets(dt: Float, f: FlightModel, combat: Combat?) {
         val wantAir = when (type) {
             AircraftType.FIGHTER -> 2
             AircraftType.AIRSHIP -> 2
@@ -934,7 +936,7 @@ class Missions(
         // vzdálené a zmizelé cíle nahradit novými před letadlem
         goals.removeAll {
             (it.kind == GoalKind.GROUND_TARGET || it.kind == GoalKind.AIR_TARGET) &&
-                (it.dead || dist2(it, f) > 9000f * 9000f)
+                (it.dead || dist2(it, f) > 9000f * 9000f && !incoming(it, combat))
         }
         var air = goals.count { it.kind == GoalKind.AIR_TARGET }
         var ground = goals.count { it.kind == GoalKind.GROUND_TARGET }
@@ -951,6 +953,56 @@ class Missions(
             }
             spawnGroundTarget(f, style)?.let { goals.add(it); ground++ }
         }
+
+        // Po přeletu celé skupiny nabídnout jediný další nálet. V zatáčce
+        // může pilot mířit zpět a blízké cíle musí zůstat na místě.
+        if (type != AircraftType.BOMBER && type != AircraftType.FIGHTER) return
+        if (air < wantAir || ground < wantGround || f.phase != FlightPhase.AIRBORNE ||
+            abs(f.bank) > 0.2f || abs(f.pitch) > 1f
+        ) {
+            noTargetAhead = 0f
+            return
+        }
+        noTargetAhead += dt
+        val hx = sin(f.travelHeading)
+        val hz = -cos(f.travelHeading)
+        var farthest = 1100f
+        var replace = -1
+        for (i in goals.indices) {
+            val g = goals[i]
+            if (g.kind != GoalKind.GROUND_TARGET && g.kind != GoalKind.AIR_TARGET) continue
+            val behind = (f.x - g.x) * hx + (f.z - g.z) * hz
+            if (behind <= 0f) {
+                noTargetAhead = 0f
+                return
+            }
+            if (noTargetAhead >= 3f && behind > farthest && !incoming(g, combat)) {
+                farthest = behind
+                replace = i
+            }
+        }
+        if (noTargetAhead < 3f) return
+        noTargetAhead = 2.4f // při neúspěchu zkusit až za 0,6 s
+        if (replace < 0) return
+        val old = goals[replace]
+        val next = if (old.kind == GoalKind.AIR_TARGET) spawnAirTarget(f) else spawnGroundTarget(f, old.style)
+        if (next != null) {
+            goals[replace] = next
+            noTargetAhead = 0f
+        }
+    }
+
+    /** V půdorysu letí i bomba rovně. Bez odporu a výšky raději ochráníme delší úsek. */
+    private fun incoming(g: Goal, combat: Combat?): Boolean {
+        if (combat == null) return false
+        val speed = sqrt(g.vx * g.vx + g.vz * g.vz)
+        fun near(x: Float, z: Float, vx: Float, vz: Float, t: Float, blast: Float): Boolean {
+            val r = g.radius + blast * 0.5f + speed * t
+            return segDist2(x, 0f, z, x + vx * t, 0f, z + vz * t, g.x, 0f, g.z) <= r * r
+        }
+        for (r in combat.rockets) if (near(r.x, r.z, r.vx, r.vz, Combat.ROCKET_LIFE - r.age, Combat.ROCKET_BLAST)) return true
+        for (b in combat.bombs) if (near(b.x, b.z, b.vx, b.vz, Combat.BOMB_LIFE - b.age, Combat.BOMB_BLAST)) return true
+        return false
     }
 
     private fun dist2(g: Goal, f: FlightModel): Float {
@@ -1483,10 +1535,16 @@ class Missions(
     private fun nearest(f: FlightModel, kind: GoalKind): Goal? {
         var best: Goal? = null
         var bd = Float.MAX_VALUE
+        // U bombardéru mají text i šipka ukázat další nálet, i když je přeletěný cíl blíž.
+        val hx = if (type == AircraftType.BOMBER) sin(f.travelHeading) else 0f
+        val hz = if (type == AircraftType.BOMBER) -cos(f.travelHeading) else 0f
+        var bestAhead = false
         for (g in goals) {
             if (g.kind != kind || g.preview || g.dead) continue
+            val ahead = type != AircraftType.BOMBER || (g.x - f.x) * hx + (g.z - f.z) * hz >= 0f
+            if (bestAhead && !ahead) continue
             val d = dist2(g, f)
-            if (d < bd) { bd = d; best = g }
+            if (ahead != bestAhead || d < bd) { bd = d; best = g; bestAhead = ahead }
         }
         return best
     }
