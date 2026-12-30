@@ -21,7 +21,7 @@ internal class AirportMesh(private val world: World) {
         }
         edgeLights()
         for (side in -1..1 step 2) {
-            windSock(side * 64f, side * 1335f)
+            windPole(side * WindSock.X, side * WindSock.Z)
         }
         turnSign(-34f, 1386f)
         turnSign(-34f, 324f)
@@ -174,33 +174,11 @@ internal class AirportMesh(private val world: World) {
         }
     }
 
-    private fun windSock(x: Float, z: Float) = with(mesh) {
-        val y = ground + 10.8f
+    private fun windPole(x: Float, z: Float) = with(mesh) {
         for (i in 0..5) {
             val red = i % 2 == 0
             cylinderY(x, ground + i * 1.8f, z, 0.17f, ground + (i + 1) * 1.8f, 0.17f, 5,
                 0.94f, if (red) 0.25f else 0.91f, if (red) 0.10f else 0.83f)
-        }
-        // Otevřený rukáv se ve směru větru postupně zužuje a prověšuje.
-        fun px(d: Float, w: Float) = x + d * World.TURBINE_DIR_X - w * World.TURBINE_DIR_Z
-        fun pz(d: Float, w: Float) = z + d * World.TURBINE_DIR_Z + w * World.TURBINE_DIR_X
-        for (i in 0..4) {
-            val red = i % 2 == 0
-            val d0 = i * 1.3f
-            val d1 = d0 + 1.3f
-            val y0 = y - i * i * 0.052f
-            val y1 = y - (i + 1) * (i + 1) * 0.052f
-            val r0 = 0.93f - i * 0.11f
-            val r1 = r0 - 0.11f
-            for (s in 0..7) {
-                val a = s * (PI / 4).toFloat()
-                val b = (s + 1) * (PI / 4).toFloat()
-                quad(px(d0, sin(a) * r0), y0 + cos(a) * r0, pz(d0, sin(a) * r0),
-                    px(d0, sin(b) * r0), y0 + cos(b) * r0, pz(d0, sin(b) * r0),
-                    px(d1, sin(b) * r1), y1 + cos(b) * r1, pz(d1, sin(b) * r1),
-                    px(d1, sin(a) * r1), y1 + cos(a) * r1, pz(d1, sin(a) * r1),
-                    1f, if (red) 0.22f else 0.96f, if (red) 0.04f else 0.88f)
-            }
         }
     }
 }

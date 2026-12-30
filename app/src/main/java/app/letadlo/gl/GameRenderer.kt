@@ -56,6 +56,7 @@ import app.letadlo.game.SoftBatch
 import app.letadlo.game.SoftEffects
 import app.letadlo.game.WinchPose
 import app.letadlo.game.World
+import app.letadlo.game.WindSock
 import app.letadlo.game.startFreeFlight
 import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.opengles.GL10
@@ -159,6 +160,7 @@ class GameRenderer(
     val flight = FlightModel(world, aircraft).apply { if (freeFlight) startFreeFlight(alternate) }
     private val life = Life(world)
     private val batch = DynamicBatch()
+    private val windSock = WindSock()
 
     /** Cizí letadla na obloze (rodí se až za mlhou). */
     private val pairFlight = freeFlight && alternate && map == MapType.CANYONS && aircraft == AircraftType.SPORT
@@ -1867,6 +1869,17 @@ class GameRenderer(
 
     private fun buildBatch() {
         batch.clear()
+        val airfieldTime = flight.totalTime + crashTime
+        for (side in -1..1 step 2) {
+            if (near(side * WindSock.X, world.airportHeight + WindSock.HEIGHT, side * WindSock.Z,
+                    1600f * zoomK, 8f)) {
+                windSock.append(batch, world.airportHeight, side, airfieldTime)
+            }
+        }
+        val bus = life.shuttle.bus
+        if (bus.active && near(bus.x, bus.y, bus.z, 900f * zoomK, 7f)) {
+            batch.add(carT[bus.variant], bus.x, bus.y, bus.z, bus.yaw, bus.pitch, bus.roll)
+        }
         if (pennants != null && !cockpit && (flight.phase != FlightPhase.CRASHED || crashTime < .12f)) {
             pennants.append(batch, flight)
         }
@@ -1903,7 +1916,7 @@ class GameRenderer(
         }
         for (t in turbines) {
             if (!near(t.x, t.y + t.hubHeight, t.z, 3500f, 45f)) continue
-            TurbineRotor.addTo(batch, bladesT, t, flight.totalTime)
+            TurbineRotor.addTo(batch, bladesT, t, airfieldTime)
         }
         // cíle misí
         for (g in missions.goals) {

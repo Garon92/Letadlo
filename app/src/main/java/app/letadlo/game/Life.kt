@@ -94,6 +94,8 @@ class Life(private val world: World, seed: Long = 7L) {
 
     val cars = Array(MAX_CARS) { Agent(true, it % CAR_VARIANTS) }
     val people = Array(MAX_PEOPLE) { Agent(false, it % PERSON_VARIANTS) }
+    internal val shuttle = AirportShuttle(world.airportHeight)
+    private val blastGroups = arrayOf(cars, people, arrayOf(shuttle.bus))
     val flocks = ArrayList<Flock>()
     val boats = ArrayList<Boat>()
     private val rnd = Random(seed)
@@ -104,6 +106,7 @@ class Life(private val world: World, seed: Long = 7L) {
     fun reset() {
         for (a in cars) a.active = false
         for (a in people) a.active = false
+        shuttle.reset()
         flocks.clear()
         boats.clear()
         boatIn = 0f
@@ -113,6 +116,11 @@ class Life(private val world: World, seed: Long = 7L) {
         time += dt
         updateAgents(cars, dt, camX, camZ)
         updateAgents(people, dt, camX, camZ)
+        val bus = shuttle.bus
+        if (bus.active) when (bus.state) {
+            Agent.NORMAL -> shuttle.update(dt, flight)
+            Agent.FLYING -> fly(bus, dt)
+        }
         updateFlocks(dt, camX, camZ, flight)
         if (world.map != MapType.MOUNTAINS) updateBoats(dt, camX, camZ, flight)
     }
@@ -351,7 +359,7 @@ class Life(private val world: World, seed: Long = 7L) {
     /** Výbuch rozhází auta a lidi v okolí. Vrátí počet zasažených. */
     fun explode(x: Float, y: Float, z: Float, radius: Float): Int {
         var n = 0
-        for (list in arrayOf(cars, people)) for (a in list) {
+        for (list in blastGroups) for (a in list) {
             if (!a.active || a.state == Agent.FLYING) continue
             val dx = a.x - x
             val dy = a.y + 1f - y
