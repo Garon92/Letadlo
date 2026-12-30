@@ -16,6 +16,7 @@ import app.letadlo.game.Achievements
 import app.letadlo.game.AircraftType
 import app.letadlo.game.MapType
 import app.letadlo.game.Medals
+import app.letadlo.game.freeStartName
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -26,6 +27,7 @@ class MainActivity : Activity() {
     private val maps = mutableMapOf<MapType, View>()
     private lateinit var aircraft: AircraftType
     private lateinit var map: MapType
+    private var alternate = false
     private var launching = false
     private var dialog: MenuDialog? = null
 
@@ -42,6 +44,7 @@ class MainActivity : Activity() {
         window.hideSystemBars()
         aircraft = Records.aircraft(this)
         map = Records.map(this)
+        alternate = savedInstanceState?.getBoolean(GameActivity.EXTRA_ALTERNATE) ?: false
         val grid = findViewById<LinearLayout>(R.id.aircraftGrid)
         for (type in AircraftType.entries) {
             val tile = layoutInflater.inflate(R.layout.aircraft_choice, grid, false)
@@ -65,8 +68,10 @@ class MainActivity : Activity() {
             card.setOnClickListener {
                 if (map != area) {
                     map = area
+                    alternate = false
                     Records.setMap(this, map)
                     updateMap()
+                    updateFreeStart()
                 }
             }
             cards.addView(card)
@@ -91,10 +96,30 @@ class MainActivity : Activity() {
         findViewById<View>(R.id.btnSettings).setOnClickListener { openDialog { settings() } }
         findViewById<View>(R.id.btnStats).setOnClickListener { openDialog { stats() } }
         findViewById<View>(R.id.btnHelp).setOnClickListener { openDialog { help() } }
+        findViewById<View>(R.id.freeStartChoice).setOnClickListener {
+            alternate = !alternate
+            updateFreeStart()
+        }
         bindLaunch(R.id.btnLaunch, freeFlight = false)
         bindLaunch(R.id.btnFreeFlight, freeFlight = true)
         updateMap()
         updateAircraft()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean(GameActivity.EXTRA_ALTERNATE, alternate)
+    }
+
+    private fun updateFreeStart() {
+        val name = freeStartName(map, aircraft, alternate)
+        val mode = getString(R.string.free_flight)
+        val position = if (alternate) 2 else 1
+        findViewById<TextView>(R.id.freeStartMode).text = "$mode  ·  $position/2"
+        findViewById<TextView>(R.id.freeStartName).text = name
+        findViewById<View>(R.id.freeStartChoice).contentDescription =
+            "$mode, $name, místo $position ze 2. Klepnutím změníš místo startu."
+        findViewById<View>(R.id.btnFreeFlight).contentDescription = "$mode, $name"
     }
 
     private fun bindLaunch(id: Int, freeFlight: Boolean) {
@@ -108,6 +133,7 @@ class MainActivity : Activity() {
                     .putExtra(GameActivity.EXTRA_MAP, map.name)
                     .putExtra(GameActivity.EXTRA_AIRCRAFT, aircraft.name)
                     .putExtra(GameActivity.EXTRA_FREE_FLIGHT, freeFlight)
+                    .putExtra(GameActivity.EXTRA_ALTERNATE, freeFlight && alternate)
             )
         }
     }
@@ -165,6 +191,7 @@ class MainActivity : Activity() {
         val speed = (aircraft.cruise * 0.36f).roundToInt() * 10
         findViewById<TextView>(R.id.aircraftSpeed).text = points(speed) + " km/h"
         findViewById<TextView>(R.id.aircraftBlurb).text = aircraft.mission
+        updateFreeStart()
     }
 
     private fun updateMap() {

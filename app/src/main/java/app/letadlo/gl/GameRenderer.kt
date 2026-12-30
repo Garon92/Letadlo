@@ -38,6 +38,7 @@ import app.letadlo.game.MeshBuilder
 import app.letadlo.game.Orbit
 import app.letadlo.game.ObstacleKind
 import app.letadlo.game.Rot
+import app.letadlo.game.RiverBridge
 import app.letadlo.game.SoftBatch
 import app.letadlo.game.SoftEffects
 import app.letadlo.game.World
@@ -110,6 +111,7 @@ class GameRenderer(
     private val controls: Controls,
     private val listener: Listener,
     private val freeFlight: Boolean,
+    private val alternate: Boolean,
 ) : GLSurfaceView.Renderer {
 
     interface Listener {
@@ -132,7 +134,7 @@ class GameRenderer(
         // dotazy misí a střel nesmí na GL vlákně generovat chybějící chunky (zasekávalo by to obraz)
         generateForQueries = false
     }
-    val flight = FlightModel(world, aircraft).apply { if (freeFlight) startFreeFlight() }
+    val flight = FlightModel(world, aircraft).apply { if (freeFlight) startFreeFlight(alternate) }
     private val life = Life(world)
     private val batch = DynamicBatch()
 
@@ -140,7 +142,12 @@ class GameRenderer(
     val traffic = AirTraffic(world)
 
     /** Denní doba: 0 den, 1 západ slunce, 2 noc (měsíc, hvězdy, rozsvícená okna). */
-    @Volatile var timeOfDay = 0
+    @Volatile var timeOfDay = when {
+        !alternate -> 0
+        map == MapType.MOUNTAINS -> 2
+        map == MapType.CANYONS || map == MapType.CITY -> 1
+        else -> 0
+    }
 
     /** 0 = zvenku, 1 = z kabiny, 2 = pohled dolů (bombardér). */
     @Volatile var viewMode = 0
@@ -363,6 +370,7 @@ class GameRenderer(
     private lateinit var cockpitMesh: GpuMesh
     private lateinit var shadow: GpuMesh
     private lateinit var airport: GpuMesh
+    private var bridges: Array<GpuMesh> = emptyArray()
     private lateinit var water: GpuMesh
     private val dynamic = DynamicMesh()
     private var skyVao = 0
@@ -426,7 +434,7 @@ class GameRenderer(
 
     /** Volat na GL vlákně (přes queueEvent). */
     fun restart() {
-        if (freeFlight) flight.startFreeFlight() else flight.reset()
+        if (freeFlight) flight.startFreeFlight(alternate) else flight.reset()
         chase.reset()
         gearExtension = if (freeFlight) 0f else 1f
         mapTimer = 1f
@@ -505,6 +513,13 @@ class GameRenderer(
         instruments.init()
         shadow = GpuMesh(AircraftMeshes.shadow(aircraft))
         airport = GpuMesh(ChunkMesher.airport(world))
+        if (world.hasCity) {
+            bridges = Array(RiverBridge.all.size) { i ->
+                val mesh = MeshBuilder(3500, 5500)
+                RiverBridge.all[i].addTo(mesh)
+                GpuMesh(mesh.build())
+            }
+        }
         // voda vždy na plný dohled (kvalita se může zase zvýšit)
         water = GpuMesh(waterQuad((if (far != null) FAR_VIEW[2] else (radius - 0.8f) * World.CHUNK) + 1500f))
         dynamic.init()
@@ -1911,6 +1926,7 @@ class GameRenderer(
                 p.setMatrix("uModel", identity)
                 chunks.drawTerrain(camX, camZ, lightFrustum, fineTerrain * rangeK * zoomK, 1600f)
                 chunks.drawObjects(camX, camZ, lightFrustum, 1600f, 1600f)
+                drawBridges(1600f)
                 if (abs(camX) < 2800f && abs(camZ) < 4300f) airport.draw()
                 drawParked(p)
             },
@@ -1918,6 +1934,15 @@ class GameRenderer(
                 bodyModel(model, droneLean(), f.x, f.y, f.z)
                 player.draw(p, model, f.propeller, gearExtension)
             })
+    }
+
+    private fun drawBridges(range: Float) {
+        for (i in bridges.indices) {
+            val bridge = RiverBridge.all[i]
+            if (abs(camZ - bridge.z) < range && abs(camX - bridge.x) < range + RiverBridge.HALF_LENGTH) {
+                bridges[i].draw()
+            }
+        }
     }
 
     private fun render() {
@@ -1966,6 +1991,7 @@ class GameRenderer(
         p.set("uMode", Shaders.MODE_OBJECTS)
         chunks.drawObjects(camX, camZ, frustum, 2300f * rangeK * zoomK, maxDist)
         far?.drawTowers(camX, camZ, frustum, maxDist)
+        drawBridges(maxDist)
         if (abs(camX) < maxDist + 400f && abs(camZ) < maxDist + 1900f) airport.draw()
         p.set("uMode", Shaders.MODE_CLOUD)
         chunks.drawClouds(camX, camZ, frustum, maxDist)

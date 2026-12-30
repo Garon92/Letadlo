@@ -89,6 +89,7 @@ internal class MenuDialog(private val activity: Activity) : Dialog(activity, and
     fun help() {
         heading("Kam poletíš?")
         line("Volný let začíná rovnou ve vzduchu, bez úkolů a bodů. Klepnutím doprostřed obrazovky skryješ přístroje a dalším je vrátíš. Tlačítkem Vzlétnout začneš na letišti s úkolem pro vybraný stroj.")
+        line("Na každé mapě máš pro volný let dvě místa startu. V menu je přepneš klepnutím na název mezi šipkami nahoře.")
         heading("Ovládání telefonu")
         line("Při odpočtu drž telefon na šířku v klidu. Novou polohu pro rovný let nastavíš dvojím klepnutím na obrazovku.")
         line("Zatáčej jako volantem. " + pitchHelp(Records.invertPitch(context)))

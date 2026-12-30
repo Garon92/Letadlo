@@ -46,6 +46,7 @@ class GameActivity : Activity(), GameRenderer.Listener {
     companion object {
         const val EXTRA_MAP = "map"
         const val EXTRA_FREE_FLIGHT = "freeFlight"
+        const val EXTRA_ALTERNATE = "alternate"
         const val EXTRA_AIRCRAFT = "aircraft"
 
         private const val COUNT_STEP_MS = 650L
@@ -228,7 +229,8 @@ class GameActivity : Activity(), GameRenderer.Listener {
         hudMap.text = "${map.title} · ${aircraft.title}"
 
         if (freeFlight) findViewById<View>(R.id.scorePanel).visibility = View.GONE
-        renderer = GameRenderer(map, aircraft, tilt, this, freeFlight)
+        val alternate = freeFlight && intent.getBooleanExtra(EXTRA_ALTERNATE, false)
+        renderer = GameRenderer(map, aircraft, tilt, this, freeFlight, alternate)
         renderer.paused = true
         // dron startuje v FPV pohledu, ostatní podle posledního nastavení
         renderer.viewMode = if (aircraft.drone || Records.cockpit(this)) 1 else 0

@@ -17,6 +17,7 @@ enum class CrashReason(val text: String) {
     MOUNTAIN("Náraz do hory."),
     ROCK("Náraz do skály."),
     BUILDING("Náraz do budovy."),
+    BRIDGE("Náraz do mostu."),
     TREE("Zachycení o stromy."),
     CACTUS("Náraz do kaktusu."),
     TURBINE("Náraz do větrné elektrárny."),
@@ -476,6 +477,7 @@ class FlightModel(val world: World, val type: AircraftType = AircraftType.SPORT)
             }
             when (hit) {
                 ObstacleKind.BUILDING -> { crash(CrashReason.BUILDING); return }
+                ObstacleKind.BRIDGE -> { crash(CrashReason.BRIDGE); return }
                 ObstacleKind.TREE -> { crash(CrashReason.TREE); return }
                 ObstacleKind.TURBINE -> { crash(CrashReason.TURBINE); return }
                 ObstacleKind.ROCK -> { crash(CrashReason.ROCK); return }
@@ -671,6 +673,7 @@ class FlightModel(val world: World, val type: AircraftType = AircraftType.SPORT)
         }
         when (hit) {
             ObstacleKind.BUILDING -> crash(CrashReason.BUILDING)
+            ObstacleKind.BRIDGE -> crash(CrashReason.BRIDGE)
             ObstacleKind.TREE -> crash(CrashReason.TREE)
             ObstacleKind.TURBINE -> crash(CrashReason.TURBINE)
             ObstacleKind.ROCK -> crash(CrashReason.ROCK)

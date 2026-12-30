@@ -30,6 +30,64 @@ class LifeTest {
     }
 
     @Test
+    fun trafficCrossesEveryBridgeInBothLanesAndPeopleStayOnLand() {
+        val w = World(MapType.CITY)
+        for (bridge in RiverBridge.all) {
+            val life = Life(w)
+            var east = false
+            var west = false
+            repeat(350) { step ->
+                life.update(0.1f, bridge.x, bridge.z)
+                for (a in life.cars) if (a.active) {
+                    if (abs(a.x - bridge.x) <= RiverBridge.HALF_LENGTH && abs(a.z - bridge.z) <= RiverBridge.HALF_WIDTH) {
+                        assertEquals(RiverBridge.TOP, a.y, 0.001f)
+                        assertEquals(bridge.z + a.dirX * World.ROAD / 4f, a.z, 0.001f)
+                        assertEquals(0f, a.dirZ, 0f)
+                        if (abs(a.x - bridge.x) < 0.7f) {
+                            if (a.dirX > 0) east = true else west = true
+                        }
+                    }
+                    if (step % 20 == 0 && w.isWater(a.x, a.z)) {
+                        assertTrue(RiverBridge.all.any { abs(a.x - it.x) <= RiverBridge.HALF_LENGTH &&
+                            abs(a.z - it.z) <= RiverBridge.HALF_WIDTH && a.y == RiverBridge.TOP })
+                    }
+                }
+                if (step % 20 == 0) for (a in life.people) if (a.active) assertTrue(!w.isWater(a.x, a.z))
+            }
+            assertTrue("provoz přes most ${bridge.z}", east && west)
+        }
+    }
+
+    @Test
+    fun carTurnsSmoothlyAtARiverBankWithoutABridge() {
+        val w = World(MapType.CITY)
+        val life = Life(w)
+        val z = RiverBridge.all.first().z + World.BLOCK + World.ROAD / 4f
+        val x = World.riverX(z) - 225f
+        val a = life.cars.first().apply {
+            active = true
+            this.x = x
+            this.z = z
+            y = World.CITY_HEIGHT
+            dirX = 1f
+            dirZ = 0f
+            yaw = Rot.yawFor(dirX, dirZ)
+            speed = 13f
+        }
+        repeat(210) {
+            val sx = a.x
+            val sz = a.z
+            val heading = a.yaw
+            life.update(dt, x, z)
+            assertTrue(abs(a.x - sx) <= 0.45f && abs(a.z - sz) <= 0.45f)
+            assertTrue(abs(FlightModel.wrapPi(a.yaw - heading)) < 0.05f)
+            assertTrue(!w.isWater(a.x, a.z))
+        }
+        assertEquals(-1f, a.dirX, 0f)
+        assertEquals(z - World.ROAD / 2f, a.z, 0.001f)
+    }
+
+    @Test
     fun explosionThrowsNearbyCarsAndPeople() {
         val w = World(MapType.CITY)
         val life = Life(w)

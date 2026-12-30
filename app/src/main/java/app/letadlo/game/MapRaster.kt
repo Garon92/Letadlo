@@ -64,6 +64,16 @@ object MapRaster {
                 }
             }
         }
+        if (world.hasCity) for (bridge in RiverBridge.all) {
+            val row = floor((bridge.z - z0) / step + 0.5f).toInt()
+            if (row !in 0 until size) continue
+            val left = max(0, ceil((bridge.x - RiverBridge.HALF_LENGTH - x0) / step).toInt())
+            val right = min(size - 1, floor((bridge.x + RiverBridge.HALF_LENGTH - x0) / step).toInt())
+            for (i in left..right) {
+                val index = row * size + i
+                if (px[index] != 0) px[index] = 0xFFFF8056.toInt()
+            }
+        }
     }
 
     /**

@@ -5,10 +5,47 @@ import kotlin.math.cos
 import kotlin.math.min
 import kotlin.math.sin
 
+private val AircraftType.lowOnRiver: Boolean
+    get() = this == AircraftType.SPORT || drone || helicopter || this == AircraftType.BOMBER
+
+internal fun freeStartName(map: MapType, aircraft: AircraftType, alternate: Boolean): String = when (map) {
+    MapType.CANYONS -> if (alternate) "Nad kaňonem" else "Skalní oblouky"
+    MapType.CITY -> when {
+        !alternate -> "Mezi věžemi"
+        aircraft.lowOnRiver -> "Pod mosty"
+        else -> "Nad řekou"
+    }
+    MapType.COUNTRYSIDE -> if (alternate) "Mezi větrníky" else "Nad jezerem"
+    MapType.MOUNTAINS -> if (alternate) "Polární záře" else "Údolí"
+}
+
 /** Nástupy přímo do zajímavé části mapy. Rychlejší stroje dostanou delší nálet. */
-internal fun FlightModel.startFreeFlight() {
+internal fun FlightModel.startFreeFlight(alternate: Boolean = false) {
     val speed = if (type == AircraftType.FIGHTER && world.map == MapType.CANYONS) 120f else min(type.cruise, 165f)
     val slow = type.vertical
+    if (alternate) {
+        when (world.map) {
+            MapType.CITY -> {
+                // Přímá část řeky se dvěma mosty. Nejtěžší a nejrychlejší stroje
+                // mají výhled nad věžemi a mohou se k řece snést vlastní rychlostí.
+                if (type.lowOnRiver) {
+                    val lead = min(480f, speed * 5.5f)
+                    val z = RiverBridge.all.first().z + lead
+                    placeInAir(2378f + 0.024f * (z + 4239f), if (type.drone) 7f else 13.5f, z, -0.024f, speed)
+                } else {
+                    placeInAir(2370f, if (type.airship) 116f else 365f, -3600f, 0f, speed)
+                }
+            }
+            MapType.COUNTRYSIDE -> {
+                val z = -5890f + min(700f, speed * 5f)
+                val height = if (type == AircraftType.FIGHTER) 148f else 105f
+                placeInAir(6435f, height, z, 0f, speed)
+            }
+            MapType.MOUNTAINS -> placeInAir(0f, 930f, -3120f, 0f, speed)
+            MapType.CANYONS -> placeInAir(Canyon.axis(-5700f) - 730f, Canyon.CLEAR + 20f, -5700f, 0.56f, speed)
+        }
+        return
+    }
     when (world.map) {
         MapType.CANYONS -> {
             // Přímá část toku u druhého velkého oblouku. Trať vede středem otvoru.

@@ -207,6 +207,8 @@ class Missions(
     private val archStreak = Streak(40f)
     private val waterStreak = Streak(12f)
     private val waterRun = WaterRun(type)
+    private val bridges = if (world.hasCity) BridgePass() else null
+    private var lastBridge = -100f
     /** Oblouk, ke kterému se letí, a strana, na které letadlo je. */
     private var arch: Arch? = null
     private var archSide = 0f
@@ -234,6 +236,8 @@ class Missions(
         objective = ""
         clock = 0f
         waterRun.reset()
+        bridges?.reset()
+        lastBridge = -100f
         for (st in arrayOf(loopStreak, rollStreak, flipStreak, nearStreak, machStreak, archStreak, waterStreak)) { st.last = -1000f; st.n = 0 }
         bestMultiplier = 1; trafficPasses = 0; seenMach = 0; arches = 0; arch = null
         bestLandingStars = 0; laps = 0; airlinerFlights = 0; bestLap = 0f; winch = 0f; winchGoal = null
@@ -273,6 +277,10 @@ class Missions(
             award((base * repeatFactor(waterStreak)).toInt(), "Nad hladinou · $metres m", false, extend = false, fx = Fx.WHOOSH)
         }
         updateNearMiss(f)
+        if (bridges?.update(f) == true && clock - lastBridge > 1f) {
+            lastBridge = clock
+            award(350, "Pod mostem!", true, fx = Fx.WHOOSH)
+        }
         updateLandings(f)
         updateAerobatics(f)
         updateSonic(f)
@@ -419,7 +427,7 @@ class Missions(
             type.drone -> world.hitObstacle(f.x, f.y, f.z, 5f)
             else -> world.hitObstacle(f.x, f.y, f.z, type.radius + 14f)
         }
-        if (probe != null) {
+        if (probe != null && probe != ObstacleKind.BRIDGE) {
             nearCooldown = if (type.drone) 1.1f else 1.6f
             val pts = (150 * repeatFactor(nearStreak)).toInt()
             if (pts >= 20) {

@@ -27,8 +27,7 @@
             android:orientation="horizontal">
             <TextView
                 style="@style/MenuText.Display"
-                android:layout_width="0dp"
-                android:layout_weight="1"
+                android:layout_width="178dp"
                 android:layout_height="48dp"
                 android:drawableStart="@drawable/ic_wings"
                 android:drawablePadding="6dp"
@@ -37,8 +36,89 @@
                 android:text="@string/app_name"
                 android:textAllCaps="true"
                 android:textStyle="italic"
-                android:autoSizeTextType="none"
-                android:textSize="28dp" />
+                android:autoSizeMaxTextSize="28dp" />
+
+            <FrameLayout
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:layout_marginHorizontal="@dimen/menu_gap">
+
+                <!-- Dvě místa, celý přepínač včetně šipek je jediný dotykový cíl. -->
+                <FrameLayout
+                    android:id="@+id/freeStartChoice"
+                    android:layout_width="wrap_content"
+                    android:layout_height="match_parent"
+                    android:layout_gravity="center"
+                    android:accessibilityLiveRegion="polite"
+                    android:clickable="true"
+                    android:focusable="true">
+
+                    <LinearLayout
+                        android:layout_width="wrap_content"
+                        android:layout_height="42dp"
+                        android:layout_gravity="center"
+                        android:minWidth="212dp"
+                        android:background="@drawable/button_secondary"
+                        android:baselineAligned="false"
+                        android:duplicateParentState="true"
+                        android:gravity="center_vertical"
+                        android:importantForAccessibility="noHideDescendants"
+                        android:orientation="horizontal">
+
+                        <ImageView
+                            android:layout_width="32dp"
+                            android:layout_height="18dp"
+                            android:rotation="180"
+                            android:src="@drawable/ic_chevron" />
+
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="match_parent"
+                            android:layout_weight="1"
+                            android:gravity="center"
+                            android:orientation="vertical">
+
+                            <LinearLayout
+                                android:layout_width="wrap_content"
+                                android:layout_height="16dp"
+                                android:gravity="center_vertical"
+                                android:orientation="horizontal">
+
+                                <ImageView
+                                    android:layout_width="17dp"
+                                    android:layout_height="16dp"
+                                    android:src="@drawable/ic_free_flight" />
+
+                                <TextView
+                                    android:id="@+id/freeStartMode"
+                                    style="@style/MenuText"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="match_parent"
+                                    android:layout_marginStart="5dp"
+                                    android:autoSizeMaxTextSize="11dp"
+                                    android:letterSpacing=".05"
+                                    android:textAllCaps="true"
+                                    android:textColor="@color/accent" />
+                            </LinearLayout>
+
+                            <TextView
+                                android:id="@+id/freeStartName"
+                                style="@style/MenuText"
+                                android:layout_width="match_parent"
+                                android:layout_height="19dp"
+                                android:autoSizeMaxTextSize="16dp"
+                                android:fontFamily="sans-serif-black"
+                                android:gravity="center" />
+                        </LinearLayout>
+
+                        <ImageView
+                            android:layout_width="32dp"
+                            android:layout_height="18dp"
+                            android:src="@drawable/ic_chevron" />
+                    </LinearLayout>
+                </FrameLayout>
+            </FrameLayout>
 
             <ImageButton
                 android:id="@+id/btnStats"

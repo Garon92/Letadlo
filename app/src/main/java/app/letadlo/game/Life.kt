@@ -21,6 +21,11 @@ class Agent(val car: Boolean, val variant: Int) {
     var speed = 0f
     var walk = 0f
     var alongX = true
+    // Přiřazení ulice při vzniku auta, i když ještě není na mostě.
+    var bridge: RiverBridge? = null
+    var turn = 0f
+    var turnX = 0f
+    var turnZ = 0f
     // letová fáze po výbuchu
     var vx = 0f
     var vy = 0f
@@ -75,6 +80,7 @@ class Life(private val world: World, seed: Long = 7L) {
         const val CAR_VARIANTS = 7
         const val PERSON_VARIANTS = 6
         private const val AGENT_RANGE = 950f
+        private const val LANE = World.ROAD / 4f
         private const val G = 9.81f
         private const val ESCAPE_TIME = 10f
     }
@@ -109,9 +115,9 @@ class Life(private val world: World, seed: Long = 7L) {
     private fun cityNear(camX: Float, camZ: Float) =
         world.hasCity && world.distToCity(camX, camZ) < World.CITY_ROAD_RADIUS + AGENT_RANGE + 200f
 
-    private fun onCityStreets(x: Float, z: Float): Boolean =
+    private fun onCityStreets(x: Float, z: Float, bridge: RiverBridge? = null): Boolean =
         world.distToCity(x, z) < World.CITY_ROAD_RADIUS - 40f &&
-            abs(x - World.riverX(z)) > 175f && world.airportWeight(x, z) <= 0f
+            (bridge != null || abs(x - World.riverX(z)) > 190f) && world.airportWeight(x, z) <= 0f
 
     private fun updateAgents(list: Array<Agent>, dt: Float, camX: Float, camZ: Float) {
         var spawns = 0
@@ -153,20 +159,36 @@ class Life(private val world: World, seed: Long = 7L) {
         val dir = if (rnd.nextBoolean()) 1f else -1f
         var x = tmp[0]
         var z = tmp[1]
+        var bridge: RiverBridge? = null
         // pravostranný provoz: dva jízdní pruhy uprostřed silnice
         if (alongX) {
-            val base = World.CITY_Z + floor((z - World.CITY_Z) / World.BLOCK) * World.BLOCK
-            z = base + if (dir > 0) 16.5f else 5.5f
+            val center = World.CITY_Z + floor((z - World.CITY_Z) / World.BLOCK) * World.BLOCK + World.ROAD / 2f
+            // U řeky část dopravy z okolních ulic soustředíme na průjezdnou hlavní třídu.
+            for (i in RiverBridge.all.indices) {
+                val b = RiverBridge.all[i]
+                if (center == b.z || abs(center - b.z) <= World.BLOCK && abs(x - b.x) < AGENT_RANGE && rnd.nextBoolean()) {
+                    bridge = b
+                    break
+                }
+            }
+            z = (bridge?.z ?: center) + dir * LANE
         } else {
-            val base = World.CITY_X + floor((x - World.CITY_X) / World.BLOCK) * World.BLOCK
-            x = base + if (dir > 0) 5.5f else 16.5f
+            val center = World.CITY_X + floor((x - World.CITY_X) / World.BLOCK) * World.BLOCK + World.ROAD / 2f
+            x = center - dir * LANE
         }
-        if (!onCityStreets(x, z)) return
-        a.x = x; a.z = z; a.y = World.CITY_HEIGHT
+        if (!onCityStreets(x, z, bridge)) return
+        if (bridge != null && cars.any { it.active && it.bridge === bridge && it.dirX == dir && abs(it.x - x) < 34f }) return
+        a.bridge = bridge
+        a.turn = 0f
+        a.x = x; a.z = z; a.y = roadHeight(x, bridge)
         a.alongX = alongX
         a.dirX = if (alongX) dir else 0f
         a.dirZ = if (alongX) 0f else dir
-        a.speed = if (a.variant >= LifeMeshes.carColors.size) 8f else 9f + rnd.nextFloat() * 7f
+        a.speed = when {
+            bridge != null -> 13f // kolona drží rozestupy
+            a.variant >= LifeMeshes.carColors.size -> 8f
+            else -> 9f + rnd.nextFloat() * 7f
+        }
         reset(a)
     }
 
@@ -213,25 +235,34 @@ class Life(private val world: World, seed: Long = 7L) {
         a.walk = rnd.nextFloat() * 6f
     }
 
+    private fun roadHeight(x: Float, bridge: RiverBridge?) =
+        if (bridge != null && abs(x - bridge.x) <= RiverBridge.HALF_LENGTH) RiverBridge.TOP else World.CITY_HEIGHT
+
     private fun driveCar(a: Agent, dt: Float) {
         val nx = a.x + a.dirX * a.speed * dt
         val nz = a.z + a.dirZ * a.speed * dt
-        if (!onCityStreets(nx + a.dirX * 12f, nz + a.dirZ * 12f)) {
-            // otočka do protisměru
+        if (a.turn == 0f) {
+            if (onCityStreets(nx + a.dirX * 12f, nz + a.dirZ * 12f, a.bridge)) {
+                a.x = nx
+                a.z = nz
+                a.y = roadHeight(nx, a.bridge)
+                return
+            }
+            // Na konci silnice otočka po půlkružnici kolem dělicí čáry.
+            a.turnX = a.x + LANE * a.dirZ
+            a.turnZ = a.z - LANE * a.dirX
+        }
+        a.turn = minOf(PI.toFloat(), a.turn + dt * 1.15f)
+        val s = sin(a.turn)
+        val c = cos(a.turn)
+        a.x = a.turnX + LANE * (a.dirX * s - a.dirZ * c)
+        a.z = a.turnZ + LANE * (a.dirZ * s + a.dirX * c)
+        a.yaw = Rot.yawFor(a.dirX, a.dirZ) + a.turn
+        if (a.turn >= PI.toFloat()) {
             a.dirX = -a.dirX
             a.dirZ = -a.dirZ
-            if (a.alongX) {
-                val base = World.CITY_Z + floor((a.z - World.CITY_Z) / World.BLOCK) * World.BLOCK
-                a.z = base + (World.ROAD - (a.z - base))
-            } else {
-                val base = World.CITY_X + floor((a.x - World.CITY_X) / World.BLOCK) * World.BLOCK
-                a.x = base + (World.ROAD - (a.x - base))
-            }
-            a.yaw = Rot.yawFor(a.dirX, a.dirZ)
-            return
+            a.turn = 0f
         }
-        a.x = nx
-        a.z = nz
     }
 
     private fun walkPerson(a: Agent, dt: Float) {
@@ -242,27 +273,37 @@ class Life(private val world: World, seed: Long = 7L) {
         }
         val nx = a.x + a.dirX * a.speed * dt
         val nz = a.z + a.dirZ * a.speed * dt
-        val ok = if (abs(a.y - World.CITY_HEIGHT) < 0.01f && world.hasCity) onCityStreets(nx, nz) else world.inVillage(nx, nz, 0f)
-        if (!ok) {
+        val city = world.hasCity && abs(a.y - World.CITY_HEIGHT) < 0.01f
+        val ok = if (city) onCityStreets(nx, nz) else world.inVillage(nx, nz, 0f)
+        val ground = if (city || !ok) World.CITY_HEIGHT else world.groundHeight(nx, nz)
+        if (!ok || ground < World.SEA_LEVEL + 0.5f) {
             a.dirX = -a.dirX
             a.dirZ = -a.dirZ
         } else {
             a.x = nx
             a.z = nz
-            if (!world.hasCity || abs(a.y - World.CITY_HEIGHT) >= 0.01f) a.y = world.groundHeight(nx, nz)
+            a.y = ground
         }
         a.yaw = Rot.yawFor(a.dirX, a.dirZ)
     }
 
     private fun fly(a: Agent, dt: Float) {
         a.vy -= G * dt
+        val previousY = a.y
         a.x += a.vx * dt
         a.y += a.vy * dt
         a.z += a.vz * dt
         a.yaw += a.wYaw * dt
         a.pitch += a.wPitch * dt
         a.roll += a.wRoll * dt
-        val gh = world.groundHeight(a.x, a.z)
+        val deck = world.hasCity && previousY >= RiverBridge.TOP && RiverBridge.all.any {
+            abs(a.z - it.z) <= RiverBridge.HALF_WIDTH && abs(a.x - it.x) <= RiverBridge.HALF_LENGTH
+        }
+        val gh = if (deck) RiverBridge.TOP else world.groundHeight(a.x, a.z)
+        if (gh < World.SEA_LEVEL && a.y <= World.SEA_LEVEL) {
+            a.active = false
+            return
+        }
         if (a.y <= gh) {
             a.y = gh
             if (a.vy < -4f) {

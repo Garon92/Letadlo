@@ -68,7 +68,7 @@ class DamageReport(val chunks: List<Long>, val fires: List<FloatArray>, val anyt
 /** Jeden „chuchvalec" mraku (zploštělá koule). */
 class Cloud(val x: Float, val y: Float, val z: Float, val rx: Float, val ry: Float, val shade: Float)
 
-enum class ObstacleKind { BUILDING, TREE, TURBINE, ROCK, CACTUS }
+enum class ObstacleKind { BUILDING, TREE, TURBINE, ROCK, CACTUS, BRIDGE }
 
 /** Vše, co je potřeba pro vykreslení a kolize jednoho čtverce mapy. */
 class ChunkContent(
@@ -990,6 +990,11 @@ class World(val map: MapType) {
     }
 
     private fun obstacle(x: Float, y: Float, z: Float, r: Float, generate: Boolean, ifUnknown: ObstacleKind?): ObstacleKind? {
+        if (hasCity && y - r <= RiverBridge.TOWER_TOP) {
+            for (i in RiverBridge.all.indices) {
+                if (RiverBridge.all[i].hit(x, y, z, r)) return ObstacleKind.BRIDGE
+            }
+        }
         // Nad nejvyššími možnými překážkami nemá smysl hledat.
         if (y - r > groundHeight(x, z) + 400f) return null
         if (abs(x) < 400f && abs(z) < 1300f) {
