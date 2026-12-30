@@ -112,7 +112,10 @@ internal object Canyon {
     private fun basin(z: Float): Float =
         1f - if (z < 0f) World.smoothstep(1900f, 4300f, -z) else World.smoothstep(7600f, 10800f, z)
 
-    fun river(z: Float): Float = axis(z) + World.lerp(95f * sin(z / 410f + 1f), 690f, basin(z))
+    fun river(z: Float): Float = river(z, axis(z), basin(z))
+
+    private fun river(z: Float, centre: Float, basin: Float): Float =
+        centre + World.lerp(95f * sin(z / 410f + 1f), 690f, basin)
 
     private val stepX = floatArrayOf(0f, 0.17f, 0.30f, 0.47f, 0.60f, 0.77f, 0.86f, 1f)
     private val stepY = floatArrayOf(0f, 0.10f, 0.36f, 0.43f, 0.69f, 0.75f, 0.96f, 1f)
@@ -130,8 +133,10 @@ internal object Canyon {
     private fun crack(x: Float, z: Float): Float =
         Noise.noise(x / SIDE + 3.7f, z / SIDE + 1.9f, 179) + 0.16f * Noise.noise(x / 900f, z / 900f, 181)
 
-    fun height(x: Float, z: Float): Float {
-        val fromAxis = abs(x - axis(z))
+    fun height(x: Float, z: Float): Float = height(x, z, axis(z))
+
+    internal fun height(x: Float, z: Float, centre: Float): Float {
+        val fromAxis = abs(x - centre)
         val wideness = basin(z)
         val rough = Noise.fbm(x / 420f, z / 420f, 2, 151)
         val wide = Noise.fbm(x / 1500f, z / 1500f, 2, 157)
@@ -149,8 +154,9 @@ internal object Canyon {
                 h = min(h, World.lerp(dry, rim, terrace(side)))
             }
         }
-        val r = abs(x - river(z))
-        return if (r < 74f) World.lerp(-7f, h, World.smoothstep(26f, 74f, r)) else h
+        val r = abs(x - river(z, centre, wideness))
+        return if (r < 74f) World.lerp(-7f, h, World.smoothstep(26f, 74f, r))
+        else CanyonPillars.height(x, z, fromAxis, r, rough, h)
     }
 
     /** Pás zeleně podél řeky. */

@@ -136,8 +136,11 @@ object Shaders {
             stone = mix(stone, vec3(0.93, 0.74, 0.53), smoothstep(0.54, 0.64, mid) * 0.62);
             stone *= 0.83 + 0.36 * mix(thin, 0.5, smoothstep(900.0, 3200.0, dist));
             // stékající pouštní lak a svislé spáry
-            float along = abs(n.x) > abs(n.z) ? p.z : p.x;
-            float streak = texture(uNoise, vec2(along * 0.011, p.y * 0.0011)).r;
+            vec2 wall = p.xz * 0.011;
+            float height = p.y * 0.0011;
+            float streak = mix(texture(uNoise, vec2(wall.x, height)).r,
+                               texture(uNoise, vec2(wall.y, height)).r,
+                               smoothstep(-0.2, 0.2, abs(n.x) - abs(n.z)));
             stone *= 0.80 + 0.36 * streak;
             vec3 ground = base * mix(vec3(0.88, 0.90, 0.94), vec3(1.13, 1.06, 0.98), region.r * 0.6 + detail.r * 0.4);
             // řídké trsy trávy a kamínky zblízka
@@ -584,7 +587,9 @@ object Shaders {
                 // Na strmých svazích nech vyniknout fasety horských skal.
                 vec3 face = cross(dFdx(vWorld), dFdy(vWorld));
                 if (face.y > 0.0 && n.y < 0.999) {
-                    n = normalize(mix(n, normalize(face), 0.88 * (1.0 - smoothstep(0.75, 1.0, n.y))));
+                    // Vrstvený pískovec v bočním světle jinak odhaluje diagonály výškové sítě.
+                    float facet = uCanyon > 0.5 ? 0.22 : 0.88;
+                    n = normalize(mix(n, normalize(face), facet * (1.0 - smoothstep(0.75, 1.0, n.y))));
                 }
                 if (vWorld.x > uRunway.x && vWorld.x < uRunway.z && vWorld.z > uRunway.y && vWorld.z < uRunway.w &&
                     abs(vWorld.y - uRunwayY) < 0.6) {

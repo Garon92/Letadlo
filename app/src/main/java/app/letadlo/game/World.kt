@@ -216,6 +216,7 @@ class World(val map: MapType) {
 
     /** Poloha údolí je stejná pro celý řádek výškové mřížky v obou detailech. */
     internal fun valleyAxis(z: Float): Float {
+        if (map == MapType.CANYONS) return Canyon.axis(z)
         if (map != MapType.MOUNTAINS || abs(z) <= 1500f || abs(z) >= 16000f) return 0f
         return Noise.fbm(z / 5000f, 0.37f, 2, 5) * 1100f * smoothstep(1500f, 5000f, abs(z))
     }
@@ -223,7 +224,7 @@ class World(val map: MapType) {
     internal fun rawHeight(x: Float, z: Float, axis: Float): Float {
         val h = when (map) {
             MapType.MOUNTAINS -> mountainsHeight(x, z, axis)
-            MapType.CANYONS -> Canyon.height(x, z)
+            MapType.CANYONS -> Canyon.height(x, z, axis)
             MapType.CITY -> cityTerrainHeight(x, z)
             MapType.COUNTRYSIDE -> countrysideHeight(x, z)
             MapType.ISLANDS -> Islands.height(x, z)
