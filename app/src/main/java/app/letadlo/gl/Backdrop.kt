@@ -95,7 +95,7 @@ internal class Backdrop(map: MapType) {
     )
 
     fun draw(
-        skyVP: FloatArray, camX: Float, camY: Float, camZ: Float, fogEnd: Float,
+        skyVP: FloatArray, camX: Float, camY: Float, camZ: Float, fogEnd: Float, hillRange: Float,
         altitude: Float, sun: FloatArray, fog: FloatArray,
         zenith: FloatArray, skyColor: FloatArray, light: FloatArray, clarity: Float,
     ) {
@@ -104,7 +104,8 @@ internal class Backdrop(map: MapType) {
         p.use()
         p.setMatrix("uViewProj", skyVP)
         p.set("uAltitude", altitude)
-        p.set("uGroundDip", altitude.coerceAtLeast(0f) / (fogEnd * 0.94f).coerceAtLeast(1500f))
+        // Úpatí vzdálených hor nesmí poskakovat s dočasnou clonou načítaného terénu.
+        p.set("uGroundDip", altitude.coerceAtLeast(0f) / (hillRange * 0.94f).coerceAtLeast(1500f))
         p.set("uSun", sun[0], sun[1], sun[2])
         p.set("uFog", fog[0], fog[1], fog[2])
         p.set("uSky", zenith[0], zenith[1], zenith[2])

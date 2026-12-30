@@ -10,6 +10,9 @@ import java.util.concurrent.Executor
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.FutureTask
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.sqrt
 
 /**
  * Drží kolem kamery načtené čtverce terénu. Generování běží na pozadí,
@@ -155,6 +158,25 @@ class ChunkManager(private val world: World, radius: Int) {
 
     /** Ještě se něco načítá (pro překreslení stojícího obrazu). */
     val busy: Boolean get() = pending.isNotEmpty() || !ready.isEmpty()
+
+    /** Nejbližší dosud chybějící čtverec. Obnovovaný kus po výbuchu podklad má. */
+    fun coverage(x: Float, z: Float): Float {
+        if (!busy) return Float.POSITIVE_INFINITY
+        val half = World.CHUNK * .5f
+        var best = Float.POSITIVE_INFINITY
+        for (k in pending.keys) {
+            if (loaded.containsKey(k)) continue
+            val dx = max(0f, abs((k shr 32).toInt() * World.CHUNK + half - x) - half)
+            val dz = max(0f, abs(k.toInt() * World.CHUNK + half - z) - half)
+            best = minOf(best, dx * dx + dz * dz)
+        }
+        // Zbytek fronty je seřazený podle vzdálenosti od středu aktuálního
+        // čtverce. Stačí odečíst jeho úhlopříčku, bez procházení celé fronty.
+        val queued = wanted.getOrNull(nextWanted)
+        val left = if (queued == null) Float.POSITIVE_INFINITY
+            else (sqrt(queued[0].toFloat()) - 1.415f) * World.CHUNK
+        return minOf(sqrt(best), left)
+    }
 
     fun update(camX: Float, camZ: Float) {
         frame++

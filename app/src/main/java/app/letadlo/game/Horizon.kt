@@ -20,6 +20,15 @@ internal class Horizon(private val fighter: Boolean) {
     private var aboveClouds = false
     var range = if (fighter) MAX_RANGE else 0f
         private set
+    private var opening = Float.POSITIVE_INFINITY
+
+    /** Překrytí okraje během načítání. Nemění dohled, podle kterého se objednává krajina. */
+    fun visible(dt: Float, detail: Float, available: Float, fog: Float): Float {
+        val cap = if (available < detail * .94f) max(available, 2f * World.CHUNK) else Float.POSITIVE_INFINITY
+        opening = min(cap, opening + 2600f * dt)
+        if (opening >= fog && cap.isInfinite()) opening = Float.POSITIVE_INFINITY
+        return min(fog, opening)
+    }
 
     fun update(height: Float, quality: Int, detail: Float, loaded: Float, fog: Float): Float {
         // Pevné stupně s rezervou pro vlnění letu, bez nové objednávky každý snímek.

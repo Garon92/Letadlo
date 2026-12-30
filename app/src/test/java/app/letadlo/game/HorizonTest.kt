@@ -7,6 +7,17 @@ class HorizonTest {
     private val terrain = Horizon(fighter = false)
     private val near = 3328f
 
+    @Test fun startupMaskOpensSmoothlyWithoutShorteningTheStreamingRange() {
+        val jet = Horizon(fighter = true)
+        assertEquals(1500f, jet.visible(.02f, near, 1500f, near), 0f)
+        assertEquals(1552f, jet.visible(.02f, near, 5000f, near), .01f)
+        repeat(40) { jet.visible(.02f, near, 5000f, near) }
+        assertEquals(near, jet.visible(.02f, near, near, near), 0f)
+        assertEquals(7000f, jet.visible(.02f, near, 7400f, 7000f), 0f)
+        assertEquals(75f, jet.visible(.02f, near, 0f, 75f), 0f)
+        assertEquals(Horizon.MAX_RANGE, jet.range, 0f)
+    }
+
     @Test fun fogOnlyRevealsLandThatHasAlreadyLoaded() {
         assertEquals(near, terrain.update(200f, 2, near, 0f, near), 0f)
         assertEquals(0f, terrain.range, 0f)

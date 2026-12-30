@@ -6,8 +6,8 @@ import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
 
-/** Sever nahoře, jeden pixel odpovídá [step] metrům. Používá jen hotové chunky. */
-object MapRaster {
+/** Sever nahoře, jeden pixel odpovídá [step] metrům. Negeneruje žádné chunky. */
+internal object MapRaster {
     private const val WATER = 0xFF2085B8.toInt()
     private const val ROAD = 0xFF182F47.toInt()
     private const val PARK = 0xFF49AD73.toInt()
@@ -15,7 +15,52 @@ object MapRaster {
     private const val PAVEMENT = 0xFF688197.toInt()
     private const val ROOF = 256
 
-    fun draw(world: World, px: IntArray, size: Int, centerX: Float, centerZ: Float, step: Float) {
+    /**
+     * Zatím nenačtené okolí. Pevná mřížka po 256 m pokrývá obě měřítka i přesah
+     * stíhačky. Při posunu se dopočítají jen nová místa, po načtení má přednost detail.
+     */
+    class Overview(private val world: World) {
+        private val keys = LongArray(32 * 32) { Long.MIN_VALUE }
+        private val heights = FloatArray(keys.size)
+
+        private fun height(x: Int, z: Int): Float {
+            val index = (x and 31) + (z and 31) * 32
+            val key = World.key(x, z)
+            if (keys[index] != key) {
+                keys[index] = key
+                heights[index] = world.rawHeight(x * 256f, z * 256f)
+            }
+            return heights[index]
+        }
+
+        fun color(x: Float, z: Float, step: Float, river: Float): Int {
+            if (world.hasCity && world.distToCity(x, z) < World.CITY_ROAD_RADIUS) {
+                // Známá uliční síť, bez odhadu výšky nenačtených budov.
+                return if (abs(x - river) < 76f) WATER else city(x, z, step, 1)
+            }
+            if (world.map == MapType.CANYONS && abs(x - river) < 41f) return WATER
+            val gx = x / 256f
+            val gz = z / 256f
+            val i = floor(gx).toInt()
+            val j = floor(gz).toInt()
+            val top = World.lerp(height(i, j), height(i + 1, j), gx - i)
+            val bottom = World.lerp(height(i, j + 1), height(i + 1, j + 1), gx - i)
+            val h = World.lerp(top, bottom, gz - j)
+            return when {
+                h < World.SEA_LEVEL -> WATER
+                world.map == MapType.CANYONS ->
+                    mix(0xFFA76945.toInt(), 0xFFE5AD74.toInt(), (h / 650f).coerceIn(0f, 1f))
+                world.map == MapType.MOUNTAINS ->
+                    mix(0xFF5C7842.toInt(), 0xFFE2E5ED.toInt(), ((h - 300f) / 1150f).coerceIn(0f, 1f))
+                else -> mix(0xFF677F37.toInt(), 0xFF3C622B.toInt(), (h / 150f).coerceIn(0f, 1f))
+            }
+        }
+    }
+
+    fun draw(
+        world: World, px: IntArray, size: Int, centerX: Float, centerZ: Float,
+        step: Float, overview: Overview? = null,
+    ) {
         val x0 = centerX + (0.5f - size * 0.5f) * step
         val z0 = centerZ + (0.5f - size * 0.5f) * step
         if (world.hasCity) {
@@ -31,6 +76,7 @@ object MapRaster {
             val vz = floor(z / World.VILLAGE_CELL).toInt()
             var lastVillageX = Int.MIN_VALUE
             var village: World.Village? = null
+            var river = Float.NaN
             for (i in 0 until size) {
                 val x = x0 + i * step
                 val cx = World.chunkOf(x)
@@ -42,7 +88,12 @@ object MapRaster {
                 val p = j * size + i
                 val c = chunk
                 if (c == null) {
-                    px[p] = 0
+                    if (overview != null && river.isNaN()) river = when (world.map) {
+                        MapType.CITY -> World.riverX(z)
+                        MapType.CANYONS -> Canyon.river(z)
+                        else -> 0f
+                    }
+                    px[p] = overview?.color(x, z, step, river) ?: 0
                     continue
                 }
                 val col = ((x - cx * World.CHUNK) / World.CELL + 0.5f).toInt().coerceIn(0, World.CELLS)

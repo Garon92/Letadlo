@@ -15,6 +15,7 @@ internal class MapUpdates(
     private class Request(val version: Int, val x: Float, val z: Float, val step: Float)
 
     private val pixels = IntArray(size * size)
+    private val overview = MapRaster.Overview(world)
     @Volatile private var newest: Request? = null
     private var busy = false
     private var closed = false
@@ -37,7 +38,7 @@ internal class MapUpdates(
         busy = true
         worker.execute {
             if (newest == null) return@execute
-            MapRaster.draw(world, pixels, size, job.x, job.z, job.step)
+            MapRaster.draw(world, pixels, size, job.x, job.z, job.step, overview)
             ui.execute { deliver(job) }
         }
     }

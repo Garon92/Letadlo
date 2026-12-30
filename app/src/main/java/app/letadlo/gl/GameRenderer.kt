@@ -407,7 +407,7 @@ class GameRenderer(
     private lateinit var airport: GpuMesh
     private var viaduct: GpuMesh? = null
     private var bridges: Array<GpuMesh> = emptyArray()
-    private lateinit var water: GpuMesh
+    private var water: GpuMesh? = null
     private val dynamic = DynamicMesh()
     private var skyVao = 0
     private lateinit var target: RenderTarget
@@ -537,6 +537,12 @@ class GameRenderer(
 
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
         firstFrameDrawn = false
+        terrainHorizon.update(flight.y - world.airportHeight, quality, (chunks.radius - .8f) * World.CHUNK, 0f, fogEnd)
+        far.range = terrainHorizon.range
+        far.onContextCreated(flight.x, flight.z, flight.heading)
+        // První podklad se vejde za přípravu devíti polí startu, ještě před
+        // dlouhou frontu podrobné krajiny z prvního snímku.
+        buildMinimap()
         GLES30.glEnable(GLES30.GL_DEPTH_TEST)
         GLES30.glDepthFunc(GLES30.GL_LEQUAL)
         GLES30.glDisable(GLES30.GL_CULL_FACE)
@@ -566,8 +572,8 @@ class GameRenderer(
             }
         }
         if (world.map == MapType.MOUNTAINS) viaduct = GpuMesh(AlpineRail.mesh())
-        // voda vždy na plný dohled (kvalita se může zase zvýšit)
-        water = GpuMesh(waterQuad(Horizon.MAX_RANGE + 1500f))
+        // V horách je i dno údolí nad úrovní moře.
+        if (world.map != MapType.MOUNTAINS) water = GpuMesh(waterQuad(Horizon.MAX_RANGE + 1500f))
         dynamic.init()
         decals.init()
         trails.init()
@@ -600,7 +606,6 @@ class GameRenderer(
         target = RenderTarget(skyVao)
 
         chunks.onContextCreated()
-        far.onContextCreated()
         chunks.loadNow(flight.x, flight.z, 1)
         lastNanos = System.nanoTime()
     }
@@ -792,6 +797,9 @@ class GameRenderer(
         }
         chunks.update(camX, camZ)
         far.update(camX, camZ, chunks)
+        val coverage = if (far.reach >= detail) far.reach else max(far.reach, chunks.coverage(camX, camZ))
+        curFogEnd = terrainHorizon.visible(frameDt, detail, coverage, curFogEnd)
+        curFogStart = min(curFogStart, curFogEnd * .28f)
         refreshCaches()
         Matrix.multiplyMM(cullVP, 0, proj, 0, view, 0)
         extractFrustum(cullVP)
@@ -2115,11 +2123,13 @@ class GameRenderer(
         chunks.drawClouds(camX, camZ, frustum, maxDist)
         far.drawClouds(camX, camZ, frustum, maxDist)
 
-        p.set("uMode", Shaders.MODE_WATER)
-        Matrix.setIdentityM(model, 0)
-        Matrix.translateM(model, 0, camX, World.SEA_LEVEL, camZ)
-        p.setMatrix("uModel", model)
-        water.draw()
+        water?.let {
+            p.set("uMode", Shaders.MODE_WATER)
+            Matrix.setIdentityM(model, 0)
+            Matrix.translateM(model, 0, camX, World.SEA_LEVEL, camZ)
+            p.setMatrix("uModel", model)
+            it.draw()
+        }
 
         // odstavená letadla, auta, lidé, ptáci, lodě
         p.set("uMode", Shaders.MODE_PLANE)
@@ -2178,7 +2188,7 @@ class GameRenderer(
         skyProg.set("uCamPos", camX, camY, camZ)
         GLES30.glBindVertexArray(skyVao)
         GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, 3)
-        backdrop.draw(skyVP, camX, camY, camZ, curFogEnd, camY - horizon,
+        backdrop.draw(skyVP, camX, camY, camZ, curFogEnd, fogEnd, camY - horizon,
             sk.dir, fog, sk.zenith, sk.skyColor, sk.light,
             if (tod == 3) 0f else 1f - cloudK)
         p.use()

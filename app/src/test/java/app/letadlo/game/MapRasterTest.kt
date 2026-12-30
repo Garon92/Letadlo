@@ -22,6 +22,43 @@ class MapRasterTest {
     private fun blue(c: Int) = c and 255
 
     @Test
+    fun coldFlightHasContinuousGroundAndReturnsToTheSamePlaceAfterWrapping() {
+        for (type in MapType.entries) {
+            val w = World(type)
+            val preview = MapRaster.Overview(w)
+            val pixels = IntArray(92 * 92)
+            fun paint(x: Float, z: Float) {
+                MapRaster.draw(w, pixels, 92, x, z, 6792f / 92, preview)
+                assertTrue(pixels.all { it ushr 24 == 255 })
+                assertFalse(w.hasContent(World.chunkOf(x), World.chunkOf(z)))
+            }
+            paint(-1500f, 6150f)
+            val initial = pixels.copyOf()
+            paint(-1500f + 8192f, 6150f - 8192f)
+            assertFalse(initial.contentEquals(pixels))
+            paint(-1500f, 6150f)
+            assertTrue(initial.contentEquals(pixels))
+        }
+    }
+
+    @Test
+    fun sketchShowsTheRiverAndYieldsToDetailedBlocks() {
+        val preview = MapRaster.Overview(world)
+        val px = IntArray(1)
+        val z = World.CITY_Z
+        MapRaster.draw(world, px, 1, World.riverX(z), z, close, preview)
+        assertTrue(blue(px[0]) > green(px[0]))
+        val x = World.CITY_X
+        val c = world.content(World.chunkOf(x), World.chunkOf(z))
+        val b = c.buildings.first { it.minX in x..x + World.BLOCK && it.minZ in z..z + World.BLOCK }
+        val tx = (b.minX + b.maxX) * .5f
+        val tz = (b.minZ + b.maxZ) * .5f
+        MapRaster.draw(world, px, 1, tx, tz, close, preview)
+        assertEquals(sample(tx, tz, close), px[0])
+        assertNotEquals(preview.color(tx, tz, close, World.riverX(tz)), px[0])
+    }
+
+    @Test
     fun clearsOldPixelsWithoutLoadingMissingChunks() {
         val px = IntArray(112 * 112) { -1 }
         MapRaster.draw(world, px, 112, World.CITY_X, World.CITY_Z, far)

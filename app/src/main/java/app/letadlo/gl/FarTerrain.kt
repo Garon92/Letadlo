@@ -72,7 +72,7 @@ internal class FarTerrain(private val world: World) {
     val busy: Boolean get() = pending.isNotEmpty() || retired.isNotEmpty() || range != scannedRange
 
     /** Po ztrátě GL kontextu jsou všechny buffery neplatné – jen je zapomeneme. */
-    fun onContextCreated() {
+    fun onContextCreated(x: Float, z: Float, heading: Float) {
         grid = null
         loaded.clear()
         retired.clear()
@@ -81,6 +81,30 @@ internal class FarTerrain(private val world: World) {
         reach = 0f
         coveredVersion = -1
         scannedRange = 0f
+        if (range <= 0f) return
+
+        // Než se zkompilují shadery a nahrají modely, jediný pracovník
+        // připraví okolí letadla. Upřednostníme výhled před nosem.
+        val tx = Math.floorDiv(World.chunkOf(x), FarMesher.TILE)
+        val tz = Math.floorDiv(World.chunkOf(z), FarMesher.TILE)
+        val aheadX = x + kotlin.math.sin(heading) * 1100f
+        val aheadZ = z - kotlin.math.cos(heading) * 1100f
+        order(tx, tz)
+        for (i in 1..8) {
+            var nearest = Float.MAX_VALUE
+            var nextX = tx
+            var nextZ = tz
+            for (cz in tz - 1..tz + 1) for (cx in tx - 1..tx + 1) {
+                if (pending.containsKey(World.key(cx, cz))) continue
+                val d = distance(cx, cz, aheadX, aheadZ)
+                if (d < nearest) {
+                    nearest = d
+                    nextX = cx
+                    nextZ = cz
+                }
+            }
+            order(nextX, nextZ)
+        }
     }
 
     /** Vzdálenost bodu od nejbližšího místa dlaždice. */
