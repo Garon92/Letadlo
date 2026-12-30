@@ -1415,6 +1415,14 @@ class GameRenderer(
         curFog[0] = sk.fog[0] + (cr - sk.fog[0]) * cloudK
         curFog[1] = sk.fog[1] + (cg - sk.fog[1]) * cloudK
         curFog[2] = sk.fog[2] + (cb - sk.fog[2]) * cloudK
+        // Městská záře u horizontu se pomalu vytratí cestou z centra i uvnitř mraků.
+        if (tod == 2 && world.hasCity) {
+            val glow = (1f - cloudK) * (1f - World.smoothstep(2200f, 5300f, world.distToCity(camX, camZ))) *
+                (1f - World.smoothstep(600f, 1900f, camY))
+            curFog[0] += 0.19f * glow
+            curFog[1] += 0.025f * glow
+            curFog[2] += 0.045f * glow
+        }
         val cloudFar = max(46f, chase.distance * 2.85f)
         // v dešti / sněžení je vidět jen na kratší vzdálenost
         val wk = if (tod != 3) 1f else if (fighter) 0.42f else 0.6f

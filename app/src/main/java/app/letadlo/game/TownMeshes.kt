@@ -71,6 +71,7 @@ internal object TownMeshes {
         }
         quad(x0, y, z1, x1, y, z1, x1, y, z0, x0, y, z0, roof * 0.87f, roof * 0.94f, roof)
         if (b.helipad) RoofMark.append(mb, b.centerX, y, b.centerZ)
+        else RoofLights.append(mb, b, style)
         // Ploché světlíky mimo střed, který může být přistávací plochou záchranářů.
         if (style != 3) {
             val w = x1 - x0

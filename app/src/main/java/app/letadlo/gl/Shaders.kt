@@ -302,9 +302,12 @@ object Shaders {
                 float lat = horiz ? l.y : l.x;
                 float da = abs(mod(along, 32.0) - 16.0);
                 float dl = min(lat, road - lat);
-                float glow = 1.0 - smoothstep(0.0, 13.0, length(vec2(da, dl)));
-                glow = mix(glow, 0.3, smoothstep(700.0, 2000.0, dist));
-                emis += isRoad * glow * vec3(1.0, 0.7, 0.35) * 0.6;
+                float avenue = step(0.5, 1.0 - mod(horiz ? block.y : block.x, 4.0));
+                float glow = 1.0 - smoothstep(1.0, 17.0, length(vec2(da, dl)));
+                float pools = mix(0.16 + 0.62 * glow, 0.42, smoothstep(740.0, 2150.0, dist));
+                vec3 lamp = mix(vec3(0.55, 0.66, 0.88), vec3(1.0, 0.52, 0.19), avenue);
+                float junction = step(l.x, road) * step(l.y, road);
+                emis += isRoad * lamp * (pools * (0.57 + 0.75 * avenue) + 0.19 * junction);
             }
             if (isRoad > 0.5 && dist < 700.0) {
                 vec2 along = l.x < road ? l.yx : l;
@@ -348,17 +351,30 @@ object Shaders {
             bool curtain = vColor.a < 0.4;
             if (curtain) base = base * 0.5 + vec3(0.08, 0.13, 0.18);
             vec3 avg = mix(base, vec3(0.30, 0.38, 0.47), 0.32);
-            float glow = curtain ? 0.16 : 0.20;
-            const float end = 1350.0;
-            if (dist >= end) {
-                if (uNight > 0.5) emis += glow * WARM;
-                return avg;
-            }
-
             // Výšku pater odvozuj od chodníku, semínko oken jen od polohy stěny.
             vec2 wall = abs(n.x) > abs(n.z) ? p.zx : p.xz;
             float seed = floor(wall.y * 0.25 + 0.5);
             float h = p.y - uCity.w;
+            const float end = 1350.0;
+            vec3 tint = WARM;
+            vec3 glow = vec3(0.0);
+            float occupancy = 0.0;
+            if (uNight > 0.5) {
+                // Skleněné kanceláře a teplejší byty. Na velkou vzdálenost přežije
+                // barva budovy a velké skupiny podlaží, drobná okna plynule zmizí.
+                float facade = hash12(vec2(seed, 15.0));
+                float group = hash12(vec2(seed, floor(h / 14.4)));
+                float cool = curtain ? 0.28 + 0.72 * facade : 0.56 * facade * facade;
+                vec3 office = mix(vec3(0.23, 0.52, 1.0), vec3(0.37, 0.95, 1.0), group);
+                tint = mix(vec3(1.0, 0.57, 0.24), office, cool);
+                occupancy = 0.12 + 0.32 * group + 0.23 * fract(facade * 3.7);
+                glow = tint * occupancy * (curtain ? 0.48 : 0.34);
+                avg *= 0.62;
+            }
+            if (dist >= end) {
+                emis += glow;
+                return avg;
+            }
             vec2 grid = vec2(wall.x / 3.2, h / 3.6);
             vec2 cell = floor(grid) + vec2(seed, 0.0);
             float r = hash12(cell);
@@ -401,8 +417,15 @@ object Shaders {
             vec3 detailed = mix(base, glass, win);
             float far = smoothstep(380.0, end, dist);
             if (uNight > 0.5) {
-                float lit = step(0.45, hash12(cell + 71.3));
-                emis += mix(win * lit * (curtain ? 0.38 + 0.42 * r : 0.72 + 0.42 * r), glow, far) * WARM;
+                // Jedna kancelář zabere několik sousedních oken. V jednotlivých
+                // místnostech se liší jas, odraz stropu a výška stažené žaluzie.
+                float room = hash12(vec2(floor(cell.x * 0.25), cell.y) + seed * 0.37);
+                float lit = step(1.0 - occupancy, 0.70 * room + 0.30 * r);
+                float spread = smoothstep(-0.4, 0.33, uv.y);
+                float blind = 1.0 - 0.48 * smoothstep(0.19, 0.27, uv.y + 0.43 * room - 0.18);
+                vec3 bulb = mix(tint, vec3(0.97, 0.91, 0.78), 0.42 * r);
+                vec3 roomLight = bulb * (lit * (0.69 + 0.48 * r) * (0.79 + 0.42 * spread) * blind);
+                emis += mix(win * (roomLight + tint * 0.049), glow, far);
             }
             return mix(detailed, avg, far);
         }
