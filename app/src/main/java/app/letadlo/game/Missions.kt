@@ -251,6 +251,8 @@ class Missions(
     private val archStreak = Streak(40f)
     private val waterStreak = Streak(12f)
     private val waterRun = WaterRun(type)
+    internal val slalom = if (freeFlight && !alternate && world.map == MapType.ISLANDS && type == AircraftType.SPORT)
+        WaterSlalom() else null
     internal var raft = if (freeFlight && alternate && world.map == MapType.ISLANDS && type.helicopter)
         SeaRescue(true) else null
         private set
@@ -278,6 +280,7 @@ class Missions(
     }
 
     fun reset(resumeTime: Float = 0f) {
+        slalom?.reset()
         if (freeFlight) raft?.restart(resumeTime) else raft = null
         score = 0; multiplier = 1; comboLeft = 0f
         rings = 0; targets = 0; rescued = 0; landingsScored = 0; nearMisses = 0
@@ -380,6 +383,7 @@ class Missions(
         if (world.map == MapType.CANYONS) updateArches(f)
         if (freeFlight) {
             // Ve volném letu zůstane zvuk průletu a zpětná vazba na triky. Bez generování úkolů.
+            slalom?.sample(f.x, f.y, f.z, f.totalTime, popups)
             if (type.drone) updateFlips(f)
             raft?.let { boat ->
                 if (boat.waiting && operateWinch(dt, f, boat.target, f.hoverInput)) {

@@ -25,6 +25,8 @@ import app.letadlo.game.Weapon
 import app.letadlo.game.FloatSpray
 import app.letadlo.game.WakeTrail
 import app.letadlo.game.BalloonFestival
+import app.letadlo.game.WaterSlalom
+import app.letadlo.game.SlalomMesh
 import app.letadlo.game.Dolphins
 import app.letadlo.game.Islands
 import app.letadlo.game.AircraftType
@@ -131,6 +133,7 @@ class HudState(
     val approachCue: ApproachCue?,
     val deckCue: DeckCue?,
     val scoopCue: ScoopCue?,
+    val slalomHint: String?,
     val waterLoad: Int,
     val brake: Boolean,
     val landings: Int,
@@ -258,6 +261,7 @@ class GameRenderer(
     // Úvodní brána zůstane nad dráhou. I po novém spuštění hry dál čeká jiná trať.
     val missions = if (aircraft.drone && !freeFlight) Missions(world, aircraft, seed = System.nanoTime())
         else Missions(world, aircraft, freeFlight = freeFlight, alternate = alternate)
+    private val pylons = missions.slalom?.let { arrayOf(SlalomMesh.gate(1), SlalomMesh.gate(-1)) }
 
     private val radius = if (map == MapType.MOUNTAINS || aircraft == AircraftType.FIGHTER || aircraft == AircraftType.AIRLINER) 7 else 6
     /** Dohled se při pomalém vykreslování zkracuje (adaptivní kvalita), mlha se mu plynule přizpůsobí. */
@@ -977,6 +981,7 @@ class GameRenderer(
                     brake = flight.brake,
                     deckCue = Carrier.cue(flight),
                     scoopCue = scoop?.cue(),
+                    slalomHint = missions.slalom?.hint(flight),
                     waterLoad = scoop?.let { (it.level * 100f).toInt() } ?: -1,
                     landings = flight.landings,
                     touchdownVs = flight.touchdownVs,
@@ -2127,6 +2132,15 @@ class GameRenderer(
     private fun buildBatch() {
         batch.clear()
         festival?.append(batch, flight, camX, camY, camZ, zoomK, ::near)
+        val course = missions.slalom
+        if (course != null && pylons != null && abs(camX - WaterSlalom.AXIS) < 1800f) {
+            for (i in 0 until WaterSlalom.COUNT) {
+                val x = WaterSlalom.x(i)
+                val z = WaterSlalom.z(i)
+                if (near(x, 15f, z, 1720f, 53f))
+                    batch.add(pylons[i and 1], x, World.SEA_LEVEL, z, 0f, course.bend(i, flight.totalTime))
+            }
+        }
         val airfieldTime = flight.totalTime + crashTime
         val air = flight.soaring
         if (air != null && air.distance < 700f && flight.altitudeAgl > 55f && flight.y < 3650f &&

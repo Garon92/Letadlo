@@ -1199,6 +1199,7 @@ class GameActivity : Activity(), GameRenderer.Listener {
         val text: String? = when {
             overlay != Overlay.NONE || s.phase == FlightPhase.CRASHED -> null
             s.calibrating -> "Drž telefon v klidu, nastavuji rovný let…"
+            s.slalomHint != null -> s.slalomHint
             s.scoopCue != null -> when (s.scoopCue) {
                 ScoopCue.DESCEND -> if (tilt.invertPitch) "Pro nabrání vody lehce nakloň telefon k sobě."
                     else "Pro nabrání vody lehce nakloň telefon od sebe."
