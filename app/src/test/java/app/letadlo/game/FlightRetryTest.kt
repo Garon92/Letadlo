@@ -43,7 +43,8 @@ class FlightRetryTest {
         val f = lake()
         val neutral = lake()
         repeat(6 * hz) { i ->
-            val p = if (i < 6 * hz - hz / 3) 0f else -0.45f
+            // Mírné klesání. I při omezeném přetížení ještě zbývá prostor na přitažení.
+            val p = if (i < 6 * hz - 2 * hz / 5) 0f else -0.20f
             f.frame(p)
             neutral.frame(p, record = false)
         }

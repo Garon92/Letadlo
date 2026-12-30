@@ -6,6 +6,33 @@ import org.junit.Test
 
 class FreeFlightTest {
     @Test
+    fun fighterInCountrysideCanChooseLakeOrClearRunwayApproach() {
+        val world = World(MapType.COUNTRYSIDE)
+        val f = FlightModel(world, AircraftType.FIGHTER)
+        f.startFreeFlight()
+        assertEquals("Nad jezerem", freeStartName(world.map, f.type, false))
+        assertEquals(-1500f, f.x, 0f)
+        assertEquals(6150f, f.z, 0f)
+
+        f.startFreeFlight(alternate = true)
+        assertEquals("Nácvik přistání", freeStartName(world.map, f.type, true))
+        assertEquals(0f, f.x, 0f)
+        assertEquals(0f, f.heading, 0f)
+        assertEquals(155f, f.speed, 0f)
+        assertTrue(f.altitudeAgl in 100f..115f)
+        assertTrue(f.z > World.RUNWAY_HALF_LENGTH + 1650f)
+
+        // Zkontroluj přímý sestup od startu ke světlům 300 metrů za prahem dráhy.
+        val lights = World.RUNWAY_HALF_LENGTH - 300f
+        val runway = world.airportHeight + f.gearHeight
+        for (z in f.z.toInt() downTo World.RUNWAY_HALF_LENGTH.toInt() step 8) {
+            val y = runway + (f.y - runway) * (z - lights) / (f.z - lights)
+            assertTrue("Terén u z=$z", y - f.gearHeight > world.surfaceHeight(0f, z.toFloat()))
+            assertTrue("Překážka u z=$z", world.hitObstacle(0f, y, z.toFloat(), 8f) == null)
+        }
+    }
+
+    @Test
     fun allAlternativeStartsCanBeFlownAndRestarted() {
         val failures = mutableListOf<String>()
         for (area in MapType.entries) {

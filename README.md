@@ -10,7 +10,21 @@ Všech osm strojů i pět map máš k dispozici hned. Leť volně nebo si zkus �
 Potřebuješ Android 8.0 nebo novější, akcelerometr a OpenGL ES 3.0.
 Otevři stažené APK. Pokud se Android zeptá, povol instalaci aplikací z tohoto zdroje.
 
-## Řízení ve verzi 1.4.1
+## Řízení a přistání ve verzi 1.4.2
+
+**Nácvik přistání** najdeš pod **Stíhačka → Krajina → Volný let 2/2**.
+Drž telefon rovně a při výzvě podrž pravým palcem **BRZDU** až do dosednutí.
+Stíhačka srovná kurz, zpomalí přibližně na 280 km/h a těsně nad dráhou zmírní klesání.
+Po zastavení můžeš znovu odstartovat přitažením.
+
+Pomoc funguje z obou směrů na běžných letištích. Přibliž se v ose dráhy a začni včas brzdit.
+Při pozdním náletu nebo příliš velké rychlosti přitáhni a udělej další okruh.
+Puštěním brzdy nebo výrazným náklonem telefonu převezmeš řízení. Mimo přiblížení
+funguje tlačítko jako vzdušná brzda. Na letadlové lodi se dál přistává na záchytná lana.
+
+Ve vysoké rychlosti potřebuješ na obrat víc místa. Hra omezuje změnu rychlosti i směru
+podle stroje (stíhačka 9 g, sportovní letadlo 6 g, dopravní 2,8 g). Před těsným přemetem
+se stíhačkou přibrzdi. Vnější kamera při kombinaci přemetu a výkrutu plynule sleduje směr letu.
 
 Při výchozí citlivosti můžeš držet plnou zatáčku zhruba od 18° do 21° natočení telefonu.
 Dál se plynule rozbíhá výkrut. Přitažením podobně přejdeš z prudkého stoupání do loopingu.
@@ -80,7 +94,8 @@ paměť při tvorbě terénu.
 7. **Sportovní letadlo** má vlevo tlačítko kouře (zapnuté svítí) – za křídly a ocasem táhne červenou, bílou
    a modrou stopu, takže je na obloze vidět každý looping a výkrut. Při hašení z moře tlačítko ovládá shoz vody.
    **Stíhačka** má vlevo tlačítko 🚀 – dokud ho držíš, neomezeně pálí rakety přesně do zeleného zaměřovače.
-   Vpravo má **stíhačka** i **větroň** vzdušnou brzdu pro těsnější zatáčky a strmější sestup.
+   Vpravo má **stíhačka** vzdušnou brzdu pro těsnější zatáčky a pomoc s přistáním.
+   **Větroň** po vysunutí brzd klesá strměji.
    **Bombardér** má tlačítko 💣. Kruh ukazuje místo dopadu a při zaměření cíle zezelená.
    **Vzducholoď** má dělo (koule letí po oblouku do měděného zaměřovače) a tlačítko páry –
    dokud ho držíš, pluje rychleji a píská parní píšťala; páru doplňují sebraná ozubená kola.

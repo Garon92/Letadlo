@@ -306,7 +306,7 @@
             android:focusable="true" />
     </LinearLayout>
 
-    <ImageView
+    <LinearLayout
         android:id="@+id/btnAirBrake"
         android:layout_width="@dimen/hud_action"
         android:layout_height="@dimen/hud_action"
@@ -317,10 +317,28 @@
         android:clickable="true"
         android:contentDescription="@string/air_brake"
         android:focusable="true"
-        android:padding="12dp"
-        android:scaleType="fitCenter"
-        android:src="@drawable/ic_air_brake"
-        android:visibility="gone" />
+        android:gravity="center"
+        android:orientation="vertical"
+        android:visibility="gone">
+
+        <ImageView
+            android:layout_width="23dp"
+            android:layout_height="21dp"
+            android:importantForAccessibility="no"
+            android:src="@drawable/ic_air_brake" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="13dp"
+            android:fontFamily="sans-serif-black"
+            android:gravity="center"
+            android:includeFontPadding="false"
+            android:maxLines="1"
+            android:importantForAccessibility="no"
+            android:text="@string/brake_label"
+            android:textColor="@color/white"
+            android:textSize="10sp" />
+    </LinearLayout>
 
     <LinearLayout
         android:id="@+id/toggleBox"

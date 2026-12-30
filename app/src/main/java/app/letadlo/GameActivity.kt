@@ -33,6 +33,7 @@ import app.letadlo.game.TrafficPass
 import app.letadlo.game.ApproachCue
 import app.letadlo.game.RiverCue
 import app.letadlo.game.DeckCue
+import app.letadlo.game.FighterCue
 import app.letadlo.game.ScoopCue
 import app.letadlo.game.FlightPhase
 import app.letadlo.game.Fx
@@ -119,7 +120,7 @@ class GameActivity : Activity(), GameRenderer.Listener {
     private lateinit var fpvOverlay: FpvOverlayView
     private lateinit var btnPause: View
     private lateinit var btnFire: ImageView
-    private lateinit var btnAirBrake: ImageView
+    private lateinit var btnAirBrake: View
     private lateinit var steamBox: View
     private lateinit var miniMap: MiniMapView
     private lateinit var hudSpeed: TextView
@@ -606,7 +607,7 @@ class GameActivity : Activity(), GameRenderer.Listener {
         btnPause.visibility = if (firstFrame && flying && !crashing) View.VISIBLE else View.INVISIBLE
         // akční tlačítka jen za letu (během odpočtu nic nedělají a překrýval by je nápis)
         val action = if (o == Overlay.NONE && !crashing) View.VISIBLE else View.INVISIBLE
-        if (btnFire.visibility != View.GONE) btnFire.visibility = if (renderer.flight.deckRun) View.INVISIBLE else action
+        if (btnFire.visibility != View.GONE) btnFire.visibility = if (renderer.flight.landingFighter) View.INVISIBLE else action
         if (steamBox.visibility != View.GONE) steamBox.visibility = action
         showAirBrake(renderer.flight.phase)
         if (o != Overlay.NONE || crashing) {
@@ -1137,10 +1138,16 @@ class GameActivity : Activity(), GameRenderer.Listener {
         if (aircraft == AircraftType.FIGHTER) {
             showAirBrake(s.phase)
             if (overlay == Overlay.NONE && !crashing) {
-                if (s.deckCue != null && btnFire.isShown) renderer.combat.cancelTrigger()
-                btnFire.visibility = if (s.deckCue == null) View.VISIBLE else View.INVISIBLE
+                if (s.landingFighter && btnFire.isShown) renderer.combat.cancelTrigger()
+                btnFire.visibility = if (s.landingFighter) View.INVISIBLE else View.VISIBLE
             }
-            val mode = if (renderer.flight.airBrakeInput) "Brzda" else aircraft.title
+            val mode = when {
+                s.deckCue == null && s.landingFighter -> "Přistání"
+                renderer.flight.airBrakeInput -> "Brzda"
+                s.phase == FlightPhase.AIRBORNE && s.accelerationG >= 3f ->
+                    String.format(Locale.ROOT, "%.1f g", s.accelerationG).replace('.', ',')
+                else -> aircraft.title
+            }
             val speed = if (s.speedKmh > 900) String.format(Locale.ROOT, " · M%.2f", s.speedKmh / 1224f).replace('.', ',') else ""
             hudMap.updateText("${map.title} · $mode$speed")
         } else if (aircraft == AircraftType.GLIDER) {
@@ -1253,8 +1260,16 @@ class GameActivity : Activity(), GameRenderer.Listener {
                 DeckCue.LAUNCH -> "Start! Drž směr."
                 DeckCue.ABORT -> "Přitáhni a opakuj nálet."
             }
-            aircraft == AircraftType.GLIDER && s.brake ->
-                if (s.speedKmh > 0) "Brzdění" else "Další start · nakloň telefon $lift."
+            s.fighterCue == FighterCue.HOLD_BRAKE -> "Pro přistání podrž brzdu vpravo."
+            s.fighterCue == FighterCue.ALIGN -> "Drž brzdu a telefon rovně."
+            s.fighterCue == FighterCue.DESCEND -> "Sestup na dráhu · drž brzdu."
+            s.fighterCue == FighterCue.FLARE -> "Podrovnání · drž brzdu až do dotyku."
+            s.fighterCue == FighterCue.GO_AROUND -> "Přitáhni a opakuj nálet."
+            (aircraft == AircraftType.GLIDER || aircraft == AircraftType.FIGHTER) && s.brake -> when {
+                s.speedKmh > 0 -> "Dosednutí · automatické brzdění."
+                s.taxiing -> "Otáčím na další start."
+                else -> "Další start · nakloň telefon $lift."
+            }
             aircraft == AircraftType.GLIDER && s.tow > 0f ->
                 if (s.tow > 8f) "Srovnej telefon, naviják tě vytáhne." else if (s.tow < 2f) "Za chvíli se odpojí lano." else null
             s.floatsOverWater && ready -> if (s.waterDistance < 240f) "Pro vzlet nakloň telefon $lift." else null

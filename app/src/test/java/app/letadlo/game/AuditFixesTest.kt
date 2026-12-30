@@ -240,7 +240,7 @@ class AuditFixesTest {
         val m = Missions(w, AircraftType.FIGHTER)
         f.placeInAir(0f, 2500f, -20000f, 0f, 450f)
         var t = 0f
-        while (t < 1.2f) {
+        while (t < 18f && cos(f.pitch) > -.6f) {
             f.update(dt, 0f, FlightModel.MAX_INPUT)
             t += dt
         }

@@ -43,6 +43,7 @@ private fun mapStartName(map: MapType, aircraft: AircraftType, alternate: Boolea
     }
     MapType.COUNTRYSIDE -> when {
         !alternate -> "Nad jezerem"
+        aircraft == AircraftType.FIGHTER -> "Nácvik přistání"
         BalloonFestival.featured(aircraft) -> "Mezi balóny"
         aircraft.drone -> "Mezi lopatkami"
         else -> "Mezi větrníky"
@@ -104,6 +105,11 @@ internal fun FlightModel.startFreeFlight(alternate: Boolean = false) {
                 }
             }
             MapType.COUNTRYSIDE -> {
+                if (type == AircraftType.FIGHTER) {
+                    // Po krátkém letu rovně se stíhačka dostane na sestupovou osu 3°.
+                    placeInAir(0f, world.airportHeight + gearHeight + 105f, World.RUNWAY_HALF_LENGTH + 1920f, 0f, 155f)
+                    return
+                }
                 if (BalloonFestival.featured(type)) {
                     placeInAir(BalloonFestival.X, 105f, if (type.airship) 6740f else 6870f, 0f, speed)
                     return
@@ -115,8 +121,7 @@ internal fun FlightModel.startFreeFlight(alternate: Boolean = false) {
                     return
                 }
                 val z = -5890f + min(700f, speed * 5f)
-                val height = if (type == AircraftType.FIGHTER) 148f else 105f
-                placeInAir(6435f, height, z, 0f, speed)
+                placeInAir(6435f, 105f, z, 0f, speed)
             }
             MapType.MOUNTAINS -> if (type.drone) {
                 placeInAir(Cableway.EAST - 7.9f, Cableway.height(Cableway.EAST) - 5.4f,
