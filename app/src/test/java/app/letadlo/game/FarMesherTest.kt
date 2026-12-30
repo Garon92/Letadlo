@@ -55,7 +55,7 @@ class FarMesherTest {
                 // blok patří chunku podle rohu, takže může přesahovat dál
                 assertTrue(t.towers.vertices[o] in x0..x0 + World.CHUNK + World.BLOCK)
                 assertTrue(t.towers.vertices[o + 2] in z0..z0 + World.CHUNK + World.BLOCK)
-                assertTrue(t.towers.vertices[o + 1] <= t.yMax)
+                assertTrue(t.towers.vertices[o + 1] <= checkNotNull(t.towerBounds).maxY)
             }
             for (k in t.cloudStart[chunk] until t.cloudStart[chunk + 1]) {
                 val o = t.clouds.indices[k] * stride

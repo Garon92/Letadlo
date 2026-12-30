@@ -14,6 +14,7 @@ class ChunkMeshes(
 ) {
     // Měřit při výrobě na pracovním vlákně. Na GL vlákně po nahrání stačí
     // šest čísel na síť, bez držení kopií vrcholů nebo dotazů na původní data.
+    internal val terrainBounds = MeshBounds.of(terrainNear)
     internal val treeBounds = MeshBounds.of(trees)
     internal val buildingBounds = MeshBounds.of(buildings)
     internal val cloudBounds = MeshBounds.of(clouds)

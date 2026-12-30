@@ -3,6 +3,7 @@ package app.letadlo.gl
 import android.opengl.GLES30
 import app.letadlo.game.FarMesher
 import app.letadlo.game.FarTile
+import app.letadlo.game.MeshBounds
 import app.letadlo.game.World
 import java.util.ArrayDeque
 import java.util.concurrent.ConcurrentLinkedQueue
@@ -30,8 +31,9 @@ internal class FarTerrain(private val world: World) {
         val z = t.tz * FarMesher.SIZE
         val cx = t.tx * FarMesher.TILE
         val cz = t.tz * FarMesher.TILE
-        val yMin = t.yMin
-        val yMax = t.yMax
+        val terrainBounds = t.terrainBounds
+        val towerBounds = t.towerBounds
+        val cloudBounds = t.cloudBounds
         val terrain = GpuMesh(t.terrain, grid)
         val towers = GpuMesh(t.towers)
         val clouds = GpuMesh(t.clouds)
@@ -266,12 +268,19 @@ internal class FarTerrain(private val world: World) {
         if (world.hasCity && loaded.containsKey(World.key(tx, tz)) && !executor.isShutdown) order(tx, tz)
     }
 
-    private inline fun visibleTiles(camX: Float, camZ: Float, frustum: FloatArray, maxDist: Float, action: (Tile) -> Unit) {
+    private inline fun visibleTiles(
+        camX: Float, camZ: Float, frustum: FloatArray, maxDist: Float,
+        bounds: (Tile) -> MeshBounds?, action: (Tile) -> Unit,
+    ) {
         if (loaded.isEmpty() || range <= 0f) return
+        val limit = min(range, maxDist)
         for (t in loaded.values) {
             if (t.open == 0) continue
-            if (distance(t.cx / FarMesher.TILE, t.cz / FarMesher.TILE, camX, camZ) > min(range, maxDist)) continue
-            if (boxVisible(frustum, t.x, t.yMin, t.z, t.x + FarMesher.SIZE, t.yMax, t.z + FarMesher.SIZE)) action(t)
+            val box = bounds(t) ?: continue
+            val dx = max(0f, max(t.x - camX, camX - t.x - FarMesher.SIZE))
+            val dz = max(0f, max(t.z - camZ, camZ - t.z - FarMesher.SIZE))
+            if (dx * dx + dz * dz > limit * limit) continue
+            if (box.visible(frustum)) action(t)
         }
     }
 
@@ -290,21 +299,27 @@ internal class FarTerrain(private val world: World) {
     }
 
     /** Za [maxDist] (konec mlhy, v dešti mnohem blíž) už není co kreslit. */
-    fun drawTerrain(camX: Float, camZ: Float, frustum: FloatArray, maxDist: Float) = visibleTiles(camX, camZ, frustum, maxDist) { t ->
-        runs(t.open) { from, to -> t.terrain.draw(from * FarMesher.SURFACE, (to - from) * FarMesher.SURFACE) }
-        val skirts = 16 * FarMesher.SURFACE
-        runs(t.edge) { from, to -> t.terrain.draw(skirts + from * FarMesher.SKIRT, (to - from) * FarMesher.SKIRT) }
-    }
-
-    fun drawTowers(camX: Float, camZ: Float, frustum: FloatArray, maxDist: Float) = visibleTiles(camX, camZ, frustum, maxDist) { t ->
-        if (t.towers.indexCount > 0) runs(t.open) { from, to ->
-            t.towers.draw(t.towerStart[from], t.towerStart[to] - t.towerStart[from])
+    fun drawTerrain(camX: Float, camZ: Float, frustum: FloatArray, maxDist: Float) {
+        visibleTiles(camX, camZ, frustum, maxDist, { it.terrainBounds }) { t ->
+            runs(t.open) { from, to -> t.terrain.draw(from * FarMesher.SURFACE, (to - from) * FarMesher.SURFACE) }
+            val skirts = 16 * FarMesher.SURFACE
+            runs(t.edge) { from, to -> t.terrain.draw(skirts + from * FarMesher.SKIRT, (to - from) * FarMesher.SKIRT) }
         }
     }
 
-    fun drawClouds(camX: Float, camZ: Float, frustum: FloatArray, maxDist: Float) = visibleTiles(camX, camZ, frustum, maxDist) { t ->
-        if (t.clouds.indexCount > 0) runs(t.open) { from, to ->
-            t.clouds.draw(t.cloudStart[from], t.cloudStart[to] - t.cloudStart[from])
+    fun drawTowers(camX: Float, camZ: Float, frustum: FloatArray, maxDist: Float) {
+        visibleTiles(camX, camZ, frustum, maxDist, { it.towerBounds }) { t ->
+            runs(t.open) { from, to ->
+                t.towers.draw(t.towerStart[from], t.towerStart[to] - t.towerStart[from])
+            }
+        }
+    }
+
+    fun drawClouds(camX: Float, camZ: Float, frustum: FloatArray, maxDist: Float) {
+        visibleTiles(camX, camZ, frustum, maxDist, { it.cloudBounds }) { t ->
+            runs(t.open) { from, to ->
+                t.clouds.draw(t.cloudStart[from], t.cloudStart[to] - t.cloudStart[from])
+            }
         }
     }
 

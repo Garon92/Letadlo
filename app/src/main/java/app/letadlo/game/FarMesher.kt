@@ -16,9 +16,12 @@ class FarTile(
     val towerStart: IntArray,
     val clouds: MeshData,
     val cloudStart: IntArray,
-    val yMin: Float,
-    val yMax: Float,
-)
+) {
+    // Vrcholy oblaků a staveb mohou přesahovat i do sousední dlaždice.
+    internal val terrainBounds = checkNotNull(MeshBounds.of(terrain))
+    internal val towerBounds = MeshBounds.of(towers)
+    internal val cloudBounds = MeshBounds.of(clouds)
+}
 
 /** Počítá [FarTile] na pracovním vlákně – jen z výškové funkce světa, bez obsahu chunků. */
 object FarMesher {
@@ -42,13 +45,9 @@ object FarMesher {
         val b = GRID + 2 // okraj navíc pro výpočet normál
         val h = FloatArray(b * b) { world.rawHeight(x0 + (it % b - 1) * cell, z0 + (it / b - 1) * cell) }
         val vertices = FloatArray(grid.vertexCount * MeshBuilder.STRIDE)
-        var lo = Float.MAX_VALUE
-        var hi = -Float.MAX_VALUE
         for (j in 0 until GRID) for (i in 0 until GRID) {
             val o = (j + 1) * b + i + 1
             val y = h[o]
-            lo = minOf(lo, y)
-            hi = maxOf(hi, y)
             var nx = h[o - 1] - h[o + 1]
             var ny = 2f * cell
             var nz = h[o - b] - h[o + b]
@@ -72,22 +71,18 @@ object FarMesher {
             val cz = tz * TILE + cj
             for (t in world.towersOf(cx, cz, MIN_TOWER)) {
                 tower(towers, t)
-                hi = maxOf(hi, t.maxY)
             }
             if (world.map == MapType.CANYONS) for (a in Canyon.arches(cx, cz)) {
                 Canyon.addArch(towers, a)
-                hi = maxOf(hi, a.top * 1.15f)
             }
             for (c in groups[cj * TILE + ci]) {
                 LandscapeMeshes.cloud(clouds, c)
-                hi = maxOf(hi, c.y + c.ry)
             }
             towerStart[cj * TILE + ci + 1] = towers.indexCount
             cloudStart[cj * TILE + ci + 1] = clouds.indexCount
         }
         return FarTile(
             tx, tz, grid.finish(vertices), towers.build(), towerStart, clouds.build(), cloudStart,
-            minOf(lo, World.SEA_LEVEL) - SKIRT_DEPTH, hi + 5f,
         )
     }
 
