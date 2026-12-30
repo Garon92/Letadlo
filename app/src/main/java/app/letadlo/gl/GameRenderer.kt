@@ -80,6 +80,7 @@ class HudState(
     val comboFraction: Float,
     val objective: String,
     val lowFlying: Boolean,
+    val partnerHeight: Int?,
     val popups: List<Popup>,
     val markers: FloatArray,
     /** Pára vzducholodi 0..1, jinak -1. */
@@ -143,7 +144,9 @@ class GameRenderer(
     private val batch = DynamicBatch()
 
     /** Cizí letadla na obloze (rodí se až za mlhou). */
-    val traffic = AirTraffic(world)
+    private val pairFlight = freeFlight && alternate && map == MapType.CANYONS && aircraft == AircraftType.SPORT
+    val traffic = AirTraffic(world).apply { if (pairFlight) startPair(flight) }
+    private val partnerSmoke = traffic.partner?.let { PartnerSmoke(it) }
 
     /** Denní doba: 0 den, 1 západ slunce, 2 noc (měsíc, hvězdy, rozsvícená okna). */
     @Volatile var timeOfDay = when {
@@ -460,6 +463,10 @@ class GameRenderer(
         smokeDist = 0f
         pullUp = false
         traffic.reset()
+        if (pairFlight) {
+            traffic.startPair(flight)
+            traffic.partner?.let { partnerSmoke?.reset(it) }
+        }
         seenMach = 0
         sonicTime = 99f
         for (a in vapor) for (i in 0 until vaporN) a[i * 5 + 3] = 99f
@@ -779,6 +786,7 @@ class GameRenderer(
                     comboFraction = (missions.comboLeft / Missions.COMBO_TIME).coerceIn(0f, 1f),
                     objective = missions.objective,
                     lowFlying = missions.lowFlying,
+                    partnerHeight = if (flight.airTime < 7f) traffic.partner?.y?.toInt() else null,
                     popups = ArrayList(missions.popups).also { missions.popups.clear() },
                     markers = mapMarkers(),
                     steam = if (aircraft.airship) flight.steam else -1f,
@@ -1325,6 +1333,7 @@ class GameRenderer(
     /** Akrobatická stopa kouře – kousek za každých pár metrů letu. */
     private fun updateSmoke(dt: Float) {
         if (aircraft != AircraftType.SPORT) return
+        traffic.partner?.let { partnerSmoke?.update(it, dt) }
         for (a in smoke) for (i in 0 until smokeN) a[i * 4 + 3] += dt
         val f = flight
         if (!smokeOn || f.phase != FlightPhase.AIRBORNE) return
@@ -1434,6 +1443,14 @@ class GameRenderer(
             softTrail(
                 smoke[k], 4, smokeN, smokeHead, SMOKE_LIFE, 0.45f, 2.7f, 0.9f, smokeColor[k], 0.55f, 0.5f,
                 if (smoking) smokeSrc[k] else null,
+            )
+        }
+        val partner = traffic.partner
+        if (partnerSmoke != null && partner != null && near(partner.x, partner.y, partner.z, 1700f)) {
+            Matrix.setIdentityM(model2, 0)
+            softTrail(
+                partnerSmoke.points, 4, PartnerSmoke.N, partnerSmoke.head, PartnerSmoke.LIFE, 0.6f, 3.1f, 0.94f,
+                partnerSmoke.color, 0.57f, 0.5f, partnerSmoke.tip,
             )
         }
         soft.finish()

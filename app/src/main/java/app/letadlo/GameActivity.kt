@@ -1095,6 +1095,14 @@ class GameActivity : Activity(), GameRenderer.Listener {
             aircraft.helicopter && renderer.flight.hoverInput -> null
             aircraft.helicopter && s.phase == FlightPhase.AIRBORNE && s.airTime < 4f ->
                 "Podržením H zastavíš a můžeš se otočit na místě."
+            s.partnerHeight != null -> {
+                val dy = s.partnerHeight - s.altitude
+                when {
+                    dy > 8 -> "Modrá stopa · stoupej o $dy m"
+                    dy < -8 -> "Modrá stopa · klesni o ${-dy} m"
+                    else -> "Drž výšku a leť podél modré stopy."
+                }
+            }
             freeFlight -> if (s.airTime >= 3f) null else if (knowsControls) {
                 "Klepnutím doprostřed skryješ přístroje."
             } else "Zatáčej jako volantem. Nakloněním $lift stoupáš."

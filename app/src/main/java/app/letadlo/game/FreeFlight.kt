@@ -9,7 +9,11 @@ private val AircraftType.lowOnRiver: Boolean
     get() = this == AircraftType.SPORT || drone || helicopter || this == AircraftType.BOMBER
 
 internal fun freeStartName(map: MapType, aircraft: AircraftType, alternate: Boolean): String = when (map) {
-    MapType.CANYONS -> if (alternate) "Nad kaňonem" else "Skalní oblouky"
+    MapType.CANYONS -> when {
+        !alternate -> "Skalní oblouky"
+        aircraft == AircraftType.SPORT -> "Let ve dvojici"
+        else -> "Nad kaňonem"
+    }
     MapType.CITY -> when {
         !alternate -> "Mezi věžemi"
         aircraft.lowOnRiver -> "Pod mosty"

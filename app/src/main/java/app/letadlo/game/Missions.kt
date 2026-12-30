@@ -196,6 +196,7 @@ class Missions(
     /** Naviják vrtulníku: 0..1, nad kterým cílem se vznáší. */
     var winch = 0f; private set
     var winchGoal: Goal? = null; private set
+    private var formationAnnounced = false
     /** Těsné průlety kolem cizích letadel. */
     var trafficPasses = 0; private set
     /** Průlety pod skalními oblouky. */
@@ -250,6 +251,7 @@ class Missions(
         bridges?.reset()
         lastBridge = -100f
         for (st in arrayOf(loopStreak, rollStreak, flipStreak, nearStreak, machStreak, archStreak, waterStreak)) { st.last = -1000f; st.n = 0 }
+        formationAnnounced = false
         bestMultiplier = 1; trafficPasses = 0; seenMach = 0; arches = 0; arch = null
         bestLandingStars = 0; laps = 0; airlinerFlights = 0; bestLap = 0f; winch = 0f; winchGoal = null
         airSinceTouch = 0f; aglSinceTouch = 0f; landingsJudged = 0; hudTimer = 1f
@@ -486,8 +488,12 @@ class Missions(
     /** Těsný průlet kolem cizího letadla – jednou za každé přiblížení. */
     private fun updateTraffic(f: FlightModel, traffic: AirTraffic) {
         if (f.phase != FlightPhase.AIRBORNE) return
+        if (!formationAnnounced && traffic.formationSeconds >= 1.5f) {
+            popups.add(Popup("Ve formaci!", 0, Fx.BIG))
+            formationAnnounced = true
+        }
         for (p in traffic.planes) {
-            if (!p.active) continue
+            if (!p.active || p === traffic.partner) continue
             val d = traffic.distanceTo(p, f)
             if (!p.passed && d < AirTraffic.NEAR_PASS) {
                 p.passed = true

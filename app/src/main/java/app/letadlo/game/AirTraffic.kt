@@ -68,6 +68,9 @@ class AirTraffic(private val world: World, seed: Long = 23L) {
     }
 
     val planes = Array(TYPES.size) { AiPlane(TYPES[it]) }
+    private var formation: Formation? = null
+    val partner: AiPlane? get() = formation?.plane
+    val formationSeconds: Float get() = formation?.seconds ?: 0f
     private val rnd = Random(seed)
     private var spawnTimer = 1.5f
     private var lastFx = Float.NaN
@@ -75,9 +78,18 @@ class AirTraffic(private val world: World, seed: Long = 23L) {
     private var lastFz = 0f
 
     fun reset() {
+        formation = null
         for (p in planes) p.active = false
         spawnTimer = 1.5f
         lastFx = Float.NaN
+    }
+
+    /** Pouze na začátku volného letu nad kaňonem, ještě před prvním snímkem. */
+    fun startPair(f: FlightModel) {
+        if (world.map != MapType.CANYONS || f.type != AircraftType.SPORT ||
+            f.phase != FlightPhase.AIRBORNE || f.y < Canyon.CLEAR) return
+        val sport = planes.firstOrNull { it.type == AircraftType.SPORT && !it.active } ?: return
+        formation = Formation(sport, f)
     }
 
     fun activeCount(): Int = planes.count { it.active }
@@ -93,10 +105,14 @@ class AirTraffic(private val world: World, seed: Long = 23L) {
         for (p in planes) {
             if (!p.active) continue
             p.px = p.x; p.py = p.y; p.pz = p.z
-            step(p, dt)
+            val pair = formation
+            if (pair != null && p === pair.plane) pair.step(dt, f) else step(p, dt)
             val dx = p.x - f.x
             val dz = p.z - f.z
-            if (dx * dx + dz * dz > despawn * despawn) p.active = false
+            if (dx * dx + dz * dz > despawn * despawn) {
+                if (p === partner) formation = null
+                p.active = false
+            }
         }
         spawnTimer -= dt
         if (spawnTimer <= 0f) {
@@ -136,6 +152,7 @@ class AirTraffic(private val world: World, seed: Long = 23L) {
                 }
                 if (hit) {
                     // obě letadla jsou v jednom výbuchu
+                    if (p === partner) formation = null
                     p.active = false
                     f.collideMidAir()
                     break
