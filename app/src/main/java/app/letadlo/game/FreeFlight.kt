@@ -37,6 +37,7 @@ private fun mapStartName(map: MapType, aircraft: AircraftType, alternate: Boolea
     MapType.CITY -> when {
         !alternate && aircraft.helicopter -> "Na střechách"
         !alternate -> "Mezi věžemi"
+        aircraft == AircraftType.AIRLINER -> "Nouzově na řeku"
         aircraft.lowOnRiver -> "Pod mosty"
         else -> "Nad řekou"
     }
@@ -93,7 +94,8 @@ internal fun FlightModel.startFreeFlight(alternate: Boolean = false) {
             MapType.CITY -> {
                 // Přímá část řeky se dvěma mosty. Nejtěžší a nejrychlejší stroje
                 // mají výhled nad věžemi a mohou se k řece snést vlastní rychlostí.
-                if (type.lowOnRiver) {
+                if (type == AircraftType.AIRLINER) RiverGlide.start(this)
+                else if (type.lowOnRiver) {
                     val lead = min(480f, speed * 5.5f)
                     val z = RiverBridge.all.first().z + lead
                     placeInAir(2378f + 0.024f * (z + 4239f), if (type.drone) 7f else 13.5f, z, -0.024f, speed)

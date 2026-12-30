@@ -29,6 +29,9 @@ enum class CrashReason(val text: String) {
     TURBINE("Náraz do větrné elektrárny."),
     WATER("Pád do vody."),
     SHORE("Náraz do břehu."),
+    HARD_SPLASH("Tvrdý dopad. Těsně nad řekou přitáhni."),
+    WATER_SPEED("Nevhodná rychlost pro přistání na řece."),
+    WING("Křídlo zachytilo hladinu."),
     OFF_RUNWAY("Sjetí z dráhy."),
     BALLOON("Srážka s balónem."),
     MIDAIR("Srážka s jiným letadlem."),
@@ -133,6 +136,11 @@ class FlightModel(val world: World, val type: AircraftType = AircraftType.SPORT)
     /** Vysunuté klapky a snížený tah v koridoru. Kurz a sklon stále řídí pilot. */
     var landingFlaps = false
         internal set
+    /** Nouzové přistání dopraváku na řece. */
+    internal var ditching = false
+    internal val onRiver get() = ditching && phase == FlightPhase.ROLLING
+    internal var splashTime = 0f
+        private set
     /** Palubní přiblížení stíhačky, záchyt a start po přitažení. */
     internal var deckRun = false
     internal val onDeck get() = deckRun && phase == FlightPhase.ROLLING
@@ -204,6 +212,7 @@ class FlightModel(val world: World, val type: AircraftType = AircraftType.SPORT)
     var waterDistance = 0f
         private set
     val gearHeight: Float get() = when {
+        ditching -> if (onRiver) y - World.SEA_LEVEL else RiverGlide.CONTACT
         !floats -> type.gearHeight
         floatsOverWater -> SportFloats.WATER_HEIGHT
         else -> SportFloats.GEAR_HEIGHT
@@ -213,7 +222,7 @@ class FlightModel(val world: World, val type: AircraftType = AircraftType.SPORT)
 
     /** Je možné vzlétnout (letadlo má rychlost, vrtulník roztočený rotor)? */
     val readyForTakeoff: Boolean
-        get() = if (type.vertical) rotorSpin >= 1f else !brake && speed >= type.rotateSpeed
+        get() = if (type.vertical) rotorSpin >= 1f else !ditching && !brake && speed >= type.rotateSpeed
 
     init {
         reset()
@@ -228,6 +237,8 @@ class FlightModel(val world: World, val type: AircraftType = AircraftType.SPORT)
         speed = 0f
         verticalSpeed = 0f
         floatsOverWater = false
+        ditching = false
+        splashTime = 0f
         waterDistance = 0f
         y = world.groundHeight(x, z) + gearHeight
         phase = FlightPhase.ROLLING
@@ -300,6 +311,7 @@ class FlightModel(val world: World, val type: AircraftType = AircraftType.SPORT)
         airBrake = p.brake
         landingFlaps = p.flaps
         deckRun = p.deck
+        ditching = p.ditching
         tank = p.tank
         supersonic = speed > SPEED_OF_SOUND
     }
@@ -345,6 +357,7 @@ class FlightModel(val world: World, val type: AircraftType = AircraftType.SPORT)
         } else {
             when (phase) {
                 FlightPhase.ROLLING -> when {
+                    onRiver -> updateRiver(dt)
                     onWater -> updateWater(dt, r1, p1)
                     onDeck -> updateDeck(dt, p1)
                     else -> updateGround(dt, p1)
@@ -373,6 +386,24 @@ class FlightModel(val world: World, val type: AircraftType = AircraftType.SPORT)
     }
 
     // ------------------------------------------------------------------ letadla
+
+    private fun updateRiver(dt: Float) {
+        splashTime += dt
+        val before = speed
+        speed = max(0f, speed - RiverGlide.drag(speed) * dt)
+        val step = .5f * (before + speed) * dt
+        x += sin(heading) * step
+        z -= cos(heading) * step
+        distance += step
+        waterDistance += step
+        val settle = World.smoothstep(0f, 1.65f, splashTime)
+        y = World.SEA_LEVEL + RiverGlide.CONTACT - settle * (.98f - .09f * sin(2.6f * splashTime))
+        pitch = approach(pitch, rad(1.3f) + .008f * sin(2.6f * splashTime), dt, 2.1f)
+        bank = approach(bank, .012f * sin(1.8f * splashTime), dt, 2.8f)
+        if (before == 0f) return
+        if (!world.isWater(x, z) || !RiverGlide.clear(this)) crash(CrashReason.SHORE)
+        else aircraftHit()?.let { crash(it) }
+    }
 
     /** Skluz po hladině. Potlačením se plováky zaboří, přitažením se stroj znovu odlepí. */
     private fun updateWater(dt: Float, r: Float, p: Float) {
@@ -625,6 +656,8 @@ class FlightModel(val world: World, val type: AircraftType = AircraftType.SPORT)
         val towing = soaring?.towing(dt, r, p, airBrakeInput) == true
         if (towing) {
             steer(dt, r * .15f, max(.84f, p), stallLimit = false)
+        } else if (ditching) {
+            steer(dt, r.coerceIn(-1f, 1f) * .52f, RiverGlide.pitchInput(y, p), stallLimit = true)
         } else if (deckRun) {
             steer(dt, r * .27f, Carrier.slope(this, p) / type.maxPitchDownDeg, stallLimit = true)
         } else if (landingFlaps) {
@@ -637,7 +670,13 @@ class FlightModel(val world: World, val type: AircraftType = AircraftType.SPORT)
         if (type == AircraftType.FIGHTER || soaring != null) {
             airBrake = if (airBrakeInput) min(1f, airBrake + dt * 2.5f) else max(0f, airBrake - dt * 3.5f)
         }
-        val dy = if (soaring != null) {
+        val dy = if (ditching) {
+            // Ztráty v klouzání, bez výkonu motoru. Potlačením se zrychlí za cenu výšky.
+            val lift = sin(pitch)
+            val drag = (speed * speed) / 5800f
+            speed = (speed - (drag + G * lift) * dt).coerceIn(type.minSpeed, type.maxSpeed)
+            (speed * lift - RiverGlide.sink(this)) * dt
+        } else if (soaring != null) {
             speed = soaring.step(this, dt, towing)
             soaring.rate * dt
         } else {
@@ -938,6 +977,20 @@ class FlightModel(val world: World, val type: AircraftType = AircraftType.SPORT)
         val sea = roof == null && terrain < World.SEA_LEVEL
         floatsOverWater = floats && sea
         val gh = if (floatsOverWater) World.SEA_LEVEL else if (roof != null) max(roof, terrain) else terrain
+        if (ditching && sea && y <= World.SEA_LEVEL + RiverGlide.CONTACT) {
+            val fail = RiverGlide.touchdown(this)
+            if (fail != null) {
+                crash(fail)
+                return
+            }
+            touchdownVs = verticalSpeed
+            verticalSpeed = 0f
+            y = World.SEA_LEVEL + RiverGlide.CONTACT
+            landings++
+            lastLandingOnRunway = false
+            phase = FlightPhase.ROLLING
+            return
+        }
         if (sea && !floats && y - gearHeight * 0.5f <= World.SEA_LEVEL) {
             crash(CrashReason.WATER)
             return
@@ -952,7 +1005,7 @@ class FlightModel(val world: World, val type: AircraftType = AircraftType.SPORT)
             val upright = abs(bank) < rad(15f) && if (heli) abs(pitch) < rad(35f) else pitch > -rad(8f)
             val slowEnough = !heli || speed * abs(cos(pitch)) <= verticalTouchdownSpeed
             val gentle = verticalSpeed > -4.5f && upright && slowEnough && flipTime <= 0f
-            if (gentle && (heli || floatsOverWater || world.onRunway(x, z))) {
+            if (gentle && !ditching && (heli || floatsOverWater || world.onRunway(x, z))) {
                 // přistání – letadlo pokračuje po dráze (motor táhne dál), vrtulník stojí
                 flipTime = 0f
                 flipRoll = 0f

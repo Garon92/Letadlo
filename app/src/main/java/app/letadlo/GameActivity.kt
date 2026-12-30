@@ -31,6 +31,7 @@ import app.letadlo.game.AircraftType
 import app.letadlo.game.BalloonFestival
 import app.letadlo.game.TrafficPass
 import app.letadlo.game.ApproachCue
+import app.letadlo.game.RiverCue
 import app.letadlo.game.DeckCue
 import app.letadlo.game.ScoopCue
 import app.letadlo.game.FlightPhase
@@ -249,6 +250,12 @@ class GameActivity : Activity(), GameRenderer.Listener {
         if (freeFlight) findViewById<View>(R.id.scorePanel).visibility = View.GONE
         alternate = freeFlight && intent.getBooleanExtra(EXTRA_ALTERNATE, false)
         renderer = GameRenderer(map, aircraft, tilt, this, freeFlight, alternate)
+        if (renderer.flight.ditching) {
+            hint.setOnClickListener {
+                if (overlay == Overlay.NONE && hint.isClickable) restartFlight()
+            }
+            hint.isClickable = false
+        }
         miniMap.setRange(renderer.mapRange)
         renderer.paused = true
         // dron startuje v FPV pohledu, ostatní podle posledního nastavení
@@ -1099,6 +1106,10 @@ class GameActivity : Activity(), GameRenderer.Listener {
             if (aircraft.helicopter) it.winchProgress = s.winch
             it.rain = s.rain
             it.rainOnGlass = s.rainOnGlass
+            if (aircraft == AircraftType.AIRLINER) {
+                it.onRiver = s.riverCue != null && s.phase == FlightPhase.ROLLING
+                it.riverTime = s.riverTime
+            }
             it.lift = s.vario
             it.airBrake = s.airBrake
             if (map == MapType.COUNTRYSIDE) it.burnerVolume = s.burnerVolume
@@ -1118,7 +1129,7 @@ class GameActivity : Activity(), GameRenderer.Listener {
         hudTime.updateText(formatTime(s.airTime))
         val ready = s.phase == FlightPhase.ROLLING && s.readyForTakeoff
         hudTakeoff.progress = when {
-            aircraft.vertical || s.phase != FlightPhase.ROLLING -> 0
+            aircraft.vertical || s.riverCue != null || s.phase != FlightPhase.ROLLING -> 0
             ready -> 100
             else -> (100f * s.speedKmh / (aircraft.rotateSpeed * 3.6f)).toInt().coerceIn(0, 99)
         }
@@ -1171,7 +1182,7 @@ class GameActivity : Activity(), GameRenderer.Listener {
         val touchdown = rolling && s.landings > seenLandings && overlay == Overlay.NONE && !crashing
         seenLandings = s.landings
         if (jet) {
-            sound?.runway(rolling, s.brake, if (touchdown) s.touchdownVs else Float.NaN, s.deckCue != null)
+            if (s.riverCue == null) sound?.runway(rolling, s.brake, if (touchdown) s.touchdownVs else Float.NaN, s.deckCue != null)
             if (touchdown) {
                 val hit = RunwaySound.firmness(s.touchdownVs)
                 buzz(16L + (42f * hit).toLong(), 76 + (124f * hit).toInt())
@@ -1199,6 +1210,20 @@ class GameActivity : Activity(), GameRenderer.Listener {
         val text: String? = when {
             overlay != Overlay.NONE || s.phase == FlightPhase.CRASHED -> null
             s.calibrating -> "Drž telefon v klidu, nastavuji rovný let…"
+            s.riverCue != null -> when (s.riverCue) {
+                RiverCue.OUTAGE -> "Výpadek motorů · drž směr na řeku."
+                RiverCue.BRIDGE -> "Drž rovný let nad středem mostu."
+                RiverCue.GLIDE -> "Přistaň na řece · zatím drž směr."
+                RiverCue.LEFT -> "←  Lehce doleva"
+                RiverCue.RIGHT -> "Lehce doprava  →"
+                RiverCue.LEVEL -> "Srovnej křídla s hladinou."
+                RiverCue.PREPARE -> "Připrav se podrovnat nad vodou."
+                RiverCue.FLARE -> "Teď nakloň telefon $lift a drž."
+                RiverCue.HOLD -> "Drž náklon telefonu až do dotyku."
+                RiverCue.SLIDE -> "Dosednutí na řeku  ·  ${s.waterDistance.toInt()} m"
+                RiverCue.RESCUE -> "Záchranný člun je na cestě."
+                RiverCue.REPLAY -> "Zachráněno  ·  Klepni pro další pokus"
+            }
             s.slalomHint != null -> s.slalomHint
             s.scoopCue != null -> when (s.scoopCue) {
                 ScoopCue.DESCEND -> if (tilt.invertPitch) "Pro nabrání vody lehce nakloň telefon k sobě."
@@ -1309,7 +1334,9 @@ class GameActivity : Activity(), GameRenderer.Listener {
         if (text == null) {
             hint.visibility = View.GONE
         } else {
-            val takeoff = ready && !s.calibrating
+            val replay = s.riverCue == RiverCue.REPLAY && !s.calibrating
+            val takeoff = (ready && !s.calibrating) || replay
+            hint.isClickable = replay
             if (hint.isActivated != takeoff) {
                 hint.isActivated = takeoff
                 hint.setTextColor(getColor(if (takeoff) R.color.ink else R.color.white))

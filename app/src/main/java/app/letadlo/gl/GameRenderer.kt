@@ -74,6 +74,9 @@ import app.letadlo.game.Cableway
 import app.letadlo.game.CableMesh
 import app.letadlo.game.AlpineTrain
 import app.letadlo.game.RiverBridge
+import app.letadlo.game.RiverCue
+import app.letadlo.game.RiverGlide
+import app.letadlo.game.RiverResponse
 import app.letadlo.game.SoftBatch
 import app.letadlo.game.SoftEffects
 import app.letadlo.game.WinchPose
@@ -136,6 +139,8 @@ class HudState(
     val deckCue: DeckCue?,
     val scoopCue: ScoopCue?,
     val slalomHint: String?,
+    val riverCue: RiverCue?,
+    val riverTime: Float,
     val waterLoad: Int,
     val brake: Boolean,
     val landings: Int,
@@ -416,7 +421,8 @@ class GameRenderer(
     private val effects = SoftEffects(soft)
     private val wake = WakeTrail()
     private val dolphins = if (map == MapType.ISLANDS) Dolphins() else null
-    private val floatSpray = if (flight.floats) FloatSpray() else null
+    private val floatSpray = if (flight.floats || flight.ditching) FloatSpray(flight.ditching) else null
+    private val response = if (flight.ditching) RiverResponse() else null
     private val carrierRig = if (fighter && map == MapType.ISLANDS) CarrierRig() else null
     private val touchdown = if (aircraft == AircraftType.AIRLINER || fighter) Touchdown(flight) else null
     private lateinit var softProg: GlProgram
@@ -576,6 +582,7 @@ class GameRenderer(
         dolphins?.reset(flight.totalTime)
         wake.reset()
         floatSpray?.reset()
+        response?.reset()
         scoop?.reset(restored)
         touchdown?.reset()
         combat.reset()
@@ -809,7 +816,7 @@ class GameRenderer(
             if (carrierRig != null) {
                 deckView = if (flight.deckRun) min(1f, deckView + dt * 1.5f) else max(0f, deckView - dt * .64f)
             }
-            if (player.retractable) {
+            if (player.retractable && !flight.ditching) {
                 // vysune se jen před přistáním, ne při nízkém průletu
                 val landing = flight.speed < 1.6f * aircraft.rotateSpeed ||
                     abs(flight.x) < 300f && abs(flight.z) < World.RUNWAY_HALF_LENGTH + 1200f
@@ -841,6 +848,7 @@ class GameRenderer(
         // na zemi bomba nikam neletí – kruh by jen zakrýval letadlo a palubní desku
         bombImpactValid = weapon == Weapon.BOMBS && flight.phase == FlightPhase.AIRBORNE &&
             (!hideHud || vm == 2) && combat.predictBombImpact(flight, bombImpact)
+        if (running) response?.step(dt, flight)
         updateCamera(dt)
         if (running) {
             life.update(dt, camX, camZ, flight)
@@ -993,6 +1001,8 @@ class GameRenderer(
                     deckCue = Carrier.cue(flight),
                     scoopCue = scoop?.cue(),
                     slalomHint = missions.slalom?.hint(flight),
+                    riverCue = RiverGlide.cue(flight),
+                    riverTime = if (flight.ditching) flight.totalTime else -1f,
                     waterLoad = scoop?.let { (it.level * 100f).toInt() } ?: -1,
                     landings = flight.landings,
                     touchdownVs = flight.touchdownVs,
@@ -1240,6 +1250,7 @@ class GameRenderer(
             // Na přiblížení rozhled nad vysokou směrovkou dopravního stroje.
             val runway = when {
                 deckView > 0f -> .62f * deckView * (1f - chase.focus)
+                f.ditching -> .96f * (1f - chase.focus)
                 f.landingFlaps || f.brake -> (1f - chase.focus) * World.smoothstep(0f, 54f, f.speed)
                 else -> 0f
             }
@@ -1290,6 +1301,22 @@ class GameRenderer(
                 lx = World.lerp(lx, f.x - hx * lag * .45f, w)
                 ly = World.lerp(ly, f.y - height * .36f, w)
                 lz = World.lerp(lz, f.z - hz * lag * .45f, w)
+            }
+            if (f.onRiver && response != null) {
+                // Záď uvolní výhled na člun. Během dojezdu kamera obletí křídlo.
+                val t = f.splashTime
+                val phase = World.smoothstep(.45f, 14f, t)
+                val w = World.smoothstep(.25f, 4f, t) * (1f - chase.focus)
+                val angle = phase * 2.11f
+                val rear = cos(angle)
+                val side = response.side * sin(angle)
+                val span = (back * .86f) * (1f - .15f * phase)
+                tx = World.lerp(tx, f.x - span * (hx * rear + hz * side), w)
+                ty = World.lerp(ty, f.y + 14f - 4.4f * phase, w)
+                tz = World.lerp(tz, f.z - span * (hz * rear - hx * side), w)
+                lx = World.lerp(lx, f.x + hx * 2f, w)
+                ly = World.lerp(ly, f.y + 1.5f, w)
+                lz = World.lerp(lz, f.z + hz * 2f, w)
             }
             rescueCam?.let { rc ->
                 rc.update(dt, f, missions.primaryGoal(f), chase.focus, missions.landingPad?.focus, missions.raft?.target)
@@ -1730,6 +1757,7 @@ class GameRenderer(
         dolphins?.draw(soft, quality)
         festival?.flames(soft, flight.totalTime)
         floatSpray?.draw(soft, quality)
+        response?.draw(soft)
         scoop?.draw(soft, quality)
         touchdown?.draw(soft)
         for (boat in life.boats) {
@@ -2148,6 +2176,7 @@ class GameRenderer(
             val t = st * k
             val clearance = f.y + f.verticalSpeed * t - f.gearHeight - world.surfaceHeight(px, pz)
             if (clearance < 2f) {
+                if (f.ditching && world.isWater(px, pz)) continue
                 // mírný sestup na dráhu je přistání, ne nebezpečí
                 if (world.onRunway(px, pz) && f.verticalSpeed > -6f) return false
                 if (f.deckRun && world.onCarrier(px, pz) && f.verticalSpeed > -5.7f) return false
@@ -2159,6 +2188,7 @@ class GameRenderer(
 
     private fun buildBatch() {
         batch.clear()
+        response?.append(batch)
         festival?.append(batch, flight, camX, camY, camZ, zoomK, ::near)
         val course = missions.slalom
         if (course != null && pylons != null && abs(camX - WaterSlalom.AXIS) < 1800f) {

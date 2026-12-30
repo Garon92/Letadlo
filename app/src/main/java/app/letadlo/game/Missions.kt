@@ -353,7 +353,7 @@ class Missions(
                 popups.add(Popup("Skluz po vodě · ${f.waterDistance.toInt()} m", 0, Fx.WHOOSH))
             }
         }
-        val metres = waterRun.update(dt, f)
+        val metres = if (f.ditching) 0 else waterRun.update(dt, f)
         if (metres > 0 && clock - waterStreak.last >= 3f) {
             val base = min(360, 60 + 60 * metres / waterRun.minimum)
             award((base * repeatFactor(waterStreak)).toInt(), "Nad hladinou · $metres m", false, extend = false, fx = Fx.WHOOSH)
@@ -678,6 +678,10 @@ class Missions(
                 else -> "Na ploše!"
             }
             popups.add(Popup(label, 0, Fx.BIG))
+        }
+        if (f.onRiver) {
+            popups.add(Popup(if (f.touchdownVs > -2.7f) "Hladké dosednutí!" else "Na řece!", 0, Fx.BIG))
+            return
         }
         if (type.vertical || !f.lastLandingOnRunway) return
         landingsJudged++

@@ -4,7 +4,7 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 /** Dvě brázdy za schody plováků a vějíř tříště z jejich vnějších boků. */
-internal class FloatSpray {
+internal class FloatSpray(private val airliner: Boolean = false) {
     private class Mark {
         var first = false
         var born = 0f
@@ -37,7 +37,7 @@ internal class FloatSpray {
 
     fun update(dt: Float, f: FlightModel) {
         if (dt <= 0f) return
-        val power = if (f.onWater) World.smoothstep(1f, 25f, f.speed) else 0f
+        val power = if (f.onWater || f.onRiver) World.smoothstep(1f, 25f, f.speed) else 0f
         if (count == 0 && power == 0f) return
         clock += dt
         if (power == 0f) {
@@ -90,6 +90,7 @@ internal class FloatSpray {
 
     fun draw(out: SoftBatch, quality: Int) {
         if (count < 2) return
+        if (airliner) return drawImpact(out, quality)
         for (side in -1..1 step 2) {
             var join = false
             for (i in 0 until count) {
@@ -135,6 +136,47 @@ internal class FloatSpray {
                 }
                 if (t >= 1f) break
                 join = !p.first // při odskoku nespojovat dvě různá dosednutí
+            }
+        }
+    }
+
+    /** Při dosednutí dopraváku vodu odhodí obě gondoly, široká brázda zůstává za trupem. */
+    private fun drawImpact(out: SoftBatch, quality: Int) {
+        for (side in -1..1 step 2) {
+            var join = false
+            for (i in 0 until count) {
+                val p = path[(head + i) % path.size]
+                val t = (clock - p.born).coerceIn(0f, 1f)
+                val force = minOf(1f, p.speed / 69f)
+                val a = p.power * (1f - World.smoothstep(.35f, 1f, t))
+                val across = side * (3.4f + t * (7.5f + 6f * force))
+                foam.add(out, join,
+                    p.x + p.rx * across, World.SEA_LEVEL + .11f, p.z + p.rz * across,
+                    3.8f + 4f * t, a, p.distance * .62f)
+                val forward = 1.8f + t * p.speed * .34f / (1f + 1.3f * t)
+                val spread = side * (6.2f + t * (7f + 13f * force + 6f * p.kick))
+                val x = p.x + p.rx * spread + p.rz * forward
+                val z = p.z + p.rz * spread - p.rx * forward
+                val vy = 3.8f + force * 6.1f + p.kick * 6f
+                val y = World.SEA_LEVEL + .17f + t * (vy - 4.9f * t)
+                val width = .65f + t * (2.1f + 2.8f * force)
+                fan.add(out, join, x, y, z, width, .86f * a, p.distance * .68f)
+                if (a > .025f && i % (if (quality == 0) 3 else 1) == 0) {
+                    val seed = Noise.hash01(p.distance.toInt(), side, 527)
+                    val lateral = t * (seed - .45f) * 9f
+                    val sx = x + lateral * p.rx
+                    val sz = z + lateral * p.rz
+                    val sy = y + width * (seed - .52f)
+                    out.puff(sx, sy, sz, width * (1.3f + seed), SoftBatch.SMOKE, seed, .83f, .94f, 1f, a * .72f)
+                    if (quality == 2) {
+                        val h = .07f + .085f * seed
+                        out.streak(sx, sy, sz, h, a, p.distance,
+                            sx + p.rx * h * 6f * side, sy + h * 7f, sz + p.rz * h * 6f * side,
+                            .035f, 0f, p.distance + 1f, .9f, .97f, 1f)
+                    }
+                }
+                if (t >= 1f) break
+                join = !p.first
             }
         }
     }

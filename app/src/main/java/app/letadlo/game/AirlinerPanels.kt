@@ -14,7 +14,8 @@ internal class AirlinerPose {
 
     private fun flapTarget(f: FlightModel): Float = when {
         f.phase == FlightPhase.ROLLING && f.brake && f.speed > 5f -> flaps
-        f.phase == FlightPhase.AIRBORNE && f.landingFlaps ->
+        f.onRiver -> 1f
+        f.phase == FlightPhase.AIRBORNE && (f.landingFlaps || f.ditching) ->
             1f - .46f * World.smoothstep(42f, 95f, f.altitudeAgl)
         else -> 0f
     }

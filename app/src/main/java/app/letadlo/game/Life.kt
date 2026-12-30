@@ -663,6 +663,7 @@ class Life(private val world: World, seed: Long = 7L) {
         } else {
             val z = camZ + (if (rnd.nextBoolean()) 1f else -1f) * (300f + rnd.nextFloat() * 1150f)
             val sign = if (rnd.nextBoolean()) 1f else -1f
+            if (flight?.ditching == true && z in -6600f..-4950f) return
             val x = riverX(z) - sign * 10f
             if (abs(x - camX) > 1600f || boats.any { abs(it.z - z) < 125f } || world.groundHeight(x, z) >= -3f) return
             val heading = atan2(riverX(z + sign * 45f) - riverX(z), -sign * 45f)
