@@ -3,6 +3,7 @@ package app.letadlo.game
 import java.util.Random
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.floor
 import kotlin.math.sin
@@ -46,10 +47,18 @@ class Flock(
 ) {
     var angle = 0f
     var scatter = 0f
+    // Směr rozletu kolmo k dráze letadla a strana jednotlivých ptáků.
+    var acrossX = 1f
+    var acrossZ = 0f
+    var right = 0
 }
 
 class Boat(var x: Float, var z: Float, var heading: Float, val speed: Float, val sail: Boolean) {
+    internal val wake = WakeTrail(boat = true)
     var bob = 0f
+    var course = heading
+    var checkIn = 0f
+    var hold = false
 }
 
 /**
@@ -67,6 +76,7 @@ class Life(private val world: World, seed: Long = 7L) {
         const val PERSON_VARIANTS = 6
         private const val AGENT_RANGE = 950f
         private const val G = 9.81f
+        private const val ESCAPE_TIME = 10f
     }
 
     val cars = Array(MAX_CARS) { Agent(true, it % CAR_VARIANTS) }
@@ -74,6 +84,7 @@ class Life(private val world: World, seed: Long = 7L) {
     val flocks = ArrayList<Flock>()
     val boats = ArrayList<Boat>()
     private val rnd = Random(seed)
+    private var boatIn = 0f
     var time = 0f
         private set
 
@@ -82,14 +93,15 @@ class Life(private val world: World, seed: Long = 7L) {
         for (a in people) a.active = false
         flocks.clear()
         boats.clear()
+        boatIn = 0f
     }
 
-    fun update(dt: Float, camX: Float, camZ: Float) {
+    fun update(dt: Float, camX: Float, camZ: Float, flight: FlightModel? = null) {
         time += dt
         updateAgents(cars, dt, camX, camZ)
         updateAgents(people, dt, camX, camZ)
-        updateFlocks(dt, camX, camZ)
-        updateBoats(dt, camX, camZ)
+        updateFlocks(dt, camX, camZ, flight)
+        if (world.map != MapType.MOUNTAINS) updateBoats(dt, camX, camZ, flight)
     }
 
     // ------------------------------------------------------------------ auta a lidé
@@ -296,92 +308,186 @@ class Life(private val world: World, seed: Long = 7L) {
             n++
         }
         for (f in flocks) {
-            val dx = f.cx - x
-            val dz = f.cz - z
-            if (dx * dx + dz * dz < (radius * 4f) * (radius * 4f)) f.scatter = 0.01f
+            val dx = f.cx + cos(f.angle) * f.radius - x
+            val dz = f.cz + sin(f.angle) * f.radius - z
+            if (f.scatter == 0f && dx * dx + dz * dz < (radius * 4f) * (radius * 4f)) {
+                scatter(f, x, z, cos(f.angle), sin(f.angle))
+            }
         }
         return n
     }
 
     // ------------------------------------------------------------------ ptáci
 
-    private fun updateFlocks(dt: Float, camX: Float, camZ: Float) {
+    private fun scatter(f: Flock, x: Float, z: Float, acrossX: Float, acrossZ: Float) {
+        f.scatter = 0.001f
+        f.acrossX = acrossX
+        f.acrossZ = acrossZ
+        f.right = 0
+        for (i in 0 until f.count) {
+            val angle = f.angle + f.offsets[i * 3] * 0.004f
+            val r = f.radius + f.offsets[i * 3 + 2]
+            val dx = f.cx + cos(angle) * r - x
+            val dz = f.cz + sin(angle) * r - z
+            if (dx * acrossX + dz * acrossZ > 0f) f.right = f.right or (1 shl i)
+        }
+    }
+
+    private fun updateFlocks(dt: Float, camX: Float, camZ: Float, flight: FlightModel?) {
         val iter = flocks.iterator()
         while (iter.hasNext()) {
             val f = iter.next()
             f.angle += f.angSpeed * dt
-            if (f.scatter > 0f) f.scatter += dt
             val dx = f.cx - camX
             val dz = f.cz - camZ
-            if (dx * dx + dz * dz > 2200f * 2200f || f.scatter > 12f) iter.remove()
+            if (dx * dx + dz * dz > 2200f * 2200f) {
+                iter.remove()
+            } else if (f.scatter > 0f) {
+                f.scatter += dt
+                if (f.scatter >= ESCAPE_TIME) f.scatter = 0f
+            } else if (flight != null && flight.phase == FlightPhase.AIRBORNE && abs(f.alt - flight.y) < 44f) {
+                // Hejno krouží až 160 m od středu. Posuzuj jeho aktuální polohu, ne střed kruhu.
+                val x = f.cx + cos(f.angle) * f.radius - flight.x
+                val z = f.cz + sin(f.angle) * f.radius - flight.z
+                val c = cos(flight.heading)
+                val s = sin(flight.heading)
+                val ahead = x * s - z * c
+                if (abs(x * c + z * s) < 58f && ahead > -20f && ahead < 45f + minOf(200f, flight.speed * 0.85f)) {
+                    scatter(f, flight.x, flight.z, c, s)
+                }
+            }
         }
         if (flocks.size < MAX_FLOCKS && rnd.nextFloat() < dt * 2f) {
             randomNear(camX, camZ, 250f, 1500f, tmp)
             val gh = world.surfaceHeight(tmp[0], tmp[1])
-            val n = 6 + rnd.nextInt(10)
-            val offs = FloatArray(n * 3)
-            val ph = FloatArray(n)
-            for (i in 0 until n) {
-                offs[i * 3] = (rnd.nextFloat() - 0.5f) * 30f
-                offs[i * 3 + 1] = (rnd.nextFloat() - 0.5f) * 8f
-                offs[i * 3 + 2] = (rnd.nextFloat() - 0.5f) * 30f
-                ph[i] = rnd.nextFloat() * 6.28f
-            }
-            val gull = (world.map == MapType.CITY || world.map == MapType.COUNTRYSIDE) && rnd.nextFloat() < 0.4f
-            flocks.add(
-                Flock(
-                    tmp[0], tmp[1], gh + 35f + rnd.nextFloat() * 220f,
-                    50f + rnd.nextFloat() * 110f,
-                    (0.12f + rnd.nextFloat() * 0.14f) * if (rnd.nextBoolean()) 1f else -1f,
-                    n, if (gull) 1.5f else 1.9f + rnd.nextFloat() * 0.6f, gull, offs, ph,
-                ).also { fl -> fl.angle = rnd.nextFloat() * 6.28f }
-            )
+            val gull = gh == World.SEA_LEVEL
+            addFlock(tmp[0], tmp[1], if (gull) 24f + rnd.nextFloat() * 24f else gh + 35f + rnd.nextFloat() * 220f, gull)
         }
+    }
+
+    private fun addFlock(x: Float, z: Float, alt: Float, gull: Boolean): Flock {
+        val n = 6 + rnd.nextInt(10)
+        val offs = FloatArray(n * 3) { (rnd.nextFloat() - 0.5f) * if (it % 3 == 1) 8f else 30f }
+        val ph = FloatArray(n) { rnd.nextFloat() * 6.28f }
+        val f = Flock(
+            x, z, alt, if (gull) 45f else 50f + rnd.nextFloat() * 110f,
+            (0.12f + rnd.nextFloat() * 0.14f) * if (rnd.nextBoolean()) 1f else -1f,
+            n, if (gull) 1.5f else 1.9f + rnd.nextFloat() * 0.6f, gull, offs, ph,
+        )
+        f.angle = rnd.nextFloat() * 6.28f
+        flocks.add(f)
+        return f
     }
 
     /** Pozice ptáka i v hejnu – zapisuje x, y, z, yaw, mávnutí. */
     fun birdPose(f: Flock, i: Int, out: FloatArray) {
         val ang = f.angle + f.offsets[i * 3] * 0.004f
-        val r = f.radius + f.offsets[i * 3 + 2] + f.scatter * f.scatter * 12f
-        val sx = f.cx + cos(ang) * r
-        val sz = f.cz + sin(ang) * r
-        out[0] = sx
-        out[1] = f.alt + f.offsets[i * 3 + 1] + f.scatter * 6f + sin(time * 0.7f + f.phases[i]) * 1.5f
-        out[2] = sz
-        // tečna ke kružnici
-        val tx = -sin(ang) * f.angSpeed
-        val tz = cos(ang) * f.angSpeed
+        val r = f.radius + f.offsets[i * 3 + 2]
+        val c = cos(ang)
+        val s = sin(ang)
+        out[0] = f.cx + c * r
+        out[1] = f.alt + f.offsets[i * 3 + 1] + sin(time * 0.7f + f.phases[i]) * 1.5f
+        out[2] = f.cz + s * r
+        var tx = -s * r * f.angSpeed
+        var tz = c * r * f.angSpeed
+        out[4] = time * 7f + f.phases[i]
+        if (f.scatter > 0f) {
+            // Plynulý úhyb a návrat na kružnici. Natočení sleduje derivaci posunu.
+            val t = f.scatter
+            val k = 1f - t / ESCAPE_TIME
+            val ramp = t / (t + 0.3f)
+            val offset = t * ramp * k * k
+            val velocity = ramp * k * ((2f - ramp) * k - 2f * t / ESCAPE_TIME)
+            val speed = (12f + f.phases[i]) * if (f.right and (1 shl i) == 0) -1f else 1f
+            out[0] += f.acrossX * speed * offset
+            out[1] += (5f + f.phases[i]) * offset
+            out[2] += f.acrossZ * speed * offset
+            tx += f.acrossX * speed * velocity
+            tz += f.acrossZ * speed * velocity
+            out[4] += minOf(t, 4f) * 2f * PI.toFloat()
+        }
         out[3] = Rot.yawFor(tx, tz)
-        out[4] = time * (if (f.scatter > 0f) 14f else 7f) + f.phases[i]
     }
 
     // ------------------------------------------------------------------ lodě
 
-    private fun updateBoats(dt: Float, camX: Float, camZ: Float) {
+    private fun riverX(z: Float) = if (world.hasCity) World.riverX(z) else Canyon.river(z)
+
+    /** Na řece se čluny drží vpravo po proudu i proti němu, na jezeře se vyhnou mělčinám. */
+    private fun planCourse(b: Boat) {
+        b.checkIn = 0.4f
+        val fx = sin(b.heading)
+        val fz = -cos(b.heading)
+        // Mezi kontrolami upluje člun nanejvýš 3 m, příď má 3,35 m před středem.
+        b.hold = world.groundHeight(b.x + fx * 7f, b.z + fz * 7f) >= -0.5f
+        if (world.map != MapType.COUNTRYSIDE && !b.hold) {
+            val sign = if (fz > 0f) 1f else -1f
+            val dx = riverX(b.z + sign * 45f) - sign * 10f - b.x
+            b.course = atan2(dx, -sign * 45f)
+        } else if (abs(FlightModel.wrapPi(b.course - b.heading)) < 0.05f &&
+            (b.hold || world.groundHeight(b.x + fx * 25f, b.z + fz * 25f) > -1.5f)) {
+            val left = world.groundHeight(b.x + fz * 24f, b.z - fx * 24f)
+            val right = world.groundHeight(b.x - fz * 24f, b.z + fx * 24f)
+            val turn = if (minOf(left, right) < -2f) 1.85f else 2.85f
+            b.course = b.heading + if (left < right) -turn else turn
+        }
+    }
+
+    private fun updateBoats(dt: Float, camX: Float, camZ: Float, flight: FlightModel?) {
         val it = boats.iterator()
         while (it.hasNext()) {
             val b = it.next()
-            b.bob += dt
-            val fx = sin(b.heading)
-            val fz = -cos(b.heading)
-            if (world.groundHeight(b.x + fx * 15f, b.z + fz * 15f) > -1.5f) {
-                b.heading += (PI * (0.6 + rnd.nextDouble() * 0.6)).toFloat()
-            } else {
-                b.x += fx * b.speed * dt
-                b.z += fz * b.speed * dt
-            }
             val dx = b.x - camX
             val dz = b.z - camZ
-            if (dx * dx + dz * dz > 2800f * 2800f) it.remove()
+            if (dx * dx + dz * dz > 2400f * 2400f) {
+                it.remove()
+                continue
+            }
+            b.bob += dt
+            b.checkIn -= dt
+            if (b.checkIn <= 0f) planCourse(b)
+            val limit = dt * if (b.sail) 0.36f else 0.64f
+            b.heading += FlightModel.wrapPi(b.course - b.heading).coerceIn(-limit, limit)
+            if (!b.hold) {
+                b.x += sin(b.heading) * b.speed * dt
+                b.z -= cos(b.heading) * b.speed * dt
+            }
         }
-        if (boats.size < MAX_BOATS) {
-            for (attempt in 0 until 3) {
-                randomNear(camX, camZ, 200f, 1800f, tmp)
-                if (world.groundHeight(tmp[0], tmp[1]) < -3f) {
-                    boats.add(Boat(tmp[0], tmp[1], rnd.nextFloat() * 6.28f, 3f + rnd.nextFloat() * 4f, world.map != MapType.CANYONS && rnd.nextFloat() < 0.5f))
-                    break
+        boatIn -= dt
+        if (boats.size >= MAX_BOATS || boatIn > 0f) return
+        boatIn = 0.18f
+        if (world.map == MapType.COUNTRYSIDE) {
+            // Při nízkém startu nad jezerem jsou první dvě lodě po stranách trasy, racci krouží nad ní.
+            if (flight != null && flight.phase == FlightPhase.AIRBORNE && flight.airTime < 0.5f && boats.size < 2) {
+                val sail = boats.isEmpty()
+                val along = if (sail) 230f else 470f
+                val across = if (sail) 32f else -62f
+                val s = sin(flight.heading)
+                val c = cos(flight.heading)
+                val x = flight.x + s * along + c * across
+                val z = flight.z - c * along + s * across
+                if (world.groundHeight(x, z) < -3f) {
+                    if (sail) {
+                        boats.add(Boat(x, z, flight.heading - 0.6f, 3.8f, true))
+                        if (flocks.size < MAX_FLOCKS) {
+                            val f = addFlock(x - c * (across + 45f), z - s * (across + 45f), 11f, true)
+                            f.angle = flight.heading - f.angSpeed * along / flight.speed.coerceAtLeast(35f)
+                        }
+                    } else boats.add(Boat(x, z, flight.heading + 0.55f, 6.2f, false))
+                    return
                 }
             }
+            randomNear(camX, camZ, 450f, 1550f, tmp)
+            if (world.groundHeight(tmp[0], tmp[1]) < -3f) {
+                boats.add(Boat(tmp[0], tmp[1], rnd.nextFloat() * 6.28f, 3f + rnd.nextFloat() * 3f, rnd.nextBoolean()))
+            }
+        } else {
+            val z = camZ + (if (rnd.nextBoolean()) 1f else -1f) * (300f + rnd.nextFloat() * 1150f)
+            val sign = if (rnd.nextBoolean()) 1f else -1f
+            val x = riverX(z) - sign * 10f
+            if (abs(x - camX) > 1600f || boats.any { abs(it.z - z) < 125f } || world.groundHeight(x, z) >= -3f) return
+            val heading = atan2(riverX(z + sign * 45f) - riverX(z), -sign * 45f)
+            boats.add(Boat(x, z, heading, 4f + rnd.nextFloat() * 3f, world.hasCity && rnd.nextBoolean()))
         }
     }
 

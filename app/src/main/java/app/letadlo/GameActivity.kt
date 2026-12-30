@@ -1007,6 +1007,8 @@ class GameActivity : Activity(), GameRenderer.Listener {
     private fun showHud(s: HudState) {
         sound?.let {
             it.speed = s.speedKmh / 3.6f
+            it.flybyHeight = if (s.phase == FlightPhase.AIRBORNE) s.agl.toFloat() else Float.POSITIVE_INFINITY
+            it.spray = s.spray
             it.boosting = s.boosting
         }
         hudSpeed.updateText(s.speedKmh.toString())

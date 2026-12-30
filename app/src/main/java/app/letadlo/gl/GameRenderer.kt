@@ -12,6 +12,7 @@ import app.letadlo.game.Cloud
 import app.letadlo.game.Popup
 import app.letadlo.game.Turbine
 import app.letadlo.game.Weapon
+import app.letadlo.game.WakeTrail
 import app.letadlo.game.AircraftType
 import app.letadlo.game.Canyon
 import app.letadlo.game.ChunkMesher
@@ -58,6 +59,7 @@ class HudState(
     val speedKmh: Int,
     val altitude: Int,
     val agl: Int,
+    val spray: Float,
     val phase: FlightPhase,
     val airTime: Float,
     val hasTakenOff: Boolean,
@@ -290,6 +292,7 @@ class GameRenderer(
     private val soft = SoftBatch()
     private val softMesh = DynamicMesh()
     private val effects = SoftEffects(soft)
+    private val wake = WakeTrail()
     private lateinit var softProg: GlProgram
 
     /** Úhel pohledu prudce dolů/nahoru (jen informativně; ořez řeší roviny zorného pole). */
@@ -429,6 +432,7 @@ class GameRenderer(
         mapTimer = 1f
         hudTimer = 1f
         life.reset()
+        wake.reset()
         combat.reset()
         missions.reset()
         chunks.loadNow(flight.x, flight.z, 1)
@@ -640,7 +644,9 @@ class GameRenderer(
             combat.predictBombImpact(flight, bombImpact)
         updateCamera(dt)
         if (running) {
-            life.update(dt, camX, camZ)
+            life.update(dt, camX, camZ, flight)
+            wake.fly(dt, flight)
+            for (boat in life.boats) boat.wake.sail(dt, boat)
             combat.update(dt, flight, weapon)
             traffic.update(dt, flight)
             missions.update(dt, flight, combat, traffic)
@@ -726,6 +732,7 @@ class GameRenderer(
                     speedKmh = (flight.speed * 3.6f).toInt(),
                     altitude = flight.y.toInt(),
                     agl = max(0f, flight.altitudeAgl).toInt(),
+                    spray = wake.intensity,
                     phase = flight.phase,
                     airTime = flight.airTime,
                     hasTakenOff = flight.hasTakenOff,
@@ -970,14 +977,17 @@ class GameRenderer(
             val intro = chase.intro(f)
             chase.update(dt, intro, aeroCam)
             // Stejné místo na obrazovce pro trup i během otáčení kolem stroje.
-            val back = chase.distance * (1.85f / aspect).coerceIn(1f, 1.3f)
-            val lift = back * (chase.lift + intro * 0.05f)
+            // Při nízkém průletu nech v záběru vodu přímo pod křídly.
+            val skim = if (aircraft.vertical) 0f else
+                (1f - World.smoothstep(3f, 18f, f.y - f.gearHeight)) * (1f - aeroCam) * (1f - chase.focus)
+            val back = chase.distance * (1.85f / aspect).coerceIn(1f, 1.3f) * (1f + skim * 0.38f)
+            val lift = back * (chase.lift + intro * 0.05f - skim * 0.05f)
             tx = f.x - cfx * back + ux * lift
             ty = f.y - cfy * back + uy * lift
             tz = f.z - cfz * back + uz * lift
             // Krátký předstih ve směru kamery udrží ocas v záběru i v prudkém stoupání.
-            val ahead = back * 0.43f * (1f - chase.focus)
-            val up = back * World.lerp(chase.aim, 0.035f, chase.focus)
+            val ahead = back * (0.43f - 0.36f * skim) * (1f - chase.focus)
+            val up = back * World.lerp(chase.aim, 0.035f, chase.focus) * (1f - skim)
             lx = f.x + cfx * ahead + ux * up
             ly = f.y + cfy * ahead + uy * up
             lz = f.z + cfz * ahead + uz * up
@@ -1364,6 +1374,10 @@ class GameRenderer(
         if (jet || contrailOn || smokeOn) planeModel(model2)
         if (jet) effects.afterburner(model2, flight.speed / aircraft.maxSpeed, time)
         if (aircraft.helicopter) effects.downwash(flight, time)
+        wake.draw(soft, quality > 0)
+        for (boat in life.boats) {
+            if (near(boat.x, World.SEA_LEVEL, boat.z, 900f * rangeK, 45f)) boat.wake.draw(soft, false)
+        }
         val lines = contrailSrc
         if (lines != null) for (k in lines.indices) {
             softTrail(

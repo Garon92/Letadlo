@@ -30,13 +30,15 @@ internal fun FlightModel.startFreeFlight() {
                 World.CITY_Z + speed * 8f + 360f, 0f, speed)
         }
         MapType.COUNTRYSIDE -> {
-            // Přes jezero směrem k polím a letišti.
-            val height = when {
-                type.drone -> 14f
-                slow -> 65f
-                else -> speed * 0.85f + 30f
+            if (type == AircraftType.SPORT || type.drone) {
+                // Podél jezera. I při neutrálu zbývá přes 15 sekund na vytažení.
+                val height = if (type.drone) 2.45f else 3.8f
+                placeInAir(-2200f, height + type.gearHeight, 6970f, 0f, speed)
+            } else {
+                // Rychlejší stroje potřebují víc výšky na přelet protějšího břehu.
+                val height = if (slow) 65f else speed * 0.85f + 30f
+                placeInAir(-1500f, height, 6150f, 0f, speed)
             }
-            placeInAir(-1500f, height, 6150f, 0f, speed)
         }
         MapType.MOUNTAINS -> {
             val height = when {

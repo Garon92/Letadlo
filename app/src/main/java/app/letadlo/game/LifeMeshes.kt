@@ -200,18 +200,28 @@ object LifeMeshes {
             0.69f, 0.42f, 0.23f)
         if (sail) {
             mb.taper(0f, 0.84f, -0.3f, 0.065f, 0.065f, 9.5f, -0.3f, 0.048f, 0.048f, cream)
-            // Vítr vyklání plachty stranou. Barevné pásy zůstávají patrné i z výšky.
-            mb.quad(0f, 1.6f, -0.23f, 1.24f, 1.6f, 2.86f, 1.05f, 2.7f, 2.45f, 0f, 2.7f, -0.23f,
+            // Vypouklá plachta zachytává světlo pod dvěma úhly. Barevný lem je čitelný i z výšky.
+            mb.quad(0f, 1.6f, -0.23f, 1.04f, 1.6f, 1.15f, 0.92f, 2.7f, 0.98f, 0f, 2.7f, -0.23f,
                 0.06f, 0.67f, 0.77f)
-            mb.quad(0f, 2.7f, -0.23f, 1.05f, 2.7f, 2.45f, 0.48f, 6.32f, 0.95f, 0f, 6.32f, -0.23f,
+            mb.quad(1.04f, 1.6f, 1.15f, 1.24f, 1.6f, 2.86f, 1.05f, 2.7f, 2.45f, 0.92f, 2.7f, 0.98f,
+                0.03f, 0.52f, 0.71f)
+            mb.quad(0f, 2.7f, -0.23f, 0.92f, 2.7f, 0.98f, 0.42f, 6.32f, 0.31f, 0f, 6.32f, -0.23f,
                 0.99f, 0.99f, 0.94f)
-            mb.triangle(0f, 6.32f, -0.23f, 0.48f, 6.32f, 0.95f, 0f, 9.23f, -0.23f, 1f, 0.4f, 0.1f)
-            mb.triangle(0f, 1.5f, -0.38f, 0f, 7.5f, -0.38f, 0.81f, 1.4f, -3.0f, 0.97f, 0.93f, 0.81f)
+            mb.quad(0.92f, 2.7f, 0.98f, 1.05f, 2.7f, 2.45f, 0.48f, 6.32f, 0.95f, 0.42f, 6.32f, 0.31f,
+                0.86f, 0.92f, 0.94f)
+            mb.triangle(0f, 6.32f, -0.23f, 0.42f, 6.32f, 0.31f, 0f, 9.23f, -0.23f, 1f, 0.4f, 0.1f)
+            mb.triangle(0.42f, 6.32f, 0.31f, 0.48f, 6.32f, 0.95f, 0f, 9.23f, -0.23f, 0.95f, 0.32f, 0.07f)
+            mb.triangle(0f, 1.5f, -0.38f, 0f, 7.5f, -0.38f, 0.87f, 1.43f, -1.6f, 0.97f, 0.93f, 0.81f)
+            mb.triangle(0.87f, 1.43f, -1.6f, 0f, 7.5f, -0.38f, 0.81f, 1.4f, -3.0f, 0.86f, 0.84f, 0.72f)
             mb.triangle(0f, 9.05f, -0.3f, 0f, 9.52f, -0.3f, -0.22f, 9.28f, 0.75f, 0.96f, 0.16f, 0.11f)
+            mb.taper(0f, 0.84f, 0.46f, 0.49f, 0.71f, 1.16f, 0.46f, 0.42f, 0.56f, cream)
+            mb.taper(0f, 1.16f, 0.47f, 0.26f, 0.37f, 1.2f, 0.47f, 0.26f, 0.37f, charcoal)
         } else {
             mb.taper(0f, 0.84f, 0.57f, 0.54f, 1.10f, 1.18f, 0.57f, 0.54f, 1.10f, cream)
             mb.taper(0f, 1.18f, 0.57f, 0.54f, 1.10f, 1.78f, 0.69f, 0.51f, 0.72f, glass, cream)
             mb.taper(0f, 1.78f, 0.69f, 0.58f, 0.78f, 1.89f, 0.69f, 0.58f, 0.78f, cream)
+            mb.taper(0f, 1.89f, 1.15f, 0.04f, 0.04f, 2.67f, 1.15f, 0.03f, 0.03f, charcoal)
+            mb.triangle(0f, 2.66f, 1.15f, 0f, 2.38f, 1.15f, -0.26f, 2.52f, 1.94f, 1f, 0.27f, 0.04f)
             mb.taper(0f, 0.36f, 2.74f, 0.25f, 0.23f, 1.03f, 2.74f, 0.22f, 0.24f, charcoal)
         }
         return mb.build()

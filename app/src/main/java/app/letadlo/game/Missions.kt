@@ -205,6 +205,8 @@ class Missions(
     private val nearStreak = Streak(8f)
     private val machStreak = Streak(30f)
     private val archStreak = Streak(40f)
+    private val waterStreak = Streak(12f)
+    private val waterRun = WaterRun(type)
     /** Oblouk, ke kterému se letí, a strana, na které letadlo je. */
     private var arch: Arch? = null
     private var archSide = 0f
@@ -231,7 +233,8 @@ class Missions(
         stage = Stage.ROUTE; routeDone = 0; stageTimer = 0f
         objective = ""
         clock = 0f
-        for (st in arrayOf(loopStreak, rollStreak, flipStreak, nearStreak, machStreak, archStreak)) { st.last = -1000f; st.n = 0 }
+        waterRun.reset()
+        for (st in arrayOf(loopStreak, rollStreak, flipStreak, nearStreak, machStreak, archStreak, waterStreak)) { st.last = -1000f; st.n = 0 }
         bestMultiplier = 1; trafficPasses = 0; seenMach = 0; arches = 0; arch = null
         bestLandingStars = 0; laps = 0; airlinerFlights = 0; bestLap = 0f; winch = 0f; winchGoal = null
         airSinceTouch = 0f; aglSinceTouch = 0f; landingsJudged = 0; hudTimer = 1f
@@ -264,6 +267,11 @@ class Missions(
         }
         nearCooldown -= dt
         if (!freeFlight) updateLowFlying(dt, f)
+        val metres = waterRun.update(dt, f)
+        if (metres > 0 && clock - waterStreak.last >= 3f) {
+            val base = min(360, 60 + 60 * metres / waterRun.minimum)
+            award((base * repeatFactor(waterStreak)).toInt(), "Nad hladinou · $metres m", false, extend = false, fx = Fx.WHOOSH)
+        }
         updateNearMiss(f)
         updateLandings(f)
         updateAerobatics(f)

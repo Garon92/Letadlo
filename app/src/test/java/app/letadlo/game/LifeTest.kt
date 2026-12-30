@@ -4,6 +4,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.sin
 import kotlin.math.sqrt
 
 class LifeTest {
@@ -67,6 +69,72 @@ class LifeTest {
         repeat(600) { cl.update(dt, World.riverX(rz), rz) }
         assertTrue("lodě na řece (${cl.boats.size})", cl.boats.isNotEmpty())
         for (b in cl.boats) assertTrue(city.groundHeight(b.x, b.z) < 0f)
+    }
+
+    @Test
+    fun boatSteersAlongTheShoreWithoutJumpingOrBeaching() {
+        val w = World(MapType.COUNTRYSIDE)
+        val life = Life(w)
+        val b = Boat(-2200f, 6300f, FlightModel.rad(90f), 6f, false)
+        life.boats.add(b)
+        val initial = b.heading
+        repeat(60 * 30) {
+            val heading = b.heading
+            life.update(dt, -2200f, 6300f)
+            assertTrue(abs(b.heading - heading) <= dt * 0.65f)
+            assertTrue(w.isWater(b.x, b.z))
+            assertTrue(w.isWater(b.x + sin(b.heading) * 3.35f, b.z - cos(b.heading) * 3.35f))
+        }
+        assertTrue("loď doplula ke břehu a otočila se", abs(b.heading - initial) > 1f)
+    }
+
+    @Test
+    fun lowPassPartsTheFlockAtItsActualPositionThenBirdsRegroup() {
+        val w = World(MapType.COUNTRYSIDE)
+        val life = Life(w)
+        val f = FlightModel(w)
+        // Střed kružnice je 140 m od trasy, ptáci jsou přímo před letadlem.
+        val flock = Flock(-2340f, 6800f, 18f, 140f, 0.12f, 2, 1.5f, true,
+            floatArrayOf(0f, 0f, -3f, 0f, 0f, 3f), floatArrayOf(0f, 0f))
+        life.flocks.add(flock)
+        f.placeInAir(-2200f, 500f, 6880f, 0f, 80f)
+        life.update(dt, f.x, f.z, f)
+        assertEquals(0f, flock.scatter, 0f)
+        f.placeInAir(f.x, 10f, f.z, 0f, 80f)
+        life.update(dt, f.x, f.z, f)
+        assertTrue(flock.scatter > 0f)
+        val a = FloatArray(5)
+        val b = FloatArray(5)
+        fun spread(): Float {
+            life.birdPose(flock, 0, a)
+            life.birdPose(flock, 1, b)
+            return b[0] - a[0]
+        }
+        assertEquals(6f, spread(), 0.02f)
+        repeat(30) { life.update(dt, f.x, f.z) }
+        assertTrue(spread() > 18f)
+        assertTrue(a[1] > 20f && b[1] > 20f)
+        repeat(300) { life.update(dt, f.x, f.z) }
+        assertEquals(0f, flock.scatter, 0f)
+        assertTrue(abs(spread()) <= 6.01f)
+    }
+
+    @Test
+    fun lakeOpensWithBothBoatTypesAndGullsOnEachRestart() {
+        val w = World(MapType.COUNTRYSIDE)
+        val life = Life(w)
+        for (type in listOf(AircraftType.SPORT, AircraftType.DRONE)) {
+            life.reset()
+            val f = FlightModel(w, type)
+            f.startFreeFlight()
+            repeat(12) {
+                f.update(dt, 0f, 0f)
+                life.update(dt, f.x, f.z, f)
+            }
+            assertTrue(life.flocks.any { it.gull })
+            assertTrue(life.boats.any { it.sail && it.x > f.x && it.z < f.z })
+            assertTrue(life.boats.any { !it.sail && it.x < f.x && it.z < f.z })
+        }
     }
 
     @Test

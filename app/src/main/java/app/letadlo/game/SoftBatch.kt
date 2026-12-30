@@ -25,6 +25,8 @@ class SoftBatch(private val capacity: Int = 4000) {
         const val SPARK = 3
         /** Záře, která se k obrazu jen přičítá. */
         const val GLOW = 4
+        /** Pěna na vodě, podélná souřadnice sleduje uraženou dráhu. */
+        const val FOAM = 5
 
         private const val FLOATS = 4 * MeshBuilder.STRIDE
     }
@@ -148,11 +150,17 @@ class SoftBatch(private val capacity: Int = 4000) {
         val sy = by - ay
         val sz = bz - az
         val e = edge
-        val near = if (bend != null) across(bend[0], bend[1], bend[2], ax, ay, az, 0) else across(sx, sy, sz, ax, ay, az, 0)
-        val far = if (bend != null) across(bend[3], bend[4], bend[5], bx, by, bz, 3) else across(sx, sy, sz, bx, by, bz, 3)
-        if (!near && !far) return
-        if (!near) for (i in 0..2) e[i] = e[i + 3]
-        if (!far) for (i in 0..2) e[i + 3] = e[i]
+        if (kind == FOAM) {
+            // Stopa leží na hladině i při pohledu z boku.
+            if (!across(sx, 0f, sz, 0f, 1f, 0f, 0)) return
+            for (i in 0..2) e[i + 3] = e[i]
+        } else {
+            val near = if (bend != null) across(bend[0], bend[1], bend[2], ax, ay, az, 0) else across(sx, sy, sz, ax, ay, az, 0)
+            val far = if (bend != null) across(bend[3], bend[4], bend[5], bx, by, bz, 3) else across(sx, sy, sz, bx, by, bz, 3)
+            if (!near && !far) return
+            if (!near) for (i in 0..2) e[i] = e[i + 3]
+            if (!far) for (i in 0..2) e[i + 3] = e[i]
+        }
         // stopa prochází kolem osy pohledu: druhou hranu otočit, ať se pruh nepřekříží
         if (e[0] * e[3] + e[1] * e[4] + e[2] * e[5] < 0f) for (i in 3..5) e[i] = -e[i]
         val d0 = sqrt(ax * ax + ay * ay + az * az)
@@ -160,8 +168,8 @@ class SoftBatch(private val capacity: Int = 4000) {
         // v dálce aspoň kolem jednoho bodu obrazovky, o to průhlednější; u kamery se rozplyne
         val wide0 = max(w0, d0 * pixel)
         val wide1 = max(w1, d1 * pixel)
-        val alpha0 = a0 * sqrt(w0 / wide0) * World.smoothstep(w0 * 0.6f + 0.5f, w0 * 4f + 6f, d0)
-        val alpha1 = a1 * sqrt(w1 / wide1) * World.smoothstep(w1 * 0.6f + 0.5f, w1 * 4f + 6f, d1)
+        val alpha0 = a0 * sqrt(w0 / wide0) * if (kind == FOAM) 1f else World.smoothstep(w0 * 0.6f + 0.5f, w0 * 4f + 6f, d0)
+        val alpha1 = a1 * sqrt(w1 / wide1) * if (kind == FOAM) 1f else World.smoothstep(w1 * 0.6f + 0.5f, w1 * 4f + 6f, d1)
         if (alpha0 < 0.004f && alpha1 < 0.004f) return
         val o = slot(mx * mx + my * my + mz * mz)
         if (o < 0) return

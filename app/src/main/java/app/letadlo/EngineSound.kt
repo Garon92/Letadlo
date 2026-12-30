@@ -4,6 +4,7 @@ import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
 import app.letadlo.game.AircraftType
+import app.letadlo.game.SurfaceRush
 import java.util.Random
 import kotlin.math.PI
 import kotlin.math.min
@@ -25,6 +26,10 @@ class EngineSound(private val type: AircraftType = AircraftType.SPORT) {
 
     /** Rychlost letadla v m/s – určuje otáčky a sílu větru. */
     @Volatile var speed = 0f
+
+    /** Výška podvozku v metrech, mimo let nekonečno. Tříšť má stejnou sílu 0..1 jako ve scéně. */
+    @Volatile var flybyHeight = Float.POSITIVE_INFINITY
+    @Volatile var spray = 0f
 
     /** Motor běží (po havárii zhasne). */
     @Volatile var running = true
@@ -166,6 +171,7 @@ class EngineSound(private val type: AircraftType = AircraftType.SPORT) {
 
         val buf = ShortArray(512)
         val rnd = Random()
+        val surface = SurfaceRush(type)
         val twoPi = 2.0 * PI
         var phase = 0.0
         var chug = 0.0
@@ -250,6 +256,7 @@ class EngineSound(private val type: AircraftType = AircraftType.SPORT) {
                 val prop = !(jet || heli || steamEngine || droneMotors)
                 val targetV = if (!on) 0.0 else if (prop) 0.36 + rel * 0.04 else 0.28 + rel * 0.1
                 val targetWind = Math.pow(rel, 1.2) * 0.16
+                val nearSurface = surface.prepare(if (on) v else 0.0, flybyHeight, spray)
                 for (i in buf.indices) {
                     freq += (targetF - freq) * 0.0003
                     vol += (targetV - vol) * 0.0005
@@ -260,7 +267,8 @@ class EngineSound(private val type: AircraftType = AircraftType.SPORT) {
                     if (chug >= 1.0) chug -= 1.0
                     val w = twoPi * phase
                     // vítr jako pásmový šum ~300–1500 Hz (to telefonní reproduktor zahraje)
-                    windLp += 0.35 * (rnd.nextDouble() - 0.5 - windLp)
+                    val noise = rnd.nextDouble() - 0.5
+                    windLp += 0.35 * (noise - windLp)
                     windHp += 0.085 * (windLp - windHp)
                     val wind = (windLp - windHp) * 2.2
                     var out: Double
@@ -306,6 +314,7 @@ class EngineSound(private val type: AircraftType = AircraftType.SPORT) {
                         out = s * vol
                     }
                     out = out * engineGain + wind * windVol * 0.8
+                    if (nearSurface) out += surface.sample(noise)
                     if (chimeKind != 0) {
                         // znělky: jednoduché tóny s rychle doznívající obálkou
                         val t = chimeT
