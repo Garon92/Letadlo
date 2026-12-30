@@ -43,10 +43,10 @@ class TiltInput(private val activity: Activity) : SensorEventListener, Controls 
     companion object {
         const val DEFAULT_SENSITIVITY = 7
 
-        /** Náklon telefonu (°) pro plnou zatáčku při dané citlivosti. */
-        fun fullRollDeg(sens: Int): Float = 30f - sens.coerceIn(0, 10) * 2.2f
+        private fun referenceDeg(sens: Int) = 30f - sens.coerceIn(0, 10) * 2.2f
 
-        fun fullPitchDeg(sens: Int): Float = fullRollDeg(sens) * 0.85f
+        /** Náklon telefonu (°) pro plnou stabilní zatáčku, zobrazený v nastavení. */
+        fun fullRollDeg(sens: Int) = TiltMath.fullTilt(referenceDeg(sens))
     }
 
     private var gx = 0f
@@ -173,10 +173,10 @@ class TiltInput(private val activity: Activity) : SensorEventListener, Controls 
             }
             return
         }
-        val s = sensitivity
-        roll = TiltMath.shape(tilt.roll, fullRollDeg(s))
+        val reference = referenceDeg(sensitivity)
+        roll = TiltMath.shape(tilt.roll, reference)
         // telefon víc „naležato" než při kalibraci = nos dolů
-        val p = -TiltMath.shape(tilt.pitch, fullPitchDeg(s))
+        val p = -TiltMath.shape(tilt.pitch, reference * .85f)
         pitch = if (invertPitch) -p else p
     }
 

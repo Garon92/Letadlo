@@ -56,7 +56,7 @@ class TiltMath {
     fun calibrate(gx: Float, gy: Float, gz: Float, meanPitch: Float) {
         val g = sqrt(gx * gx + gy * gy + gz * gz).coerceAtLeast(0.1f)
         // Naplocho (třeba na stole) nemá úhel volantu smysl, o natočení by rozhodl půlstupňový sklon desky.
-        val wheel = if (gx == 0f && gy == 0f) 0f else atan2(-gx, gy) * upright(gy, sqrt(gx * gx + gy * gy) / g)
+        val wheel = if (gx == 0f && gy == 0f) 0f else atan2(-gx, gy) * upright(gy / g)
         neutralRest = rollAt(gx, gy, gz, cos(wheel), sin(wheel)).coerceIn(-MAX_REST, MAX_REST)
         // nejvýš ±25°, ať se nedá zkalibrovat do zatáčky
         val kept = wheel.coerceIn(-MAX_WHEEL, MAX_WHEEL)
@@ -73,7 +73,7 @@ class TiltMath {
         val wheel = deg(atan2(-rx, ry))
         val edge = deg(asin((-rx / g).coerceIn(-1f, 1f)))
         // telefon skoro naplocho: úhel volantu je nestabilní, plynule přejít na náklon hrany
-        return edge + (wheel - edge) * upright(ry, sqrt(rx * rx + ry * ry) / g)
+        return edge + (wheel - edge) * upright(ry / g)
     }
 
     private fun pitchAt(gx: Float, gy: Float, gz: Float): Float {
@@ -85,13 +85,14 @@ class TiltMath {
             over = gy < 0f
             fresh = false
         }
-        val k = ((flat / g - 0.25f) / 0.2f).coerceIn(0f, 1f)
+        // Vleže při současné zatáčce nesmí boční náklon rozhodit výškovku
+        // při průchodu přes gy = 0. Při otočení na bok dál drž sklon volantu.
+        val k = maxOf(upright(abs(gy) / g), World.smoothstep(.5f, .8f, abs(gx) / g))
         return deg(atan2(gz, gy + ((if (over) -flat else flat) - gy) * k))
     }
 
     /** 1 = úhel volantu jde změřit, 0 = telefon leží skoro naplocho nebo je horní hranou dolů. */
-    private fun upright(gy: Float, inPlane: Float): Float =
-        if (gy <= 0f) 0f else ((inPlane - 0.25f) / 0.2f).coerceIn(0f, 1f)
+    private fun upright(vertical: Float) = World.smoothstep(.23f, .42f, vertical)
 
     private fun deg(rad: Float) = Math.toDegrees(rad.toDouble()).toFloat()
 
@@ -106,14 +107,33 @@ class TiltMath {
             return 1f - exp(-elapsedNs.coerceAtLeast(0L) / tauNs)
         }
 
-        /** Jemné zamíření a podrovnání v první čtvrtině výchylky, dále původní rozsah včetně akrobacie. */
-        fun shape(deg: Float, full: Float): Float {
+        /** Citlivost mění sklon křivky kolem středu. Na konci necháme víc místa pro utažení zatáčky. */
+        fun fullTilt(reference: Float) = reference + minOf(3.5f, (reference - DEAD_ZONE) * .25f)
+
+        /** Od plné zatáčky k nejrychlejšímu výkrutu, ve stupních telefonu při každé citlivosti. */
+        const val EXTRA_TILT = 13f
+
+        fun shape(deg: Float, reference: Float): Float {
             val a = abs(deg)
             if (a <= DEAD_ZONE) return 0f
-            if (a >= full) return sign(deg) * minOf(a / full, FlightModel.MAX_INPUT)
-            val v = (a - DEAD_ZONE) / (full - DEAD_ZONE)
-            val center = maxOf(0f, 1f - 4f * v)
-            return sign(deg) * v * (0.8f + 0.2f * v) * (1f - center * center)
+            val span = reference - DEAD_ZONE
+            val v = (a - DEAD_ZONE) / span
+            if (v <= .5f) {
+                val center = maxOf(0f, 1f - 4f * v)
+                return sign(deg) * v * (.8f + .2f * v) * (1f - center * center)
+            }
+            val full = fullTilt(reference)
+            if (a >= full) {
+                val over = ((a - full) / EXTRA_TILT).coerceAtMost(1f)
+                return sign(deg) * (1f + (FlightModel.MAX_INPUT - 1f) * over)
+            }
+            // Kubická interpolace naváže v polovině původní hodnotou 0,45 a stejnou
+            // derivací. U nejostřejší stabilní zatáčky klesne citlivost plynule k nule.
+            val start = DEAD_ZONE + .5f * span
+            val t = (a - start) / (full - start)
+            val slope = (full - start) / span
+            val left = 1f - t
+            return sign(deg) * (1f - left * left * (.55f + (1.1f - slope) * t))
         }
     }
 }

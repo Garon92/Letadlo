@@ -47,6 +47,11 @@ class ChaseCamera(type: AircraftType) {
     private val fullBank = FlightModel.rad(type.maxBankDeg)
     private val lead = min(0.29f, FlightModel.rad(type.maxTurnDeg) * 0.235f)
 
+    /** Kolem horizontu sleduje 60 % sklonu. Přes svislici a při přepisu
+     * úhlů po půlce loopingu zůstává směr pohledu v prostoru spojitý. */
+    fun followPitch(pitch: Float, aerobatics: Float): Float =
+        pitch - .2f * sin(2f * pitch) * (1f - aerobatics)
+
     fun turnLead(bank: Float, pitch: Float): Float {
         val turn = (bank / fullBank).coerceIn(-1f, 1f)
         val clear = 1f - World.smoothstep(fullBank, fullBank + 0.5f, abs(bank))

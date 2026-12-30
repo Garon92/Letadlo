@@ -72,6 +72,73 @@ class AerobaticsTest {
     }
 
     @Test
+    fun strongTurnsAndPullsCanBeHeldAtDefaultSensitivity() {
+        for (dir in listOf(-1f, 1f)) {
+            val f = fighter()
+            run(f, 2f, dir * TiltMath.shape(18f, 14.6f), 0f)
+            run(f, 2f, dir * TiltMath.shape(20f, 14.6f), 0f)
+            assertEquals(dir * FlightModel.rad(85f), f.bank, .001f)
+            assertEquals(0, f.rolls)
+            run(f, 2f, -dir * TiltMath.shape(20f, 14.6f), 0f)
+            assertEquals(-dir * FlightModel.rad(85f), f.bank, .001f)
+            assertEquals(0, f.rolls)
+            val g = fighter()
+            run(g, 2f, 0f, dir * TiltMath.shape(17f, 14.6f * .85f))
+            assertEquals(dir * FlightModel.rad(50f), g.pitch, .001f)
+            assertEquals(0, g.loops)
+        }
+    }
+
+    @Test
+    fun onBothAxesRotationBuildsFromZeroToFullSpeed() {
+        val w = World(MapType.COUNTRYSIDE)
+        for (type in AircraftType.entries.filter { it.rollRateDeg > 0f }) {
+            val f = FlightModel(w, type)
+            for (roll in listOf(true, false)) for (dir in listOf(1f, -1f)) {
+                val limit = if (roll) type.maxBankDeg else if (dir > 0f) type.maxPitchUpDeg else type.maxPitchDownDeg
+                val rate = if (roll) type.rollRateDeg else type.loopRateDeg * if (dir > 0f) 1f else .75f
+                val start = FlightModel.rad(dir * limit)
+                val point = FlightRetry.Point().apply {
+                    y = 1200f
+                    speed = type.cruise
+                    if (roll) bank = start else pitch = start
+                }
+                var last = 0f
+                for (i in 0..44) {
+                    f.resumeAt(point)
+                    val stick = dir * (FlightModel.FREE_START + i * .01f)
+                    if (roll) f.update(dt, stick, 0f) else f.update(dt, 0f, stick)
+                    val angle = if (roll) f.bank else f.pitch
+                    val fraction = dir * (angle - start) / (dt * FlightModel.rad(rate))
+                    assertTrue("$type $stick skok $last → $fraction", fraction - last in -.0001f.. .035f)
+                    if (i == 1) assertTrue(fraction in .0001f.. .003f)
+                    last = fraction
+                }
+                assertEquals(1f, last, .0001f)
+            }
+        }
+    }
+
+    @Test
+    fun easingOutOfARollDoesNotSnapBackAtTheThreshold() {
+        val f = fighter()
+        val point = FlightRetry.Point().apply { capture(f) }
+        fun step(angle: Float, input: Float): Float {
+            point.bank = FlightModel.rad(angle)
+            f.resumeAt(point)
+            f.update(dt, input, 0f)
+            return f.bank - point.bank
+        }
+        val edge = FlightModel.FREE_START
+        for (bank in listOf(120f, 179f, -179f, -120f)) {
+            assertTrue(abs(step(bank, edge - .001f)) < FlightModel.rad(.01f))
+            assertTrue(abs(step(bank, edge + .001f)) < FlightModel.rad(.01f))
+        }
+        assertTrue(step(120f, 1f) < FlightModel.rad(-2f))
+        assertEquals(step(84.9f, -1.2f), step(85.1f, -1.2f), FlightModel.rad(.05f))
+    }
+
+    @Test
     fun recoveryFromInvertedFlightDoesNotSnap() {
         val f = fighter()
         run(f, 0.58f, -FlightModel.MAX_INPUT, 0f)

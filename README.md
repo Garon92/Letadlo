@@ -10,6 +10,12 @@ Všech osm strojů i pět map máš k dispozici hned. Leť volně nebo si zkus �
 Potřebuješ Android 8.0 nebo novější, akcelerometr a OpenGL ES 3.0.
 Otevři stažené APK. Pokud se Android zeptá, povol instalaci aplikací z tohoto zdroje.
 
+## Řízení ve verzi 1.4.1
+
+Při výchozí citlivosti můžeš držet plnou zatáčku zhruba od 18° do 21° natočení telefonu.
+Dál se plynule rozbíhá výkrut. Přitažením podobně přejdeš z prudkého stoupání do loopingu.
+Na umělém horizontu ukazuje zlatý lem tečky rezervu před akrobacií.
+
 ## Co je nového ve verzi 1.4
 
 V menu vyber stroj a mapu. Šipkami nahoře přepni místo startu a klepni na **Volný let**.
@@ -50,10 +56,10 @@ paměť při tvorbě terénu.
    Vrtulník nejdřív roztočí rotor a pak vzlétá svisle.
 4. Natáčení telefonu jako volantem (nebo náklon do strany) = zatáčka.
    Horní hrana k sobě = stoupání, od sebe = klesání.
-   **Akrobacie:** když telefon nakloníš za plnou výchylku, letadlo se začne volně točit –
-   do strany výkrut, k sobě looping (od sebe looping dolů). Čím víc za hranu, tím rychleji.
-   Po povolení se samo srovná; z půl loopingu vznikne obrat o 180°. Stíhačka a dron jsou nejobratnější,
-   dopravní letadlo a bombardér to zvládnou jen pomalu, vrtulník a vzducholoď vůbec.
+   Pro výkrut otoč telefon do strany až za zlatý lem, pro looping nakloň horní hranu
+   k sobě nebo od sebe. Čím větší náklon, tím rychlejší rotace. Po povolení se letadlo samo srovná.
+   Z půl loopingu vznikne obrat o 180°. Stíhačka a dron jsou nejobratnější.
+   Dopravní letadlo a bombardér se točí pomalu. Vrtulník, vzducholoď a větroň drží úhel.
 5. **Dvojím ťuknutím** na obrazovku telefon kdykoli znovu zkalibruješ (palce, které jen leží na okraji
    displeje, nic nespustí ani nezablokují). Náklon do strany se měří jako natočení volantu, takže zatáčí
    stejně, ať je telefon zakloněný jakkoli.
@@ -97,7 +103,7 @@ paměť při tvorbě terénu.
 11. U obou konců dráhy svítí **PAPI** – čtyři světla sestupu: 2 bílá a 2 červená = správně, víc červených = moc nízko.
     Ukážou se, když letíš k dráze; brány přistávacího koridoru dopravního letadla leží přesně na téhle ose.
 
-Pod **ozubeným kolečkem** najdeš posuvník **citlivosti náklonu** (ve výchozím nastavení plná zatáčka už při ~15° náklonu telefonu),
+Pod **ozubeným kolečkem** najdeš posuvník **citlivosti náklonu** (ve výchozím nastavení plná zatáčka při ~18° náklonu telefonu),
 volbu **Obrátit výškovku** a vypínače **Zvuku** a **Vibrací**.
 
 ## Hratelnost

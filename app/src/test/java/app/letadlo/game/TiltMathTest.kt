@@ -14,17 +14,50 @@ class TiltMathTest {
     fun fineControlNearCenterKeepsTheWholeRange() {
         assertEquals(0f, TiltMath.shape(1.2f, 14.6f), 0f)
         assertTrue("drobná korekce", TiltMath.shape(2f, 14.6f) in 0.01f..0.025f)
-        for (full in listOf(6.8f, 14.6f, 30f)) {
+        for (s in 0..10) for (axis in listOf(1f, .85f)) {
+            val reference = (30f - 2.2f * s) * axis
+            val full = TiltMath.fullTilt(reference)
             var last = 0f
-            for (i in 0..180) {
-                val a = full * i / 100f
-                val v = TiltMath.shape(a, full)
+            // Krok v procentech citlivosti, i u nejcitlivější výškovky.
+            val step = reference * .01f
+            for (i in 0..(50f / step).toInt()) {
+                val a = i * step
+                val v = TiltMath.shape(a, reference)
                 assertTrue("plynulé ovládání $a°/$full°", v >= last && v - last < 0.02f)
-                assertEquals(-v, TiltMath.shape(-a, full), 0f)
+                assertEquals(-v, TiltMath.shape(-a, reference), 0f)
                 last = v
             }
-            assertEquals(1f, TiltMath.shape(full, full), 0f)
+            assertEquals(1f, TiltMath.shape(full, reference), 0f)
             assertEquals(FlightModel.MAX_INPUT, last, 0f)
+        }
+    }
+
+    @Test
+    fun outerRangeLeavesRoomToTightenAndHoldATurnAtEverySensitivity() {
+        for (s in 0..10) for (axis in listOf(1f, .85f)) {
+            val reference = (30f - 2.2f * s) * axis
+            val full = TiltMath.fullTilt(reference)
+            fun input(angle: Float) = TiltMath.shape(angle, reference)
+            assertEquals(.45f, input(1.2f + (reference - 1.2f) * .5f), .0001f)
+            assertTrue(input(reference) in .89f.. .99f)
+            assertTrue(input(full - .25f) > .99f)
+            assertTrue(input(full + 3f) < FlightModel.FREE_START)
+            assertTrue(input(full + 4f) > FlightModel.FREE_START)
+            assertEquals(FlightModel.MAX_INPUT, input(full + 13.1f), 0f)
+        }
+    }
+
+    @Test
+    fun openingATightTurnWhileHoldingThePhoneFlatDoesNotTriggerALoop() {
+        for (dir in listOf(-1f, 1f)) {
+            calibrate(gravity(dir * 90f))
+            for (side in listOf(-21f, -17f, 17f, 21f)) {
+                for (i in -40..40) {
+                    hold(gravity(dir * 90f + i * .25f, side))
+                    assertEquals(side, m.roll, .1f)
+                    assertEquals(i * .25f, m.pitch, .1f)
+                }
+            }
         }
     }
 

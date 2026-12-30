@@ -75,8 +75,8 @@ class AttitudeView @JvmOverloads constructor(
         canvas.clipPath(clip)
         canvas.rotate(-bankDeg, cx, cy)
         val offset = pitchDeg / 40f * r
-        canvas.drawRect(cx - r * 2, cy - r * 3 + offset, cx + r * 2, cy + offset, sky)
-        canvas.drawRect(cx - r * 2, cy + offset, cx + r * 2, cy + r * 3 + offset, ground)
+        canvas.drawRect(cx - r * 2, cy - r * 3, cx + r * 2, cy + offset, sky)
+        canvas.drawRect(cx - r * 2, cy + offset, cx + r * 2, cy + r * 3, ground)
         canvas.drawLine(cx - r * 2, cy + offset, cx + r * 2, cy + offset, line)
         for (i in -20..20 step 10) {
             if (i == 0) continue
@@ -105,11 +105,18 @@ class AttitudeView @JvmOverloads constructor(
                 canvas.drawCircle(cx, cy, k, inputRing)
                 val ix = c.roll.coerceIn(-FlightModel.MAX_INPUT, FlightModel.MAX_INPUT)
                 val iy = c.pitch.coerceIn(-FlightModel.MAX_INPUT, FlightModel.MAX_INPUT)
-                val over = aerobatic && (abs(ix) > FlightModel.FREE_START || abs(iy) > FlightModel.FREE_START)
+                val deflection = maxOf(abs(ix), abs(iy))
+                val over = aerobatic && deflection > FlightModel.FREE_START
                 // Při souběžném výkrutu a loopingu zůstane tečka uvnitř obroučky.
                 val scale = k * 1.7f / maxOf(1.7f, kotlin.math.sqrt(ix * ix + iy * iy))
                 val x = cx + ix * scale
                 val y = cy - iy * scale
+                // Zlatý lem ukazuje rezervu, oranžová tečka samotnou rotaci.
+                val margin = if (aerobatic) ((deflection - 1f) / (FlightModel.FREE_START - 1f)).coerceIn(0f, 1f) else 0f
+                if (margin > 0f) {
+                    inputDot.color = Color.argb((235 * margin).toInt(), 255, 202, 67)
+                    canvas.drawCircle(x, y, (4.1f + 1.8f * margin) * dp, inputDot)
+                }
                 inputDot.color = rim.color
                 canvas.drawCircle(x, y, 4.1f * dp, inputDot)
                 inputDot.color = if (over) Color.rgb(255, 150, 40) else Color.rgb(116, 222, 255)

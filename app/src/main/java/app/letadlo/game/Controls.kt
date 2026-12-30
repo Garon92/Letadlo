@@ -1,6 +1,6 @@
 package app.letadlo.game
 
-/** Zdroj ovládání: obě hodnoty v rozsahu -1..1. */
+/** Zdroj ovládání: do ±1 drží úhel, za touto mezí je rezerva a akrobacie do ±MAX_INPUT. */
 interface Controls {
     /** Kladné = zatáčka doprava. */
     val roll: Float

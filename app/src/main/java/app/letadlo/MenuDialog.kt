@@ -93,7 +93,7 @@ internal class MenuDialog(private val activity: Activity) : Dialog(activity, and
         heading("Ovládání telefonu")
         line("Při odpočtu drž telefon na šířku v klidu. Novou polohu pro rovný let nastavíš dvojím klepnutím na obrazovku.")
         line("Zatáčej jako volantem. " + pitchHelp(Records.invertPitch(context)))
-        line("Za plnou výchylkou začne výkrut nebo looping. Tečka na umělém horizontu zoranžoví.")
+        line("Při plné výchylce se kolem tečky objeví zlatý lem. Nakloň telefon ještě o kousek dál a tečka zoranžoví. Začíná výkrut nebo looping.")
         heading("Během letu")
         line("Šipka vede k cíli. Ve volném letu značka dráhy na okraji mapy ukazuje směr k letišti. Klepnutím na mapu změníš přiblížení.")
         line("Tažením přes scénu si stroj zvenku prohlédneš ze všech stran. Po puštění se kamera sama vrátí. Vpravo dole přepneš pohled a počasí. Podržením tlačítka pohledu zapneš filmový průlet.")

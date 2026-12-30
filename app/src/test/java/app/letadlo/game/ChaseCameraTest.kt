@@ -25,6 +25,21 @@ class ChaseCameraTest {
     }
 
     @Test
+    fun lettingGoPastVerticalKeepsTheSameViewDirection() {
+        val camera = ChaseCamera(AircraftType.FIGHTER)
+        for (angle in listOf(90f, 91f, 125f, 179f, 180f)) for (dir in listOf(-1f, 1f)) {
+            val pitch = dir * FlightModel.rad(angle)
+            for (blend in listOf(0f, .35f, .8f, 1f)) {
+                val before = camera.followPitch(pitch, blend)
+                val after = camera.followPitch(dir * PI.toFloat() - pitch, blend)
+                // Po srovnání letový model současně obrátí kurz o 180°.
+                assertEquals(sin(before), sin(after), .00001f)
+                assertEquals(cos(before), -cos(after), .00001f)
+            }
+        }
+    }
+
+    @Test
     fun fieldOfViewRespondsToSpeedAndHeightAndLetsThePlayerLookAround() {
         val world = World(MapType.COUNTRYSIDE)
         for (type in AircraftType.entries) {

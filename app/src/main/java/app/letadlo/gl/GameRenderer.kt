@@ -1224,16 +1224,11 @@ class GameRenderer(
             v4b[0] = 0f; v4b[1] = 1f; v4b[2] = 0f; v4b[3] = 0f
             Matrix.multiplyMV(v4, 0, model2, 0, v4b, 0)
             bodyUp[0] = v4[0]; bodyUp[1] = v4[1]; bodyUp[2] = v4[2]
-            val cpf = cos(f.pitch)
-            val fx = hx * cpf
-            val fy = sin(f.pitch)
-            val fz = hz * cpf
-            // běžně jen zmírněný sklon (kamera nezajíždí pod letadlo), v akrobacii plný směr nosu
-            var cfx = hx * cos(f.pitch * 0.6f) + (fx - hx * cos(f.pitch * 0.6f)) * aeroCam
-            var cfy = sin(f.pitch * 0.6f) + (fy - sin(f.pitch * 0.6f)) * aeroCam
-            var cfz = hz * cos(f.pitch * 0.6f) + (fz - hz * cos(f.pitch * 0.6f)) * aeroCam
-            val cl = sqrt(cfx * cfx + cfy * cfy + cfz * cfz).coerceAtLeast(1e-3f)
-            cfx /= cl; cfy /= cl; cfz /= cl
+            val viewPitch = chase.followPitch(f.pitch, aeroCam)
+            val horizontal = cos(viewPitch)
+            val cfx = hx * horizontal
+            val cfy = sin(viewPitch)
+            val cfz = hz * horizontal
             var ux = bodyUp[0] * aeroCam
             var uy = 1f + (bodyUp[1] - 1f) * aeroCam
             var uz = bodyUp[2] * aeroCam
