@@ -601,13 +601,13 @@ class GameActivity : Activity(), GameRenderer.Listener {
         findViewById<TextView>(R.id.tutorialTitle).text = aircraft.title
         findViewById<ImageView>(R.id.tutorialImage).setImageResource(aircraft.image)
         val tip = when (aircraft) {
-            AircraftType.SPORT -> "Čím níž letíš, tím víc bodů získáš. Tlačítkem vlevo zapneš kouř. Větším náklonem uděláš výkrut nebo looping."
+            AircraftType.SPORT -> "Když kruh zezelená, míříš dovnitř. Tlačítkem vlevo spustíš kouř. Větším náklonem uděláš výkrut nebo looping."
             AircraftType.FIGHTER -> "V údolích a ulicích hledej balony a pozemní cíle. Tlačítko vlevo spustí palbu. Nad 1 225 km/h překonáš rychlost zvuku."
             AircraftType.AIRLINER -> "Sleduj přistávací koridor. Dvě bílá a dvě červená světla u dráhy značí správný sestup. Za měkké přistání získáš hvězdy."
             AircraftType.HELICOPTER -> "V zeleném kruhu na chvíli zastav ve vzduchu. Naviják zraněného vytáhne a u nemocnice ho zase spustí."
             AircraftType.BOMBER -> "Zelený kruh značí místo dopadu. Tlačítkem pohledu vpravo dole se podíváš i přímo pod letadlo."
             AircraftType.AIRSHIP -> "Ozubená kola doplní páru. Podržením tlačítka páry zrychlíš. Dávej pozor na pirátské vzducholodě."
-            AircraftType.DRONE -> "Za každých deset bran se měří čas úseku. Tlačítkem vlevo uděláš salto. Dron zatáčí velmi rychle."
+            AircraftType.DRONE -> "Když brána zezelená, míříš dovnitř. Měří se čas na deset bran. Tlačítkem vlevo uděláš salto."
         }
         findViewById<TextView>(R.id.tutorialText).text =
             "${aircraft.mission} Šipka ukazuje k cíli.\n\n$tip"
@@ -1038,6 +1038,7 @@ class GameActivity : Activity(), GameRenderer.Listener {
             hudCombo.progress = (s.comboFraction * 100f).toInt()
             hudObjective.updateText(s.objective)
             hudObjective.visibility = if (s.objective.isEmpty()) View.GONE else View.VISIBLE
+            if (!s.lowFlying && hudLow.visibility == View.VISIBLE) hudLow.updateText("▼ NÍZKÝ LET")
             hudLow.visibility = if (s.lowFlying && overlay == Overlay.NONE && !s.pullUp) View.VISIBLE else View.INVISIBLE
         }
         if (s.popups.isNotEmpty()) showPopups(s.popups)
@@ -1079,7 +1080,7 @@ class GameActivity : Activity(), GameRenderer.Listener {
                     aircraft.airship -> "Sbírej kola. Podržením páry zrychlíš."
                     aircraft.drone -> "Proleť branami. Tlačítkem vlevo uděláš salto."
                     aircraft.helicopter -> "Chceš stoupat? Nakloň telefon $lift."
-                    aircraft == AircraftType.SPORT -> "Tlačítkem vlevo zapneš akrobatický kouř."
+                    aircraft == AircraftType.SPORT -> "Zelený kruh znamená, že míříš dovnitř."
                     else -> "Pro zatáčku natoč telefon jako volant."
                 }
             else -> null
@@ -1106,7 +1107,14 @@ class GameActivity : Activity(), GameRenderer.Listener {
     /** Vyskakující body – poslední dvě hlášky, po chvíli zmizí. K úspěchům zvuk a krátké zavibrování. */
     private fun showPopups(list: List<Popup>) {
         var fx = Fx.NONE
+        var hasPopup = false
         for (p in list) {
+            if (p.fx == Fx.LOW) {
+                // Pravidelná odměna v letu nemá překrývat cíl ani znovu rozsvítit předchozí kombo.
+                if (hudLow.visibility == View.VISIBLE) hudLow.updateText("▼ NÍZKÝ LET  +${points(p.points)}")
+                continue
+            }
+            hasPopup = true
             recentPopups.add(p.text)
             // důležitější hláška má přednost (milník komba > velký úspěch > drobný > průlet > nezdar)
             fx = when {
@@ -1119,6 +1127,7 @@ class GameActivity : Activity(), GameRenderer.Listener {
             }
             if (p.fx == Fx.WHOOSH) sound?.whoosh()
         }
+        if (!hasPopup) return
         when (fx) {
             Fx.COMBO -> {
                 sound?.chime(EngineSound.CHIME_BIG)

@@ -23,6 +23,7 @@ import app.letadlo.game.GoalKind
 import app.letadlo.game.Missions
 import app.letadlo.game.Noise
 import app.letadlo.game.TargetStyle
+import app.letadlo.game.CourseLine
 import app.letadlo.game.CourseMeshes
 import app.letadlo.game.Controls
 import app.letadlo.game.CrashReason
@@ -2372,7 +2373,10 @@ class GameRenderer(
             when (g.kind) {
                 GoalKind.RING -> {
                     ringModel(g, if (g.preview) 1f else pulse)
-                    if (g.preview) p.set("uTint", 0.4f, 0.9f, 1f, 0.4f) else p.set("uTint", 1f, 0.8f, 0.15f, 0.9f)
+                    if (g.preview) p.set("uTint", 0.4f, 0.9f, 1f, 0.4f) else {
+                        val aim = CourseLine.aim(g, flight)
+                        p.set("uTint", 1f - 0.81f * aim, 0.8f + 0.2f * aim, 0.15f + 0.43f * aim, 0.94f)
+                    }
                 }
                 GoalKind.PICKUP, GoalKind.DROPOFF -> {
                     flatRingModel(g.x, g.y + 0.6f, g.z, g.radius * pulse)
@@ -2380,7 +2384,10 @@ class GameRenderer(
                 }
                 GoalKind.GATE -> {
                     ringModel(g, 1f)
-                    if (g.preview) p.set("uTint", 0.3f, 0.9f, 1f, 0.5f) else p.set("uTint", 1f, 0.25f, 0.85f, 0.75f + 0.2f * sin(time * 8f))
+                    if (g.preview) p.set("uTint", 0.3f, 0.9f, 1f, 0.5f) else {
+                        val aim = CourseLine.aim(g, flight)
+                        p.set("uTint", 1f - 0.81f * aim, 0.25f + 0.75f * aim, 0.85f - 0.27f * aim, 0.87f + 0.1f * sin(time * 8f))
+                    }
                     p.setMatrix("uModel", model)
                     gateMesh.draw()
                     continue
