@@ -29,6 +29,7 @@ private fun mapStartName(map: MapType, aircraft: AircraftType, alternate: Boolea
     MapType.CANYONS -> when {
         !alternate -> "Skalní oblouky"
         aircraft == AircraftType.SPORT -> "Let ve dvojici"
+        aircraft == AircraftType.FIGHTER -> "V letce"
         aircraft == AircraftType.AIRLINER -> "Na přistání"
         else -> "Nad kaňonem"
     }

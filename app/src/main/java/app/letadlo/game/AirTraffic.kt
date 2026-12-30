@@ -71,12 +71,16 @@ class AirTraffic(private val world: World, seed: Long = 23L) {
         despawn = spawnMax + 2300f
     }
 
-    val planes = Array(TYPES.size) { AiPlane(TYPES[it]) }
+    var planes = Array(TYPES.size) { AiPlane(TYPES[it]) }
+        private set
+    internal var team: DisplayTeam? = null
+        private set
+    internal fun inFormation(p: AiPlane): Boolean = p === partner || team?.contains(p) == true
     var flyby: TrafficPass? = null
         private set
     private var formation: Formation? = null
     val partner: AiPlane? get() = formation?.plane
-    val formationSeconds: Float get() = formation?.seconds ?: 0f
+    val formationSeconds: Float get() = team?.seconds ?: formation?.seconds ?: 0f
     private val rnd = Random(seed)
     private var spawnTimer = 1.5f
     private var lastFx = Float.NaN
@@ -86,6 +90,7 @@ class AirTraffic(private val world: World, seed: Long = 23L) {
     fun reset() {
         flyby = null
         formation = null
+        team = null
         for (p in planes) {
             p.active = false
             p.closeThisFrame = false
@@ -102,6 +107,15 @@ class AirTraffic(private val world: World, seed: Long = 23L) {
         formation = Formation(sport, f)
     }
 
+    /** Místa navíc patří pouze letce. Obvyklý provoz dál používá původních pět. */
+    internal fun startTeam(f: FlightModel) {
+        if (world.map != MapType.CANYONS || f.type != AircraftType.FIGHTER ||
+            f.phase != FlightPhase.AIRBORNE || f.y < Canyon.CLEAR || f.airTime > 0f) return
+        val n = TYPES.size
+        if (planes.size == n) planes += Array(3) { AiPlane(AircraftType.FIGHTER) }
+        team = DisplayTeam(planes[n], planes[n + 1], planes[n + 2], f)
+    }
+
     fun activeCount(): Int = planes.count { it.active }
 
     fun update(dt: Float, f: FlightModel) {
@@ -113,11 +127,15 @@ class AirTraffic(private val world: World, seed: Long = 23L) {
         lastFx = f.x
         lastFy = f.y
         lastFz = f.z
+        val jets = team
+        jets?.step(dt, f)
         for (p in planes) {
             if (!p.active) continue
-            p.px = p.x; p.py = p.y; p.pz = p.z
-            val pair = formation
-            if (pair != null && p === pair.plane) pair.step(dt, f) else step(p, dt)
+            if (jets == null || p !in jets) {
+                p.px = p.x; p.py = p.y; p.pz = p.z
+                val pair = formation
+                if (pair != null && p === pair.plane) pair.step(dt, f) else step(p, dt)
+            }
             val dx = p.x - f.x
             val dz = p.z - f.z
             if (dx * dx + dz * dz > despawn * despawn) {
@@ -129,9 +147,9 @@ class AirTraffic(private val world: World, seed: Long = 23L) {
         if (spawnTimer <= 0f) {
             spawnTimer = 4f + rnd.nextFloat() * 7f
             // náhodné volné místo, ať se druhy letadel střídají
-            val start = rnd.nextInt(planes.size)
-            for (i in planes.indices) {
-                val p = planes[(start + i) % planes.size]
+            val start = rnd.nextInt(TYPES.size)
+            for (i in TYPES.indices) {
+                val p = planes[(start + i) % TYPES.size]
                 if (!p.active) {
                     spawn(p, f)
                     break
@@ -164,7 +182,7 @@ class AirTraffic(private val world: World, seed: Long = 23L) {
                 if (!p.closeThisFrame) continue
 
                 val len = sqrt(length2)
-                if (!p.passed && p !== partner && len >= 30f * dt) {
+                if (!p.passed && !inFormation(p) && len >= 30f * dt) {
                     // Pro zvuk použij kolmici k celé trajektorii i při přibližování.
                     val x = r0x + ddx * at
                     val y = r0y + ddy * at

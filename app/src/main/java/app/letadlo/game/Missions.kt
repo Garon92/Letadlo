@@ -610,7 +610,7 @@ class Missions(
             formationAnnounced = true
         }
         for (p in traffic.planes) {
-            if (!p.active || p === traffic.partner) continue
+            if (!p.active || traffic.inFormation(p)) continue
             val d = traffic.distanceTo(p, f)
             if (!p.passed && (p.closeThisFrame || d < AirTraffic.NEAR_PASS)) {
                 p.passed = true

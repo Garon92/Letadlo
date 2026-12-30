@@ -1260,7 +1260,11 @@ class GameActivity : Activity(), GameRenderer.Listener {
             s.brake && s.speedKmh > 8 -> "Brzdění"
             s.partnerHeight != null -> {
                 val dy = s.partnerHeight - s.altitude
-                when {
+                if (aircraft == AircraftType.FIGHTER) when {
+                    dy > 9 -> "Mezi stopy · lehce přitáhni o $dy m"
+                    dy < -9 -> "Mezi stopy · klesni o ${-dy} m"
+                    else -> "Srovnej náklon a drž se mezi stopami."
+                } else when {
                     dy > 8 -> "Modrá stopa · stoupej o $dy m"
                     dy < -8 -> "Modrá stopa · klesni o ${-dy} m"
                     else -> "Drž výšku a leť podél modré stopy."

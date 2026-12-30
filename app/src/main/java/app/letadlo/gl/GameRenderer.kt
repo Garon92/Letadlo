@@ -11,6 +11,7 @@ import app.letadlo.game.Touchdown
 import app.letadlo.game.ApproachCue
 import app.letadlo.game.Avenues
 import app.letadlo.game.AirTraffic
+import app.letadlo.game.AiPlane
 import app.letadlo.game.TrafficPass
 import app.letadlo.game.AircraftMeshes
 import app.letadlo.game.ChaseCamera
@@ -199,7 +200,19 @@ class GameRenderer(
 
     /** Cizí letadla na obloze (rodí se až za mlhou). */
     private val pairFlight = freeFlight && alternate && map == MapType.CANYONS && aircraft == AircraftType.SPORT
-    val traffic = AirTraffic(world).apply { if (pairFlight) startPair(flight) }
+    private val fighter = aircraft == AircraftType.FIGHTER
+    private val teamFlight = freeFlight && alternate && map == MapType.CANYONS && fighter
+    val traffic = AirTraffic(world).apply {
+        if (pairFlight) startPair(flight)
+        if (teamFlight) startTeam(flight)
+    }
+    private val teamSmoke = traffic.team?.let {
+        arrayOf(
+            PartnerSmoke(it.left, floatArrayOf(1f, .055f, .08f)),
+            PartnerSmoke(it.lead, WHITE),
+            PartnerSmoke(it.right, floatArrayOf(.035f, .38f, 1f)),
+        )
+    }
     private val partnerSmoke = traffic.partner?.let { PartnerSmoke(it) }
 
     /** Denní doba: 0 den, 1 západ slunce, 2 noc (měsíc, hvězdy, rozsvícená okna). */
@@ -240,7 +253,6 @@ class GameRenderer(
     private var fogEndTarget = fogEnd
     private val chunks = ChunkManager(world, radius).apply { prepareStart(flight.x, flight.z) }
 
-    private val fighter = aircraft == AircraftType.FIGHTER
     private val terrainHorizon = Horizon(fighter)
     private val far = FarTerrain(world).apply { range = terrainHorizon.range }
 
@@ -547,6 +559,10 @@ class GameRenderer(
         smokeDist = 0f
         pullUp = false
         traffic.reset()
+        if (teamFlight && !restored) {
+            traffic.startTeam(flight)
+            teamSmoke?.forEach { it.reset(it.plane) }
+        }
         // Před odletem dvojice nech partnera přiletět znovu z bezpečného odstupu.
         if (pairFlight && flight.airTime < 30f) {
             traffic.startPair(flight)
@@ -753,7 +769,8 @@ class GameRenderer(
         if (running) {
             val calibrating = controls.calibrating
             val roll = if (calibrating) 0f else controls.roll
-            val pitch = if (calibrating) 0f else controls.pitch
+            val stick = if (calibrating) 0f else controls.pitch
+            val pitch = traffic.team?.trim(flight, roll, stick) ?: stick
             val sub = 3
             for (i in 0 until sub) flight.update(dt / sub, roll, pitch)
             if (carrierRig != null) {
@@ -944,7 +961,11 @@ class GameRenderer(
                     cannonReady = cannonReady,
                     roofHint = missions.landingPad?.hint(flight),
                     roofClearance = missions.landingPad?.clearance?.takeIf { it >= 0 } ?: flight.roofClearance(),
-                    partnerHeight = if (flight.airTime < 7f) traffic.partner?.y?.toInt() else null,
+                    partnerHeight = when {
+                        traffic.team != null && flight.airTime < 10f && traffic.formationSeconds < 1.5f -> traffic.team?.left?.y?.toInt()
+                        flight.airTime < 7f -> traffic.partner?.y?.toInt()
+                        else -> null
+                    },
                     popups = ArrayList(missions.popups).also { missions.popups.clear() },
                     markers = mapMarkers(),
                     steam = if (aircraft.airship) flight.steam else -1f,
@@ -1035,6 +1056,14 @@ class GameRenderer(
 
     private fun displayBank(): Float =
         if (abs(flight.pitch) <= (PI / 2).toFloat()) flight.bank else FlightModel.wrapPi(flight.bank + PI.toFloat())
+
+    private fun trafficModel(out: FloatArray, ap: AiPlane) {
+        Matrix.setIdentityM(out, 0)
+        Matrix.translateM(out, 0, ap.x, ap.y, ap.z)
+        Matrix.rotateM(out, 0, -deg(ap.heading), 0f, 1f, 0f)
+        Matrix.rotateM(out, 0, deg(ap.pitch), 1f, 0f, 0f)
+        Matrix.rotateM(out, 0, -deg(ap.bank), 0f, 0f, 1f)
+    }
 
     private fun planeModel(out: FloatArray) = bodyModel(out, droneLean(), 0f, 0f, 0f)
 
@@ -1186,7 +1215,11 @@ class GameRenderer(
             // Nad obalem vzducholodi ponechat prostor pro piráta, výstřel i předstih.
             val gunnery = if (aircraft.airship && !freeFlight)
                 World.smoothstep(4f, 27f, f.altitudeAgl) * (1f - chase.focus) else 0f
-            val lift = back * (chase.lift + intro * 0.05f - skim * 0.05f + high * 0.16f +
+            // Nech nad letkou prostor pro bílou stopu a odlet vedoucího stroje.
+            val display = if (traffic.team != null)
+                (1f - World.smoothstep(18f, 22f, f.airTime)) * (1f - chase.focus) * (1f - aeroCam) *
+                    (1f - World.smoothstep(.22f, .8f, abs(f.bank))) else 0f
+            val lift = back * (chase.lift - display * .087f + intro * 0.05f - skim * 0.05f + high * 0.16f +
                 runway * 0.18f + bombing * .245f + gunnery * .085f)
             tx = f.x - cfx * back + ux * lift
             ty = f.y - cfy * back + uy * lift
@@ -1526,6 +1559,10 @@ class GameRenderer(
 
     /** Akrobatická stopa kouře – kousek za každých pár metrů letu. */
     private fun updateSmoke(dt: Float) {
+        val team = traffic.team
+        if (team != null && teamSmoke != null) {
+            for (trail in teamSmoke) trail.update(trail.plane, dt, team.smokeOn && trail.plane.active)
+        }
         if (aircraft != AircraftType.SPORT) return
         traffic.partner?.let { partnerSmoke?.update(it, dt) }
         for (a in smoke) for (i in 0 until smokeN) a[i * 4 + 3] += dt
@@ -1650,9 +1687,25 @@ class GameRenderer(
         if (partnerSmoke != null && partner != null && near(partner.x, partner.y, partner.z, 1700f)) {
             Matrix.setIdentityM(model2, 0)
             softTrail(
-                partnerSmoke.points, 4, PartnerSmoke.N, partnerSmoke.head, PartnerSmoke.LIFE, 0.6f, 3.1f, 0.94f,
+                partnerSmoke.points, 4, PartnerSmoke.N, partnerSmoke.head, partnerSmoke.life, 0.6f, 3.1f, 0.94f,
                 partnerSmoke.color, 0.57f, 0.5f, partnerSmoke.tip,
             )
+        }
+        for (jet in traffic.planes) {
+            if (jet.type != AircraftType.FIGHTER || !jet.active || !near(jet.x, jet.y, jet.z, 900f, 13f)) continue
+            trafficModel(model2, jet)
+            effects.afterburner(model2, jet.speed / jet.type.maxSpeed, time)
+        }
+        val team = traffic.team
+        if (team != null && teamSmoke != null) {
+            Matrix.setIdentityM(model2, 0)
+            for (trail in teamSmoke) {
+                if (trail.remaining <= 0f) continue
+                softTrail(
+                    trail.points, 4, PartnerSmoke.N, trail.head, trail.life, .76f, 4.2f, .92f,
+                    trail.color, 0f, .22f, if (team.smokeOn && trail.plane.active) trail.tip else null,
+                )
+            }
         }
         if (tod == 1 || tod == 2) world.light?.let { light ->
             if (near(light.x, light.lampY, light.z, curFogEnd, 28f)) {
@@ -2354,11 +2407,7 @@ class GameRenderer(
         for (ap in traffic.planes) {
             if (!ap.active || !near(ap.x, ap.y, ap.z, fogEnd + 400f, 40f)) continue
             val mesh = fleet[ap.type] ?: continue
-            Matrix.setIdentityM(model, 0)
-            Matrix.translateM(model, 0, ap.x, ap.y, ap.z)
-            Matrix.rotateM(model, 0, -deg(ap.heading), 0f, 1f, 0f)
-            Matrix.rotateM(model, 0, deg(ap.pitch), 1f, 0f, 0f)
-            Matrix.rotateM(model, 0, -deg(ap.bank), 0f, 0f, 1f)
+            trafficModel(model, ap)
             mesh.draw(p, model, ap.propeller, 0f)
         }
         p.setMatrix("uModel", identity)
