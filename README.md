@@ -10,6 +10,14 @@ Všech osm strojů i pět map máš k dispozici hned. Leť volně nebo si zkus �
 Potřebuješ Android 8.0 nebo novější, akcelerometr a OpenGL ES 3.0.
 Otevři stažené APK. Pokud se Android zeptá, povol instalaci aplikací z tohoto zdroje.
 
+## Létání podle obrázků ve verzi 1.4.4
+
+- **Žlutý trojúhelník ▶** v menu tě vezme rovnou do vzduchu. V pauze pokračuješ stejným tlačítkem.
+- **Kulatá šipka s trojúhelníkem** spustí nový let se stejným strojem na stejném místě.
+  Po nehodě je vždy žlutá. Modré **⏪** vrátí posledních pár sekund, pokud je kam se vrátit.
+- **Domeček vpravo** tě z pauzy, návodu i konce letu vrátí rovnou k výběru letadla.
+- **Letadlo nad dráhou** spustí let s úkoly. Při vzletu ti pohyblivý obrázek ukáže, jak naklonit telefon.
+
 ## Výkruty a Kaňony ve verzi 1.4.3
 
 Při plném náklonu telefonu trvá plynulý výkrut stíhačky zhruba **2,4 s** a sportovního letadla
@@ -98,8 +106,9 @@ paměť při tvorbě terénu.
    Pauza se zapne i tlačítkem zpět a sama, když odejdeš z aplikace (hovor, oznámení); po návratu je zase odpočet.
    Tažení od okraje displeje za letu otáčí kamerou, systémové gesto Zpět tam proto neplatí.
    Ve volném letu značka dráhy na okraji mapy ukazuje směr k letišti.
-   V pauze se můžeš vrátit **do menu** nebo začít **znovu**. Ve volném letu stačí jedno klepnutí.
-   Rozehranou misi s body ukončíš až druhým klepnutím. Doladit můžeš i **citlivost** a **obrácenou výškovku**.
+   V pauze stačí k návratu **do menu** nebo k novému letu jedno klepnutí. Dosažené rekordy se uloží.
+   Pod ozubeným kolečkem můžeš doladit **citlivost** a **obrácenou výškovku**.
+   Tlačítko Zpět zavře otevřené nastavení, ze samotné pauzy pokračuješ v letu.
    Tlačítka hlasitosti ovládají zvuk hry. Tlačítka na konci letu reagují až po chvilce, ať je omylem nezmáčkneš.
 7. **Sportovní letadlo** má vlevo tlačítko kouře (zapnuté svítí) – za křídly a ocasem táhne červenou, bílou
    a modrou stopu, takže je na obloze vidět každý looping a výkrut. Při hašení z moře tlačítko ovládá shoz vody.
@@ -158,7 +167,7 @@ A každé letadlo má vlastní úkol (zářící značky ukazují cíle přes ce
 | ⚙️ Vzducholoď | řetězy zlatých ozubených kol (doplňují páru), pirátské vzducholodě sestřelované dělem po oblouku |
 | 🎥 FPV dron | závod neonovými branami nízko v ulicích, mezi stromy a v údolích; úseky po 10 branách na čas (s **rekordem úseku** pro každou mapu), salta za body |
 
-Do menu se vrátíš přes **⏸ pauzu** (nebo tlačítkem zpět). V menu je u každé mapy rekord pro vybrané letadlo
+Do menu se vrátíš přes **⏸ pauzu a domeček**. V menu je u každé mapy rekord pro vybrané letadlo
 a **medaile** 🥉🥈🥇 – každé letadlo má vlastní hranice (dopravní let trvá minuty, dron sbírá body po vteřinách).
 Po letu je vidět i nejvyšší rychlost, nejvyšší kombo a kolik bodů chybí do další medaile.
 Pod **pohárem** v menu jsou **statistiky** (počet letů, čas ve vzduchu, kilometry, kruhy, záchrany…) a **13 úspěchů**

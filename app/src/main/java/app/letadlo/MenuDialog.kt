@@ -100,7 +100,9 @@ internal class MenuDialog(private val activity: Activity) : Dialog(activity, and
         heading("Během letu")
         line("Šipka vede k cíli. Ve volném letu značka dráhy na okraji mapy ukazuje směr k letišti. Klepnutím na mapu změníš přiblížení.")
         line("Tažením přes scénu si stroj zvenku prohlédneš ze všech stran. Po puštění se kamera sama vrátí. Vpravo dole přepneš pohled a počasí. Podržením tlačítka pohledu zapneš filmový průlet.")
-        line("Pauzu otevřeš nahoře u mapy nebo tlačítkem Zpět. V pauze můžeš upravit citlivost nebo zvolit Volnou kameru. V ní tažením změníš úhel, dvěma prsty přiblížení a klepnutím se vrátíš do pauzy.")
+        line("Pauzu otevřeš nahoře u mapy nebo tlačítkem Zpět. Trojúhelníkem pokračuješ, kulatou šipkou začneš znovu a domečkem se vrátíš do menu. Pod ozubeným kolečkem upravíš citlivost.")
+        line("Ve Volné kameře tažením změníš úhel, dvěma prsty přiblížení a klepnutím se vrátíš do pauzy.")
+        line("Po nehodě spustí žlutá šipka nový let. Když ve volném letu uvidíš dvě šipky doleva, můžeš se vrátit pár sekund před náraz.")
         heading("Úkoly")
         for (type in AircraftType.entries) line("${type.title}  ·  ${type.mission}")
         content.addView(Button(context, null, 0, R.style.Action_Primary).apply {

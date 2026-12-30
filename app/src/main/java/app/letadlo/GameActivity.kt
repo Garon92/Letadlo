@@ -76,11 +76,8 @@ class GameActivity : Activity(), GameRenderer.Listener {
     /** První snímek už je na obrazovce; odpočet může čekat, než se objeví. */
     private var firstFrame = false
     private var pendingCountdown = false
-    private lateinit var btnPauseRestart: Button
-    private lateinit var btnPauseMenu: Button
-    /** Tlačítko čekající na potvrzení druhým ťuknutím. */
-    private var confirming: Button? = null
-    private val resetConfirm = Runnable { clearConfirm() }
+    private lateinit var pauseSettings: View
+    private lateinit var btnPauseSettings: ImageView
     private var hintFlash = ""
     private var hintFlashUntil = 0L
     // vlastní rozpoznávání ťuknutí (po prstech)
@@ -137,7 +134,10 @@ class GameActivity : Activity(), GameRenderer.Listener {
     private lateinit var hudLow: TextView
     private lateinit var hudPopup: TextView
     private var steamBar: ProgressBar? = null
+    private enum class HintIcon { LIFT, TURN, BRAKE, REPLAY }
     private lateinit var hint: TextView
+    private var hintIcon: HintIcon? = null
+    private val takeoffCue by lazy { TakeoffCue(this) }
     private lateinit var attitude: AttitudeView
     private lateinit var countdownBox: View
     private lateinit var countdown: TextView
@@ -236,6 +236,8 @@ class GameActivity : Activity(), GameRenderer.Listener {
             view.setTextSize(TypedValue.COMPLEX_UNIT_PX, minOf(view.textSize, limit * resources.displayMetrics.density))
         }
         pausePanel = findViewById(R.id.pausePanel)
+        pauseSettings = findViewById(R.id.pauseSettings)
+        btnPauseSettings = findViewById(R.id.btnPauseSettings)
         pauseInfo = findViewById(R.id.pauseInfo)
         tutorialPanel = findViewById(R.id.tutorialPanel)
         crashPanel = findViewById(R.id.crashPanel)
@@ -353,7 +355,6 @@ class GameActivity : Activity(), GameRenderer.Listener {
         freeCamera.setOnClickListener { closeFreeCamera() }
         findViewById<Button>(R.id.btnFreeCamera).setOnClickListener {
             if (overlay == Overlay.PAUSED) {
-                clearConfirm()
                 findViewById<View>(R.id.hudLayer).visibility = View.INVISIBLE
                 findViewById<View>(R.id.shade).visibility = View.GONE
                 fpvOverlay.visibility = View.GONE
@@ -361,22 +362,19 @@ class GameActivity : Activity(), GameRenderer.Listener {
                 claimEdges()
             }
         }
-        findViewById<Button>(R.id.btnResume).setOnClickListener { startCountdown() }
-        btnPauseRestart = findViewById(R.id.btnPauseRestart)
-        btnPauseMenu = findViewById(R.id.btnPauseMenu)
-        btnPauseRestart.setOnClickListener { confirmThen(btnPauseRestart, "Znovu?") { restartFlight() } }
-        btnPauseMenu.setOnClickListener { confirmThen(btnPauseMenu, "Do menu?") { goToMenu() } }
-        btnRetry = findViewById(R.id.btnRetry)
-        btnRetry.setOnClickListener { restartFlight(resumeSection = true) }
-        btnAgain = findViewById(R.id.btnAgain)
-        btnMenu = findViewById(R.id.btnMenu)
-        btnAgain.setOnClickListener { restartFlight() }
-        btnMenu.setOnClickListener { goToMenu() }
+        btnPauseSettings.setOnClickListener { showPauseSettings(pauseSettings.visibility != View.VISIBLE) }
+        bindPanelAction(R.id.btnResume, Overlay.PAUSED) { startCountdown() }
+        bindPanelAction(R.id.btnPauseRestart, Overlay.PAUSED) { restartFlight() }
+        bindPanelAction(R.id.btnPauseMenu, Overlay.PAUSED) { goToMenu() }
+        btnRetry = bindPanelAction(R.id.btnRetry, Overlay.CRASHED) { restartFlight(resumeSection = true) }
+        btnAgain = bindPanelAction(R.id.btnAgain, Overlay.CRASHED) { restartFlight() }
+        btnMenu = bindPanelAction(R.id.btnMenu, Overlay.CRASHED) { goToMenu() }
         bindTiltControls(pausePanel, tilt, renderer.flight)
         sizePanels(findViewById(R.id.hudLayer))
         // Dotyk mimo tlačítka musí někdo převzít. Jinak Android další prsty tlačítkům vůbec nepředá.
         findViewById<View>(R.id.touchField).setOnTouchListener { _, _ -> true }
-        findViewById<Button>(R.id.btnTutorialOk).setOnClickListener { dismissTutorial() }
+        bindPanelAction(R.id.btnTutorialOk, Overlay.TUTORIAL) { dismissTutorial() }
+        bindPanelAction(R.id.btnTutorialMenu, Overlay.TUTORIAL) { finish() }
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             // nové gesto zpět (Android 13+) – funguje stejně jako tlačítko zpět
@@ -403,7 +401,7 @@ class GameActivity : Activity(), GameRenderer.Listener {
             val usable = hud.width - hud.paddingLeft - hud.paddingRight
             val wide = minOf((484 * dp).toInt(), usable - (24 * dp).toInt())
             // Nech vpravo místo pro mapu a oba přepínače i na kratším telefonu.
-            val pauseWidth = minOf((408 * dp).toInt(), usable - (142 * dp).toInt())
+            val pauseWidth = minOf(wide, usable - (142 * dp).toInt())
             pausePanel.translationX = minOf(0f, (usable - pauseWidth) * 0.5f - 130 * dp)
             for (panel in listOf(pausePanel, crashPanel, tutorialPanel)) {
                 val target = if (panel === pausePanel) pauseWidth else wide
@@ -584,13 +582,13 @@ class GameActivity : Activity(), GameRenderer.Listener {
         if (o != Overlay.PAUSED && freeCamera.visibility == View.VISIBLE) closeFreeCamera()
         overlay = o
         if (o != Overlay.NONE) stopOrbit()
-        clearConfirm()
         if (o != Overlay.COUNTDOWN) pendingCountdown = false
         pausePanel.visibility = if (o == Overlay.PAUSED) View.VISIBLE else View.GONE
         tutorialPanel.visibility = if (o == Overlay.TUTORIAL) View.VISIBLE else View.GONE
         crashPanel.visibility = if (o == Overlay.CRASHED) View.VISIBLE else View.GONE
         if (o != Overlay.COUNTDOWN) handler.removeCallbacks(countdownTick)
         if (o != Overlay.NONE) {
+            setHintIcon(null)
             hint.visibility = View.GONE
             hudWarn.visibility = warnHidden
         }
@@ -640,9 +638,7 @@ class GameActivity : Activity(), GameRenderer.Listener {
     private fun showTutorial() {
         introCard = false
         findViewById<TextView>(R.id.tutorialTitle).text = getString(R.string.tutorial_title)
-        // když po návodu přijde ještě karta letadla, tlačítko ji ohlásí
-        findViewById<Button>(R.id.btnTutorialOk).text =
-            if (Records.aircraftIntroSeen(this, aircraft)) getString(R.string.got_it) else "Další"
+        setTutorialAction(next = !Records.aircraftIntroSeen(this, aircraft))
         findViewById<View>(R.id.tutorialBody).scrollTo(0, 0)
         findViewById<ImageView>(R.id.tutorialImage).setImageResource(R.drawable.ic_tilt)
         findViewById<TextView>(R.id.tutorialText).text = listOf(
@@ -651,6 +647,13 @@ class GameActivity : Activity(), GameRenderer.Listener {
             "Tažením prstu otočíš kameru kolem stroje. Dvojím klepnutím znovu nastavíš rovný let.",
         ).joinToString("\n\n")
         setOverlay(Overlay.TUTORIAL)
+    }
+
+    private fun setTutorialAction(next: Boolean) {
+        findViewById<Button>(R.id.btnTutorialOk).apply {
+            setText(if (next) R.string.next else R.string.got_it)
+            setCompoundDrawablesRelativeWithIntrinsicBounds(0, if (next) R.drawable.ic_next else R.drawable.ic_play, 0, 0)
+        }
     }
 
     private fun dismissTutorial() {
@@ -670,7 +673,7 @@ class GameActivity : Activity(), GameRenderer.Listener {
     /** Krátká karta při prvním letu s daným letadlem (obecný návod už hráč viděl). */
     private fun showAircraftIntro() {
         introCard = true
-        findViewById<Button>(R.id.btnTutorialOk).text = getString(R.string.got_it)
+        setTutorialAction(next = false)
         findViewById<View>(R.id.tutorialBody).scrollTo(0, 0)
         findViewById<TextView>(R.id.tutorialTitle).text = aircraft.title
         findViewById<ImageView>(R.id.tutorialImage).setImageResource(aircraft.image)
@@ -742,6 +745,7 @@ class GameActivity : Activity(), GameRenderer.Listener {
         // po nárazu (než se ukáže konec letu) už pauza nedává smysl
         if (crashing) return
         if (overlay != Overlay.NONE && overlay != Overlay.COUNTDOWN) return
+        showPauseSettings(false)
         setOverlay(Overlay.PAUSED)
         keepFlight()
         val info = if (freeFlight) "Volný let" else "${points(renderer.missions.score)} b."
@@ -832,7 +836,7 @@ class GameActivity : Activity(), GameRenderer.Listener {
             Overlay.NONE, Overlay.COUNTDOWN -> pauseGame()
             // zpět z návodu = do menu (návod se ukáže příště znovu)
             Overlay.TUTORIAL -> finish()
-            Overlay.PAUSED -> btnPauseMenu.performClick()
+            Overlay.PAUSED -> if (pauseSettings.visibility == View.VISIBLE) showPauseSettings(false) else startCountdown()
             Overlay.CRASHED -> goToMenu()
         }
     }
@@ -843,28 +847,17 @@ class GameActivity : Activity(), GameRenderer.Listener {
         handleBack()
     }
 
-    /** Ukončit rozehraný let jde až druhým ťuknutím (prvním se jen zeptá). */
-    private fun confirmThen(button: Button, question: String, action: () -> Unit) {
-        val progress = !freeFlight && (renderer.flight.airTime > 10f || renderer.missions.score > 0)
-        if (!progress || confirming === button) {
-            clearConfirm()
-            action()
-            return
+    // Dva současné dotyky na různá tlačítka nesmí ukončit právě spuštěný let.
+    private fun bindPanelAction(id: Int, expected: Overlay, action: () -> Unit): Button =
+        findViewById<Button>(id).also { button ->
+            button.setOnClickListener { if (overlay == expected && !isFinishing) action() }
         }
-        clearConfirm()
-        confirming = button
-        button.tag = button.text
-        button.setTextColor(getColor(R.color.accent))
-        button.text = question
-        handler.postDelayed(resetConfirm, 3000)
-    }
 
-    private fun clearConfirm() {
-        handler.removeCallbacks(resetConfirm)
-        val b = confirming ?: return
-        b.setTextColor(getColor(R.color.white))
-        (b.tag as? CharSequence)?.let { b.text = it }
-        confirming = null
+    private fun showPauseSettings(show: Boolean) {
+        pauseInfo.visibility = if (show) View.GONE else View.VISIBLE
+        pauseSettings.visibility = if (show) View.VISIBLE else View.GONE
+        btnPauseSettings.setImageResource(if (show) R.drawable.ic_close else R.drawable.ic_gear)
+        btnPauseSettings.contentDescription = getString(if (show) R.string.close else R.string.settings)
     }
 
     // Dvojklepnutí patří kalibraci, až potvrzené samostatné klepnutí přepíná přístroje.
@@ -1215,6 +1208,7 @@ class GameActivity : Activity(), GameRenderer.Listener {
         }
 
         val lift = if (tilt.invertPitch) "od sebe" else "k sobě"
+        var icon: HintIcon? = null
         val text: String? = when {
             overlay != Overlay.NONE || s.phase == FlightPhase.CRASHED -> null
             s.calibrating -> "Drž telefon v klidu, nastavuji rovný let…"
@@ -1230,14 +1224,20 @@ class GameActivity : Activity(), GameRenderer.Listener {
                 RiverCue.HOLD -> "Drž náklon telefonu až do dotyku."
                 RiverCue.SLIDE -> "Dosednutí na řeku  ·  ${s.waterDistance.toInt()} m"
                 RiverCue.RESCUE -> "Záchranný člun je na cestě."
-                RiverCue.REPLAY -> "Zachráněno  ·  Klepni pro další pokus"
+                RiverCue.REPLAY -> {
+                    icon = HintIcon.REPLAY
+                    "Zachráněno  ·  Klepni pro další pokus"
+                }
             }
             s.slalomHint != null -> s.slalomHint
             s.scoopCue != null -> when (s.scoopCue) {
                 ScoopCue.DESCEND -> if (tilt.invertPitch) "Pro nabrání vody lehce nakloň telefon k sobě."
                     else "Pro nabrání vody lehce nakloň telefon od sebe."
                 ScoopCue.FILL -> "Nabíráš vodu · drž směr."
-                ScoopCue.LIFT -> "Plná nádrž · pro vzlet nakloň telefon $lift."
+                ScoopCue.LIFT -> {
+                    icon = HintIcon.LIFT
+                    "Plná nádrž · pro vzlet nakloň telefon $lift."
+                }
                 ScoopCue.CLIMB -> "Nastoupej aspoň 40 m."
                 ScoopCue.AIM -> "Leť na kouř a počkej, až kapka zezelená."
                 ScoopCue.LEFT -> "Zatoč doleva ke kouři."
@@ -1257,11 +1257,17 @@ class GameActivity : Activity(), GameRenderer.Listener {
                 DeckCue.RIGHT -> "Trochu doprava k ose paluby."
                 DeckCue.FLARE -> "Drž směr až do záchytu."
                 DeckCue.ARREST -> "Záchyt na palubě!"
-                DeckCue.READY -> "Katapult · pro start nakloň telefon $lift."
+                DeckCue.READY -> {
+                    icon = HintIcon.LIFT
+                    "Katapult · pro start nakloň telefon $lift."
+                }
                 DeckCue.LAUNCH -> "Start! Drž směr."
                 DeckCue.ABORT -> "Přitáhni a opakuj nálet."
             }
-            s.fighterCue == FighterCue.HOLD_BRAKE -> "Pro přistání podrž brzdu vpravo."
+            s.fighterCue == FighterCue.HOLD_BRAKE -> {
+                icon = HintIcon.BRAKE
+                "Pro přistání podrž brzdu vpravo."
+            }
             s.fighterCue == FighterCue.ALIGN -> "Drž brzdu a telefon rovně."
             s.fighterCue == FighterCue.DESCEND -> "Sestup na dráhu · drž brzdu."
             s.fighterCue == FighterCue.FLARE -> "Podrovnání · drž brzdu až do dotyku."
@@ -1269,14 +1275,22 @@ class GameActivity : Activity(), GameRenderer.Listener {
             (aircraft == AircraftType.GLIDER || aircraft == AircraftType.FIGHTER) && s.brake -> when {
                 s.speedKmh > 0 -> "Dosednutí · automatické brzdění."
                 s.taxiing -> "Otáčím na další start."
-                else -> "Další start · nakloň telefon $lift."
+                else -> {
+                    icon = HintIcon.LIFT
+                    "Další start · nakloň telefon $lift."
+                }
             }
             aircraft == AircraftType.GLIDER && s.tow > 0f ->
                 if (s.tow > 8f) "Srovnej telefon, naviják tě vytáhne." else if (s.tow < 2f) "Za chvíli se odpojí lano." else null
-            s.floatsOverWater && ready -> if (s.waterDistance < 240f) "Pro vzlet nakloň telefon $lift." else null
+            ready -> {
+                icon = HintIcon.LIFT
+                when {
+                    s.floatsOverWater -> if (s.waterDistance < 240f) "Pro vzlet nakloň telefon $lift." else null
+                    s.hasTakenOff -> "Přistání! Pro další vzlet nakloň telefon $lift."
+                    else -> "Teď! Nakloň horní hranu telefonu $lift."
+                }
+            }
             s.floatsOverWater && s.phase == FlightPhase.ROLLING -> "Pro rozjezd srovnej telefon."
-            ready && s.hasTakenOff -> "Přistání! Pro další vzlet nakloň telefon $lift."
-            ready -> "Teď! Nakloň horní hranu telefonu $lift."
             now < hintFlashUntil -> hintFlash
             now < calibratedMessageUntil -> "Rovný let nastaven"
             s.phase == FlightPhase.ROLLING && aircraft.helicopter -> "Roztáčím rotor…"
@@ -1324,19 +1338,29 @@ class GameActivity : Activity(), GameRenderer.Listener {
                 "Miř mezi světla ve stanici."
             aircraft == AircraftType.GLIDER && s.phase == FlightPhase.AIRBORNE -> when {
                 freeFlight && alternate && s.airTime < 5f -> "Miř na dráhu. Brzdou vpravo zvýšíš klesání."
-                s.vario > .26f && kotlin.math.abs(s.bankDeg) < 20f && s.airTime < (if (freeFlight) 10f else 32f) -> "Stoupáš! Nakloň telefon do zatáčky."
+                s.vario > .26f && kotlin.math.abs(s.bankDeg) < 20f && s.airTime < (if (freeFlight) 10f else 32f) -> {
+                    icon = HintIcon.TURN
+                    "Stoupáš! Nakloň telefon do zatáčky."
+                }
                 freeFlight && !alternate && s.airTime < 4f ->
                     if (map == MapType.CANYONS) "Za obloukem tě chytí stoupavý proud." else "Kde krouží dravci, vzduch stoupá."
                 else -> null
             }
             freeFlight && !alternate && map == MapType.CANYONS && aircraft == AircraftType.FIGHTER &&
-                s.airTime < 4f && renderer.flight.canyonAssist ->
-                "V údolí stíhačka zpomalí sama. Zatáčej jako volantem."
-            freeFlight && aircraft == AircraftType.FIGHTER && s.airTime < 4f && knowsControls ->
+                s.airTime < 4f && renderer.flight.canyonAssist -> {
+                icon = HintIcon.TURN
+                "Zatáčej jako volantem. Stíhačka zpomalí sama."
+            }
+            freeFlight && aircraft == AircraftType.FIGHTER && s.airTime < 4f && knowsControls -> {
+                icon = HintIcon.BRAKE
                 if (renderer.flight.airBrakeInput) null else "Pro těsnější zatáčku podrž brzdu vpravo."
+            }
             freeFlight -> if (s.airTime >= 3f) null else if (knowsControls) {
                 "Klepnutím doprostřed skryješ přístroje."
-            } else "Zatáčej jako volantem. Nakloněním $lift stoupáš."
+            } else {
+                icon = HintIcon.TURN
+                "Zatáčej jako volantem. Nakloněním $lift stoupáš."
+            }
             s.phase == FlightPhase.AIRBORNE && s.airTime < 6f ->
                 when {
                     aircraft.airship -> "Sbírej kola. Podržením páry zrychlíš."
@@ -1345,24 +1369,40 @@ class GameActivity : Activity(), GameRenderer.Listener {
                     aircraft == AircraftType.SPORT -> "Zelený kruh znamená, že míříš dovnitř."
                     aircraft == AircraftType.FIGHTER -> "Zelené rohy kolem balonu značí přesné zamíření."
                     aircraft == AircraftType.BOMBER -> "Shoď bombu, až kruh zezelená."
-                    else -> "Pro zatáčku natoč telefon jako volant."
+                    else -> {
+                        icon = HintIcon.TURN
+                        "Pro zatáčku natoč telefon jako volant."
+                    }
                 }
             else -> null
         }
         fpvOverlay.showRecording = overlay == Overlay.NONE && text == null && !crashing
         if (text == null) {
+            setHintIcon(null)
             hint.visibility = View.GONE
         } else {
-            val replay = s.riverCue == RiverCue.REPLAY && !s.calibrating
-            val takeoff = (ready && !s.calibrating) || replay
-            hint.isClickable = replay
-            if (hint.isActivated != takeoff) {
-                hint.isActivated = takeoff
-                hint.setTextColor(getColor(if (takeoff) R.color.ink else R.color.white))
-            }
+            setHintIcon(icon)
             hint.updateText(text)
             hint.visibility = View.VISIBLE
         }
+    }
+
+    private fun setHintIcon(icon: HintIcon?) {
+        if (icon == hintIcon) return
+        if (hintIcon == HintIcon.LIFT) takeoffCue.stop()
+        hintIcon = icon
+        val image = when (icon) {
+            HintIcon.LIFT -> takeoffCue.apply { inverted = tilt.invertPitch }
+            HintIcon.TURN -> getDrawable(R.drawable.ic_tilt)
+            HintIcon.BRAKE -> getDrawable(R.drawable.ic_air_brake)
+            HintIcon.REPLAY -> getDrawable(R.drawable.ic_restart)?.apply { setTint(getColor(R.color.ink)) }
+            null -> null
+        }
+        hint.setCompoundDrawablesWithIntrinsicBounds(image, null, null, null)
+        if (icon == HintIcon.LIFT) takeoffCue.start()
+        hint.isClickable = icon == HintIcon.REPLAY
+        hint.isActivated = icon == HintIcon.LIFT || icon == HintIcon.REPLAY
+        hint.setTextColor(getColor(if (hint.isActivated) R.color.ink else R.color.white))
     }
 
     /** HUD se obnovuje 10× za sekundu. Přepočítat velikost textu stačí jen při změně. */
@@ -1545,9 +1585,6 @@ class GameActivity : Activity(), GameRenderer.Listener {
         val canRetry = freeFlight && r.retrySeconds > 0
         btnRetry.visibility = if (canRetry) View.VISIBLE else View.GONE
         if (canRetry) btnRetry.text = getString(R.string.retry_section, r.retrySeconds)
-        btnAgain.setText(if (canRetry) R.string.start_over else R.string.again)
-        btnAgain.setBackgroundResource(if (canRetry) R.drawable.button_secondary else R.drawable.button_primary)
-        btnAgain.setTextColor(getColor(if (canRetry) R.color.white else R.color.ink))
         setOverlay(Overlay.CRASHED)
         // panel plynule naběhne, tlačítka chvíli nereagují (prst mohl ještě střílet)
         crashPanel.alpha = 0f

@@ -124,7 +124,20 @@ class MainActivity : Activity() {
 
     private fun bindLaunch(id: Int, freeFlight: Boolean) {
         val button = findViewById<Button>(id)
-        if (resources.configuration.screenWidthDp < 760) button.setCompoundDrawables(null, null, null, null)
+        // Na užších displejích se vedle sebe vejdou jen krátké popisky.
+        val compact = resources.configuration.screenWidthDp < 760
+        val icon = button.compoundDrawablesRelative[0]
+        val density = resources.displayMetrics.density
+        val size = ((if (compact) 21 else 26) * density).toInt()
+        icon.setBounds(0, 0, size, size)
+        if (compact) {
+            val padding = ((resources.getDimensionPixelSize(R.dimen.menu_launch) - size - 18 * density) / 2).toInt()
+            button.setPadding(0, padding, 0, padding)
+            button.compoundDrawablePadding = 0
+            button.setCompoundDrawablesRelative(null, icon, null, null)
+        } else {
+            button.setCompoundDrawablesRelative(icon, null, null, null)
+        }
         button.setOnClickListener {
             if (launching) return@setOnClickListener
             launching = true

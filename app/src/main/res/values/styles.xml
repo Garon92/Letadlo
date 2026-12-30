@@ -59,6 +59,31 @@
         <item name="android:textColor">@color/ink</item>
         <item name="android:fontFamily">sans-serif-black</item>
     </style>
+    <style name="Action.Flight">
+        <item name="android:layout_width">0dp</item>
+        <item name="android:layout_height">76dp</item>
+        <item name="android:layout_weight">1</item>
+        <item name="android:gravity">center</item>
+        <item name="android:paddingHorizontal">4dp</item>
+        <item name="android:paddingVertical">8dp</item>
+        <item name="android:drawablePadding">3dp</item>
+        <item name="android:includeFontPadding">false</item>
+        <item name="android:letterSpacing">0</item>
+    </style>
+    <style name="Action.Flight.Primary">
+        <item name="android:layout_weight">1.35</item>
+        <item name="android:background">@drawable/button_primary</item>
+        <item name="android:textColor">@color/ink</item>
+        <item name="android:drawableTint">@color/ink</item>
+        <item name="android:fontFamily">sans-serif-black</item>
+    </style>
+    <style name="Action.Flight.Home">
+        <item name="android:layout_width">96dp</item>
+        <item name="android:layout_weight">0</item>
+        <item name="android:layout_marginStart">8dp</item>
+        <item name="android:drawableTop">@drawable/ic_home</item>
+        <item name="android:text">@string/menu</item>
+    </style>
     <style name="PanelTitle">
         <item name="android:layout_width">wrap_content</item>
         <item name="android:layout_height">wrap_content</item>

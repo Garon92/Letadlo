@@ -252,18 +252,18 @@
                     <Button
                         android:id="@+id/btnFreeFlight"
                         style="@style/MenuText.Launch"
-                        android:background="@drawable/button_secondary"
-                        android:drawableStart="@drawable/ic_free_flight"
+                        android:background="@drawable/button_primary"
+                        android:drawableStart="@drawable/ic_play"
+                        android:textColor="@color/ink"
                         android:text="@string/free_flight" />
 
                     <Button
                         android:id="@+id/btnLaunch"
                         style="@style/MenuText.Launch"
                         android:layout_marginStart="@dimen/menu_gap"
-                        android:background="@drawable/button_primary"
+                        android:background="@drawable/button_secondary"
                         android:drawableStart="@drawable/ic_takeoff"
-                        android:text="@string/launch"
-                        android:textColor="@color/ink" />
+                        android:text="@string/launch" />
                 </LinearLayout>
             </LinearLayout>
         </LinearLayout>

@@ -13,8 +13,8 @@ android {
         applicationId = "app.letadlo"
         minSdk = 26
         targetSdk = 35
-        versionCode = 8
-        versionName = "1.4.3"
+        versionCode = 9
+        versionName = "1.4.4"
     }
 
     // Veřejný podpisový klíč jen pro sideload buildy – díky němu jde nová verze
