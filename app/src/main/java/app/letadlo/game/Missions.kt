@@ -523,10 +523,16 @@ class Missions(
 
     // ------------------------------------------------------------------ nízký let a těsné průlety
 
+    // V údolí lze získat body i se staženým plynem. Stejná hranice platí
+    // s pomocí i bez ní, počet bodů za metr stále vychází z rychlosti stroje.
+    private fun passSpeed(f: FlightModel): Float =
+        if (type == AircraftType.FIGHTER && world.map == MapType.CANYONS && f.y < Canyon.PLATEAU)
+            2f * FlightModel.CANYON_CRUISE else cruise
+
     private fun updateLowFlying(dt: Float, f: FlightModel) {
         val agl = f.altitudeAgl
         lowFlying = f.phase == FlightPhase.AIRBORNE && (f.soaring?.tow ?: 0f) <= 0f &&
-            agl > 1.5f && agl < lowLimit && f.speed > cruise * 0.3f
+            agl > 1.5f && agl < lowLimit && f.speed > passSpeed(f) * 0.3f
         if (lowFlying) {
             val close = 1f - agl / lowLimit
             val rate = 70f * (f.speed / cruise).coerceIn(0f, 1.5f) * close * close
@@ -562,7 +568,7 @@ class Missions(
     }
 
     private fun updateNearMiss(f: FlightModel) {
-        if (f.phase != FlightPhase.AIRBORNE || f.speed < cruise * 0.45f) {
+        if (f.phase != FlightPhase.AIRBORNE || f.speed < passSpeed(f) * 0.45f) {
             nearPending = false
             return
         }

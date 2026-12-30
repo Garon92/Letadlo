@@ -250,7 +250,7 @@ class GameActivity : Activity(), GameRenderer.Listener {
 
         if (freeFlight) findViewById<View>(R.id.scorePanel).visibility = View.GONE
         alternate = freeFlight && intent.getBooleanExtra(EXTRA_ALTERNATE, false)
-        renderer = GameRenderer(map, aircraft, tilt, this, freeFlight, alternate)
+        renderer = GameRenderer(map, aircraft, tilt, this, freeFlight, alternate, Records.canyonAssist(this))
         if (renderer.flight.ditching) {
             hint.setOnClickListener {
                 if (overlay == Overlay.NONE && hint.isClickable) restartFlight()
@@ -372,7 +372,7 @@ class GameActivity : Activity(), GameRenderer.Listener {
         btnMenu = findViewById(R.id.btnMenu)
         btnAgain.setOnClickListener { restartFlight() }
         btnMenu.setOnClickListener { goToMenu() }
-        bindTiltControls(pausePanel, tilt)
+        bindTiltControls(pausePanel, tilt, renderer.flight)
         sizePanels(findViewById(R.id.hudLayer))
         // Dotyk mimo tlačítka musí někdo převzít. Jinak Android další prsty tlačítkům vůbec nepředá.
         findViewById<View>(R.id.touchField).setOnTouchListener { _, _ -> true }
@@ -1146,6 +1146,7 @@ class GameActivity : Activity(), GameRenderer.Listener {
                 renderer.flight.airBrakeInput -> "Brzda"
                 s.phase == FlightPhase.AIRBORNE && s.accelerationG >= 3f ->
                     String.format(Locale.ROOT, "%.1f g", s.accelerationG).replace('.', ',')
+                s.canyonLimited -> "Klidný let"
                 else -> aircraft.title
             }
             val speed = if (s.speedKmh > 900) String.format(Locale.ROOT, " · M%.2f", s.speedKmh / 1224f).replace('.', ',') else ""
@@ -1328,6 +1329,9 @@ class GameActivity : Activity(), GameRenderer.Listener {
                     if (map == MapType.CANYONS) "Za obloukem tě chytí stoupavý proud." else "Kde krouží dravci, vzduch stoupá."
                 else -> null
             }
+            freeFlight && !alternate && map == MapType.CANYONS && aircraft == AircraftType.FIGHTER &&
+                s.airTime < 4f && renderer.flight.canyonAssist ->
+                "V údolí stíhačka zpomalí sama. Zatáčej jako volantem."
             freeFlight && aircraft == AircraftType.FIGHTER && s.airTime < 4f && knowsControls ->
                 if (renderer.flight.airBrakeInput) null else "Pro těsnější zatáčku podrž brzdu vpravo."
             freeFlight -> if (s.airTime >= 3f) null else if (knowsControls) {

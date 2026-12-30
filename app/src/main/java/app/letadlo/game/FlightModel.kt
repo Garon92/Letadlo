@@ -48,6 +48,8 @@ class FlightModel(val world: World, val type: AircraftType = AircraftType.SPORT)
 
     companion object {
         const val G = 9.81f
+        /** Rychlost stíhačky při průletu mezi skalami v m/s. */
+        const val CANYON_CRUISE = 165f
         const val ROLL_FRICTION = 0.25f
         const val HELI_SPIN_UP = 2.5f
         const val HELI_CLIMB = 28f
@@ -86,6 +88,7 @@ class FlightModel(val world: World, val type: AircraftType = AircraftType.SPORT)
     private val maxTurn = rad(type.maxTurnDeg)
     private val sinMaxBank = sin(maxBank).coerceAtLeast(0.2f)
     private val rollRate = rad(type.rollRateDeg)
+    private val bankSlew = rad(type.bankSlewDeg)
     private val loopRate = rad(type.loopRateDeg)
     private val rollSpin = Rotation(type.bankRate)
     private val loopSpin = Rotation(type.pitchRate)
@@ -102,6 +105,7 @@ class FlightModel(val world: World, val type: AircraftType = AircraftType.SPORT)
     private val maxLongitudinal = min(5f * G, .6f * maxNormalAccel)
     private var longitudinal = 0f
     private var rollDrive = 0f
+    private var recoveringRoll = false
     private var pitchDrive = 0f
     private var pullDrag = 0f
     private var yawSpeed = 0f
@@ -195,6 +199,15 @@ class FlightModel(val world: World, val type: AircraftType = AircraftType.SPORT)
 
     /** Hráč drží tlačítko páry. */
     @Volatile var boostInput = false
+
+    /** Přepínač v pauze. Platí také po restartu a při návratu před nehodu. */
+    @Volatile var canyonAssist = true
+    private val canyonJet = type == AircraftType.FIGHTER && world.map == MapType.CANYONS
+    // Absolutní výška zabraňuje přidání plynu při přiblížení ke stěně.
+    // Nad plošinou se výkon nemění, takže se pilot může držet letky.
+    private val canyonBlend: Float get() = if (canyonJet && canyonAssist && !landingFighter)
+        1f - World.smoothstep(250f, Canyon.PLATEAU, y) else 0f
+    val canyonLimited: Boolean get() = phase == FlightPhase.AIRBORNE && canyonBlend > .95f
 
     val approach = FighterApproach()
     internal val landingFighter: Boolean
@@ -317,6 +330,7 @@ class FlightModel(val world: World, val type: AircraftType = AircraftType.SPORT)
     private fun clearManeuver() {
         longitudinal = 0f
         rollDrive = 0f
+        recoveringRoll = false
         pitchDrive = 0f
         pullDrag = 0f
         yawSpeed = 0f
@@ -685,8 +699,13 @@ class FlightModel(val world: World, val type: AircraftType = AircraftType.SPORT)
             rollRate == 0f -> requestedRoll
             type.drone -> requestedRoll.coerceIn(-rollRate, rollRate)
             else -> {
-                val desired = requestedRoll.coerceIn(-rollRate, rollRate)
-                val change = rollRate * 14f * dt
+                // Po překročení běžného náklonu drž tempo výkrutu až do
+                // srovnání. Jinak by se křídla uprostřed návratu náhle rozjela.
+                if (abs(bank) > maxBank + .01f) recoveringRoll = true
+                else if (!freeRoll && abs(requestedRoll) < rollRate * .75f) recoveringRoll = false
+                val limit = if (recoveringRoll) rollRate else bankSlew
+                val desired = requestedRoll.coerceIn(-limit, limit)
+                val change = limit * 14f * dt
                 rollDrive + (desired - rollDrive).coerceIn(-change, change)
             }
         }
@@ -746,6 +765,13 @@ class FlightModel(val world: World, val type: AircraftType = AircraftType.SPORT)
         }
         accel -= decel
         if (approach.active) accel = approach.accel(speed, accel)
+        val valley = canyonBlend
+        if (valley > 0f) {
+            // Omezujeme tah, přímo neměníme rychlost ani směr. Brzda zůstává
+            // účinná i při rychlosti pod rovnováhou vysunutého štítu.
+            val target = lerpF(type.maxSpeed, CANYON_CRUISE - 60f * airBrake, valley)
+            accel = min(accel, max(-30f, (target - speed) * .85f))
+        }
         return accel.coerceIn(-maxLongitudinal, maxLongitudinal)
     }
 

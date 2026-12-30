@@ -18,6 +18,8 @@ import android.widget.TextView
 import android.widget.Toast
 import app.letadlo.game.Achievements
 import app.letadlo.game.AircraftType
+import app.letadlo.game.FlightModel
+import app.letadlo.game.MapType
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -94,6 +96,7 @@ internal class MenuDialog(private val activity: Activity) : Dialog(activity, and
         line("Při odpočtu drž telefon na šířku v klidu. Novou polohu pro rovný let nastavíš dvojím klepnutím na obrazovku.")
         line("Zatáčej jako volantem. " + pitchHelp(Records.invertPitch(context)))
         line("Při plné výchylce se kolem tečky objeví zlatý lem. Nakloň telefon ještě o kousek dál a tečka zoranžoví. Začíná výkrut nebo looping.")
+        line("V kaňonech stíhačka mezi skalami sama zpomalí. V pauze nebo v nastavení můžeš zpomalení vypnout.")
         heading("Během letu")
         line("Šipka vede k cíli. Ve volném letu značka dráhy na okraji mapy ukazuje směr k letišti. Klepnutím na mapu změníš přiblížení.")
         line("Tažením přes scénu si stroj zvenku prohlédneš ze všech stran. Po puštění se kamera sama vrátí. Vpravo dole přepneš pohled a počasí. Podržením tlačítka pohledu zapneš filmový průlet.")
@@ -155,8 +158,8 @@ internal fun pitchHelp(inverted: Boolean): String =
     if (inverted) "Pro stoupání nakloň horní hranu od sebe, pro klesání k sobě."
     else "Pro stoupání nakloň horní hranu k sobě, pro klesání od sebe."
 
-/** Stejné nastavení v menu a v pauze. Během letu se změna hned propíše i do senzoru. */
-internal fun bindTiltControls(view: View, tilt: TiltInput? = null) {
+/** V pauze nabídni jen volby, které se vztahují k právě rozehranému letu. */
+internal fun bindTiltControls(view: View, tilt: TiltInput? = null, flight: FlightModel? = null) {
     val context = view.context
     val sensitivity = view.findViewById<SeekBar>(R.id.pauseSensitivity)
     val label = view.findViewById<TextView>(R.id.pauseSensitivityLabel)
@@ -179,6 +182,17 @@ internal fun bindTiltControls(view: View, tilt: TiltInput? = null) {
         setOnCheckedChangeListener { _, checked ->
             tilt?.invertPitch = checked
             Records.setInvertPitch(context, checked)
+        }
+    }
+    view.findViewById<CompoundButton>(R.id.pauseCanyonAssist).apply {
+        if (flight != null && (flight.type != AircraftType.FIGHTER || flight.world.map != MapType.CANYONS)) {
+            visibility = View.GONE
+            return@apply
+        }
+        isChecked = Records.canyonAssist(context)
+        setOnCheckedChangeListener { _, enabled ->
+            flight?.canyonAssist = enabled
+            Records.setCanyonAssist(context, enabled)
         }
     }
 }

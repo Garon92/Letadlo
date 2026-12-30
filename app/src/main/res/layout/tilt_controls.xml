@@ -37,4 +37,10 @@
         android:minHeight="48dp"
         android:background="?android:attr/selectableItemBackground"
         android:text="@string/invert_pitch" />
+    <Switch
+        android:id="@+id/pauseCanyonAssist"
+        style="@style/PanelText"
+        android:minHeight="48dp"
+        android:background="?android:attr/selectableItemBackground"
+        android:text="@string/canyon_assist" />
 </LinearLayout>

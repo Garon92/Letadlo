@@ -113,12 +113,20 @@ enum class AircraftType(
     /** Rychlost výkrutu (°/s) při náklonu za plnou výchylkou; 0 = akrobacii neumí. */
     val rollRateDeg: Float
         get() = when (this) {
-            SPORT -> 200f
-            FIGHTER -> 300f
+            SPORT -> 120f
+            FIGHTER -> 150f
             AIRLINER -> 55f
             BOMBER -> 75f
             DRONE -> 420f
             else -> 0f
+        }
+
+    /** Při překlápění z jedné zatáčky do druhé jsou křidélka svižnější než při výkrutu. */
+    val bankSlewDeg: Float
+        get() = when (this) {
+            FIGHTER -> 300f
+            SPORT -> 200f
+            else -> rollRateDeg
         }
 
     /** Rychlost loopingu (°/s) při sklonu za plnou výchylkou; 0 = neumí. */

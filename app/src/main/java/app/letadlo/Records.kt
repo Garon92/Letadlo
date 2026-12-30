@@ -72,6 +72,12 @@ object Records {
         prefs(c).edit().putInt("sensitivity", v).apply()
     }
 
+    fun canyonAssist(c: Context): Boolean = prefs(c).getBoolean("canyon_assist", true)
+
+    fun setCanyonAssist(c: Context, enabled: Boolean) {
+        prefs(c).edit().putBoolean("canyon_assist", enabled).apply()
+    }
+
     /** Krátké zavibrování při úspěchu a havárii. */
     fun vibrate(c: Context): Boolean = prefs(c).getBoolean("vibrate", true)
 

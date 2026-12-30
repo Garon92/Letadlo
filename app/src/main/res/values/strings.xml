@@ -11,6 +11,7 @@
     <string name="fire">Palba raket</string>
     <string name="steam">Pára – zrychlení</string>
     <string name="invert_pitch">Obrátit výškovku</string>
+    <string name="canyon_assist">Zpomalit stíhačku v kaňonech</string>
     <string name="crash_title">Konec letu</string>
     <string name="again">Letět znovu</string>
     <string name="retry_section">Zpět o %1$d s</string>

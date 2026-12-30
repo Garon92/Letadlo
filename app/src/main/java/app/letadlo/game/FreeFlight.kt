@@ -150,7 +150,11 @@ internal fun FlightModel.startFreeFlight(alternate: Boolean = false) {
             // Přímá část toku u druhého velkého oblouku. Trať vede středem otvoru.
             val arch = Canyon.riverArch(-5)
             val course = atan2(arch.uz, arch.ux)
-            val lead = if (type == AircraftType.FIGHTER) 2110f else speed * 7.5f
+            val lead = when {
+                type != AircraftType.FIGHTER -> speed * 7.5f
+                canyonAssist -> 1500f
+                else -> 2110f
+            }
             placeInAir(arch.x - sin(course) * lead, arch.rise * 0.53f,
                 arch.z + cos(course) * lead, course, speed)
         }

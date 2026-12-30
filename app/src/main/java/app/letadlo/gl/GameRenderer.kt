@@ -140,6 +140,7 @@ class HudState(
     val approachCue: ApproachCue?,
     val deckCue: DeckCue?,
     val fighterCue: FighterCue,
+    val canyonLimited: Boolean,
     val landingFighter: Boolean,
     val accelerationG: Float,
     val taxiing: Boolean,
@@ -188,6 +189,7 @@ class GameRenderer(
     private val listener: Listener,
     private val freeFlight: Boolean,
     private val alternate: Boolean,
+    initialCanyonAssist: Boolean,
 ) : GLSurfaceView.Renderer {
 
     interface Listener {
@@ -211,7 +213,10 @@ class GameRenderer(
         // dotazy misí a střel nesmí na GL vlákně generovat chybějící chunky (zasekávalo by to obraz)
         generateForQueries = false
     }
-    val flight = FlightModel(world, aircraft).apply { if (freeFlight) startFreeFlight(alternate) }
+    val flight = FlightModel(world, aircraft).apply {
+        canyonAssist = initialCanyonAssist
+        if (freeFlight) startFreeFlight(alternate)
+    }
     private val scoop = if (flight.floats && alternate) WaterScoop(flight) else null
     val firefighting get() = scoop != null
     fun dropWater() {
@@ -1011,6 +1016,7 @@ class GameRenderer(
                     brake = flight.brake,
                     deckCue = Carrier.cue(flight),
                     fighterCue = flight.approach.cue,
+                    canyonLimited = flight.canyonLimited,
                     landingFighter = flight.landingFighter,
                     accelerationG = flight.accelerationG,
                     taxiing = !flight.taxiTarget.isNaN(),

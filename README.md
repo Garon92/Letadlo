@@ -10,7 +10,17 @@ Všech osm strojů i pět map máš k dispozici hned. Leť volně nebo si zkus �
 Potřebuješ Android 8.0 nebo novější, akcelerometr a OpenGL ES 3.0.
 Otevři stažené APK. Pokud se Android zeptá, povol instalaci aplikací z tohoto zdroje.
 
-## Řízení a přistání ve verzi 1.4.2
+## Výkruty a Kaňony ve verzi 1.4.3
+
+Při plném náklonu telefonu trvá plynulý výkrut stíhačky zhruba **2,4 s** a sportovního letadla
+**3 s**. Z jedné běžné zatáčky do druhé můžeš dál přejít rychle.
+
+Na mapě **Kaňony** si zkus se stíhačkou start **Skalní oblouky**. Prvním obloukem proletíš
+rovně. Za ním sleduj řeku a jemně zatoč doprava. Mezi skalami stíhačka sama ubere plyn
+na zhruba 590 km/h. Brzdou můžeš ještě zpomalit. Nad plošinou máš zase plný výkon.
+Přepínač **Zpomalit stíhačku v kaňonech** najdeš v nastavení i v pauze. Hra si volbu pamatuje.
+
+## Řízení a přistání
 
 **Nácvik přistání** najdeš pod **Stíhačka → Krajina → Volný let 2/2**.
 Drž telefon rovně a při výzvě podrž pravým palcem **BRZDU** až do dosednutí.

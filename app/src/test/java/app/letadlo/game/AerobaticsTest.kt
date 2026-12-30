@@ -96,9 +96,39 @@ class AerobaticsTest {
     fun fighterRollsAndLevelsOut() {
         val f = fighter()
         run(f, 1.3f, FlightModel.MAX_INPUT, 0f)
+        assertEquals(0, f.rolls)
+        run(f, 1.1f, FlightModel.MAX_INPUT, 0f)
         assertEquals("výkrut", 1, f.rolls)
         run(f, 2f, 0f, 0f)
         assertTrue("křídla vodorovně (${f.bank})", abs(f.bank) < 0.2f)
+    }
+
+    @Test
+    fun fullRollIsSlowerThanSwitchingTurns() {
+        val w = World(MapType.COUNTRYSIDE)
+        for ((type, period) in listOf(AircraftType.FIGHTER to 2.4f, AircraftType.SPORT to 3f)) {
+            for (hz in listOf(20, 60, 120)) {
+                val f = FlightModel(w, type)
+                val step = 1f / (hz * 3)
+                f.placeInAir(0f, 1300f, -8000f, 0f, type.cruise)
+                repeat(3 * hz) { f.update(step, 1f, 0f) }
+                assertTrue(f.bank > FlightModel.rad(type.maxBankDeg * .9f))
+                repeat(3 * hz) { f.update(step, -1f, 0f) }
+                assertTrue(f.bank < -FlightModel.rad(type.maxBankDeg * .9f))
+                assertEquals(0, f.rolls)
+                f.placeInAir(0f, 1300f, -8000f, 0f, type.cruise)
+                var first = 0f
+                repeat(7 * hz * 3) {
+                    if (f.rolls < 2) {
+                        f.update(step, FlightModel.MAX_INPUT, 0f)
+                        if (first == 0f && f.rolls == 1) first = f.airTime
+                    }
+                }
+                assertEquals(2, f.rolls)
+                assertTrue(first in period - .22f..period + .1f)
+                assertEquals(period, f.airTime - first, step + .002f)
+            }
+        }
     }
 
     @Test
@@ -187,12 +217,13 @@ class AerobaticsTest {
             assertTrue(abs(step(bank, edge - .001f)) < FlightModel.rad(.01f))
             assertTrue(abs(step(bank, edge + .001f)) < FlightModel.rad(.01f))
         }
-        // Ze zastavené rotace křídla nejprve zrychlí a ve druhém snímku
-        // už se vracejí o více než dva stupně.
-        assertTrue(step(120f, 1f) in FlightModel.rad(-2f)..FlightModel.rad(-1f))
+        // I při pomalejším výkrutu musí křídla po povolení okamžitě
+        // začít zrychlovat zpět do rozsahu běžné zatáčky.
+        val first = step(120f, 1f)
+        assertTrue(first in FlightModel.rad(-1f)..FlightModel.rad(-.5f))
         val before = f.bank
         f.update(dt, 1f, 0f)
-        assertTrue(f.bank - before < FlightModel.rad(-2f))
+        assertTrue(f.bank - before < 1.8f * first)
         assertEquals(step(84.9f, -1.2f), step(85.1f, -1.2f), FlightModel.rad(.05f))
     }
 
@@ -206,22 +237,22 @@ class AerobaticsTest {
             f.update(step, if (it < 55) FlightModel.MAX_INPUT else -FlightModel.MAX_INPUT, 0f)
             val rate = FlightModel.wrapPi(f.bank - bank) / step
             assertTrue(abs(rate - last) < FlightModel.rad(36f))
-            if (it == 54) assertEquals(FlightModel.rad(300f), rate, .001f)
+            if (it == 54) assertEquals(FlightModel.rad(150f), rate, .001f)
             last = rate
         }
-        assertEquals(FlightModel.rad(-300f), last, .001f)
+        assertEquals(FlightModel.rad(-150f), last, .001f)
     }
 
     @Test
     fun recoveryFromInvertedFlightDoesNotSnap() {
         val f = fighter()
-        run(f, 0.58f, -FlightModel.MAX_INPUT, 0f)
+        run(f, 1.06f, -FlightModel.MAX_INPUT, 0f)
         val bank = f.bank
         assertTrue(abs(bank) > FlightModel.rad(160f))
         f.update(dt, 0f, 0f)
         val step = abs(FlightModel.wrapPi(f.bank - bank))
-        assertTrue("návrat z výkrutu", step < FlightModel.rad(9f))
-        run(f, 1.5f, 0f, 0f)
+        assertTrue("návrat z výkrutu", step < FlightModel.rad(2.51f))
+        run(f, 2f, 0f, 0f)
         assertTrue(abs(f.bank) < 0.01f)
     }
 
@@ -314,7 +345,7 @@ class AerobaticsTest {
             run(f, 0.5f, -FlightModel.MAX_INPUT, 0f)
         }
         assertEquals(0, f.rolls)
-        run(f, 2.4f, -FlightModel.MAX_INPUT, 0f)
+        run(f, 4.8f, -FlightModel.MAX_INPUT, 0f)
         assertEquals(2, f.rolls)
     }
 
@@ -360,7 +391,7 @@ class AerobaticsTest {
             t += dt
         }
         t = 0f
-        while (t < 1.3f) {
+        while (t < 3f && f.rolls == 0) {
             f.update(dt, FlightModel.MAX_INPUT, 0f)
             m.update(dt, f, null)
             t += dt

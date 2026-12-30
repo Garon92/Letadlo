@@ -79,6 +79,7 @@ internal class FlightRetry {
         if (size == 0 || f.phase != FlightPhase.CRASHED) return 0
         val probe = FlightModel(f.world, f.type)
         probe.floats = f.floats
+        probe.canyonAssist = f.canyonAssist
         for (target in intArrayOf(6, 7, 5, 8, 4, 9, 10, 11, 12)) {
             var best = 0.51f
             var point: Point? = null
