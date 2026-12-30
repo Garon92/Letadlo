@@ -430,7 +430,7 @@ class World(val map: MapType) {
 
     private fun generate(cx: Int, cz: Int): ChunkContent {
         val b = VERTS + 2 // mřížka s okrajem pro výpočet normál
-        val hb = FloatArray(b * b)
+        val hb = TerrainBuffers.heights(b)
         for (j in 0 until b) {
             val z = (cz * CELLS + j - 1) * CELL
             val axis = valleyAxis(z)

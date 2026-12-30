@@ -125,9 +125,11 @@ object ChunkMesher {
 
     fun airport(world: World): MeshData = AirportMesh(world).build()
 
-    fun build(world: World, c: ChunkContent): ChunkMeshes {
+    @JvmOverloads
+    fun build(world: World, c: ChunkContent, buffers: TerrainBuffers? = null): ChunkMeshes {
         if (c.submerged) return ChunkMeshes(c.cx, c.cz, empty, empty, empty, empty, clouds(c.clouds))
-        val vertices = FloatArray(grid.vertexCount * MeshBuilder.STRIDE)
+        val floats = grid.vertexCount * MeshBuilder.STRIDE
+        val vertices = buffers?.take(floats) ?: FloatArray(floats)
         for (j in 0 until World.VERTS) for (i in 0 until World.VERTS) {
             val idx = j * World.VERTS + i
             val v = idx * MeshBuilder.STRIDE

@@ -4,6 +4,7 @@ import app.letadlo.game.ChunkContent
 import app.letadlo.game.ChunkMesher
 import app.letadlo.game.ChunkMeshes
 import app.letadlo.game.MeshBounds
+import app.letadlo.game.TerrainBuffers
 import app.letadlo.game.World
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.Executor
@@ -40,6 +41,7 @@ class ChunkManager(private val world: World, radius: Int) {
         }
     }
 
+    private val buffers = TerrainBuffers(12)
     private var grid: GpuMesh.GridIndices? = null
     private val loaded = HashMap<Long, GpuChunk>()
     /** Nejnovější zakázka pro každé právě načítané místo. */
@@ -107,7 +109,7 @@ class ChunkManager(private val world: World, radius: Int) {
             // ještě nezačala, může ji převzít rovnou GL vlákno.
             job?.run()
             val content = job?.get() ?: world.content(ccx + dx, ccz + dz)
-            loaded[k] = upload(ChunkMesher.build(world, content))
+            loaded[k] = upload(ChunkMesher.build(world, content, buffers))
             version++
         }
     }
@@ -118,7 +120,7 @@ class ChunkManager(private val world: World, radius: Int) {
         return try {
             executor.execute {
                 val m = try {
-                    ChunkMesher.build(world, world.content(cx, cz))
+                    ChunkMesher.build(world, world.content(cx, cz), buffers)
                 } catch (e: Exception) {
                     // I zcela prázdná síť je platné moře. Selhání označíme zvlášť.
                     null
@@ -138,6 +140,7 @@ class ChunkManager(private val world: World, radius: Int) {
             val indices = grid ?: GpuMesh.GridIndices(m.terrainNear, m.terrainFar).also { grid = it }
             GpuMesh(m.terrainNear, indices)
         }
+        buffers.recycle(m.terrainNear)
         return GpuChunk(
             m.cx, m.cz,
             terrain, GpuMesh(m.trees), GpuMesh(m.buildings), GpuMesh(m.clouds),
@@ -182,13 +185,19 @@ class ChunkManager(private val world: World, radius: Int) {
             val m = b.meshes
             val k = b.key
             // mezitím objednaná novější verze (např. po dalším výbuchu) má přednost
-            if (b.gen != pending[k]) continue
+            if (b.gen != pending[k]) {
+                if (m != null) buffers.recycle(m.terrainNear)
+                continue
+            }
             pending.remove(k)
             if (m == null) {
                 scheduledRadius = -1 // při příštím seřazení zkusit neúspěšný chunk znovu
                 continue
             }
-            if (Math.abs(m.cx - ccx) > radius + 1 || Math.abs(m.cz - ccz) > radius + 1) continue
+            if (Math.abs(m.cx - ccx) > radius + 1 || Math.abs(m.cz - ccz) > radius + 1) {
+                buffers.recycle(m.terrainNear)
+                continue
+            }
             loaded.remove(k)?.release()
             loaded[k] = upload(m)
             version++

@@ -5,6 +5,7 @@ import app.letadlo.game.FarMesher
 import app.letadlo.game.FarTile
 import app.letadlo.game.FarTowers
 import app.letadlo.game.MeshBounds
+import app.letadlo.game.TerrainBuffers
 import app.letadlo.game.World
 import java.util.ArrayDeque
 import java.util.concurrent.ConcurrentLinkedQueue
@@ -54,6 +55,7 @@ internal class FarTerrain(private val world: World) {
         val towerBounds = towers?.let { MeshBounds.of(it.mesh) }
     }
 
+    private val buffers = TerrainBuffers(3)
     private var grid: GpuMesh.GridIndices? = null
     private val loaded = HashMap<Long, Tile>()
     private val retired = ArrayDeque<Tile>()
@@ -156,7 +158,10 @@ internal class FarTerrain(private val world: World) {
         var changed = false
         for (k in 0 until 2) {
             val b = ready.poll() ?: break
-            if (pending[b.key] != b.gen) continue
+            if (pending[b.key] != b.gen) {
+                if (b.tile != null) buffers.recycle(b.tile.terrain)
+                continue
+            }
             pending.remove(b.key)
             scannedRange = -1f
             if (b.towers != null) {
@@ -172,10 +177,14 @@ internal class FarTerrain(private val world: World) {
                 if (loaded.containsKey(b.key)) damaged.add(b.key)
                 continue
             }
-            if (distance(t.tx, t.tz, camX, camZ) > keepRange) continue
+            if (distance(t.tx, t.tz, camX, camZ) > keepRange) {
+                buffers.recycle(t.terrain)
+                continue
+            }
             loaded.remove(b.key)?.let { retired.addLast(it) }
             val indices = grid ?: GpuMesh.GridIndices(t.terrain).also { grid = it }
             loaded[b.key] = Tile(t, indices)
+            buffers.recycle(t.terrain)
             changed = true
         }
 
@@ -296,11 +305,12 @@ internal class FarTerrain(private val world: World) {
                 if (queue !== ready) return@execute
                 val result = try {
                     if (towersOnly) Built(key, gen, towers = FarMesher.buildTowers(world, tx, tz))
-                    else Built(key, gen, tile = FarMesher.build(world, tx, tz))
+                    else Built(key, gen, tile = FarMesher.build(world, tx, tz, buffers))
                 } catch (t: Throwable) {
                     Built(key, gen) // zkusí se to znovu
                 }
                 if (queue === ready) queue.add(result)
+                else if (result.tile != null) buffers.recycle(result.tile.terrain)
             }
         } catch (e: RejectedExecutionException) {
             pending.remove(key)
