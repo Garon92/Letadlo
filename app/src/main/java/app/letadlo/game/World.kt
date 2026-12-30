@@ -1009,6 +1009,9 @@ class World(val map: MapType) {
     /** Vrátí druh překážky, do které koule (x,y,z,r) narazila, jinak null. */
     fun hitObstacle(x: Float, y: Float, z: Float, r: Float): ObstacleKind? = obstacle(x, y, z, r, true, null)
 
+    internal fun hitAircraft(x: Float, y: Float, z: Float, r: Float, sweep: TurbineRotor.Sweep?) =
+        obstacle(x, y, z, r, true, null, sweep)
+
     /**
      * Jako [hitObstacle] pro pomocné dotazy: když nesmí generovat ([generateForQueries])
      * a okolí ještě není spočítané, vrátí [ifUnknown] (např. BUILDING = místo zamítnout).
@@ -1052,7 +1055,10 @@ class World(val map: MapType) {
         return false
     }
 
-    private fun obstacle(x: Float, y: Float, z: Float, r: Float, generate: Boolean, ifUnknown: ObstacleKind?): ObstacleKind? {
+    private fun obstacle(
+        x: Float, y: Float, z: Float, r: Float, generate: Boolean, ifUnknown: ObstacleKind?,
+        sweep: TurbineRotor.Sweep? = null,
+    ): ObstacleKind? {
         if (map == MapType.MOUNTAINS && AlpineRail.hit(x, y, z, r)) return ObstacleKind.BRIDGE
         if (hasCity && y - r <= RiverBridge.TOWER_TOP) {
             for (i in RiverBridge.all.indices) {
@@ -1086,7 +1092,8 @@ class World(val map: MapType) {
                 if (ifUnknown != null) return ifUnknown
                 continue
             }
-            if (y - r >= c.obstacleTop) continue
+            // Při výletu nad špičky musí dron ještě dokončit průlet rotorem.
+            if (y - r >= c.obstacleTop && (sweep == null || c.turbines.isEmpty())) continue
             for (bld in c.buildings) {
                 if (x + r > bld.minX && x - r < bld.maxX && y + r > bld.minY && y - r < bld.top &&
                     z + r > bld.minZ && z - r < bld.maxZ
@@ -1098,6 +1105,10 @@ class World(val map: MapType) {
                 ) return ObstacleKind.BUILDING
             }
             for (tb in c.turbines) {
+                if (sweep != null) {
+                    if (sweep.hit(tb)) return ObstacleKind.TURBINE
+                    continue
+                }
                 if (abs(x - tb.x) < 3f + r && abs(z - tb.z) < 3f + r && y - r < tb.y + tb.hubHeight) return ObstacleKind.TURBINE
                 val dy = y - (tb.y + tb.hubHeight)
                 val dx = x - tb.x

@@ -472,7 +472,9 @@ object LifeMeshes {
         for (i in 0 until 3) {
             val a = (2 * PI * i / 3).toFloat()
             mb.bladeZ(a, 1f, radius * 0.35f, 2.6f, 0.5f, 0.93f, 0.93f, 0.93f)
-            mb.bladeZ(a, radius * 0.35f, radius, 1.5f, 0.35f, 0.93f, 0.93f, 0.93f)
+            mb.bladeZ(a, radius * 0.35f, radius * .86f, 1.5f, .35f, .93f, .93f, .93f)
+            mb.bladeZ(a, radius * .86f, radius * .94f, 1.5f, .35f, .96f, .19f, .055f)
+            mb.bladeZ(a, radius * .94f, radius, 1.5f, .35f, .93f, .93f, .93f)
         }
         mb.box(-1.4f, -1.4f, -1.6f, 1.4f, 1.4f, 1.2f, 0.9f, 0.9f, 0.9f)
         return mb.build()

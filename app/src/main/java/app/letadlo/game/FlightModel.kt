@@ -100,6 +100,9 @@ class FlightModel(val world: World, val type: AircraftType = AircraftType.SPORT)
     var totalTime = 0f; private set
     /** Čas strávený ve vzduchu. */
     var airTime = 0f; private set
+    private val turbineSweep = if (type.drone && (world.map == MapType.COUNTRYSIDE || world.hasCity))
+        TurbineRotor.Sweep(this) else null
+    val rotorPasses: Int get() = turbineSweep?.passes ?: 0
     /** Uletěná vodorovná vzdálenost ve vzduchu (m). */
     var distance = 0f; private set
     var maxAltitudeAgl = 0f; private set
@@ -202,6 +205,7 @@ class FlightModel(val world: World, val type: AircraftType = AircraftType.SPORT)
         phase = FlightPhase.ROLLING
         crashReason = null
         totalTime = 0f
+        turbineSweep?.reset()
         airTime = 0f
         distance = 0f
         maxAltitudeAgl = 0f
@@ -266,6 +270,7 @@ class FlightModel(val world: World, val type: AircraftType = AircraftType.SPORT)
         // vrtulník a vzducholoď akrobacii neumí – berou jen běžný rozsah
         val r1 = r.coerceIn(-1f, 1f)
         val p1 = p.coerceIn(-1f, 1f)
+        turbineSweep?.beginStep()
         totalTime += dt
         propeller += when {
             type.helicopter -> dt * 6.5f * rotorSpin
@@ -678,7 +683,7 @@ class FlightModel(val world: World, val type: AircraftType = AircraftType.SPORT)
 
     private fun contact(x: Float, y: Float, z: Float, r: Float): CrashReason? {
         if (world.map == MapType.MOUNTAINS && AlpineRail.hitTrain(x, y, z, r, totalTime)) return CrashReason.TRAIN
-        return when (world.hitObstacle(x, y, z, r)) {
+        return when (world.hitAircraft(x, y, z, r, turbineSweep)) {
             ObstacleKind.BUILDING -> CrashReason.BUILDING
             ObstacleKind.BRIDGE -> if (world.map == MapType.MOUNTAINS && RailMouth.hit(x, y, z, r))
                 CrashReason.TUNNEL else CrashReason.BRIDGE

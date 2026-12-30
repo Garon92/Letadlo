@@ -22,7 +22,11 @@ internal fun freeStartName(map: MapType, aircraft: AircraftType, alternate: Bool
         aircraft.lowOnRiver -> "Pod mosty"
         else -> "Nad řekou"
     }
-    MapType.COUNTRYSIDE -> if (alternate) "Mezi větrníky" else "Nad jezerem"
+    MapType.COUNTRYSIDE -> when {
+        !alternate -> "Nad jezerem"
+        aircraft.drone -> "Mezi lopatkami"
+        else -> "Mezi větrníky"
+    }
     MapType.MOUNTAINS -> when {
         alternate -> "Polární záře"
         aircraft == AircraftType.SPORT -> "Pod viaduktem"
@@ -49,6 +53,12 @@ internal fun FlightModel.startFreeFlight(alternate: Boolean = false) {
                 }
             }
             MapType.COUNTRYSIDE -> {
+                if (type.drone) {
+                    // U prvního větrníku se po 6,9 s otevře mezera 21 m od náboje.
+                    // Za ním je možné zahnout k dalším dvěma ve stejné výšce.
+                    placeInAir(7709.485f, 98.475f, -5734.276f, -atan2(World.TURBINE_DIR_X, World.TURBINE_DIR_Z), speed)
+                    return
+                }
                 val z = -5890f + min(700f, speed * 5f)
                 val height = if (type == AircraftType.FIGHTER) 148f else 105f
                 placeInAir(6435f, height, z, 0f, speed)

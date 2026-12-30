@@ -209,6 +209,7 @@ class Missions(
     /** Průlety pod skalními oblouky. */
     var arches = 0; private set
     private var seenMach = 0
+    private var seenRotors = 0
 
     /** Herní čas misí (pro opakování manévrů). */
     private var clock = 0f
@@ -267,6 +268,7 @@ class Missions(
         landingPad?.reset()
         bridges?.reset()
         lastBridge = -100f
+        seenRotors = 0
         behindTrain = false
         for (st in arrayOf(loopStreak, rollStreak, flipStreak, nearStreak, machStreak, archStreak, waterStreak)) { st.last = -1000f; st.n = 0 }
         formationAnnounced = false
@@ -308,6 +310,10 @@ class Missions(
             award((base * repeatFactor(waterStreak)).toInt(), "Nad hladinou · $metres m", false, extend = false, fx = Fx.WHOOSH)
         }
         updateNearMiss(f)
+        if (type.drone && seenRotors != f.rotorPasses) {
+            if (seenRotors < f.rotorPasses) award(550, "Mezi lopatkami!", true, fx = Fx.WHOOSH)
+            seenRotors = f.rotorPasses
+        }
         if (bridges?.update(f) == true && clock - lastBridge > 1f) {
             lastBridge = clock
             when {
@@ -485,7 +491,7 @@ class Missions(
             type.drone -> world.hitObstacle(f.x, f.y, f.z, 5f)
             else -> world.hitObstacle(f.x, f.y, f.z, type.radius + 14f)
         }
-        if (probe != null && probe != ObstacleKind.BRIDGE) {
+        if (probe != null && probe != ObstacleKind.BRIDGE && !(type.drone && probe == ObstacleKind.TURBINE)) {
             // Těsný průlet je úspěšný až při výletu z okolí překážky.
             nearPending = true
         } else if (nearPending) {

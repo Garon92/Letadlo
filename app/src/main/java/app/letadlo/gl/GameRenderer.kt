@@ -17,6 +17,7 @@ import app.letadlo.game.Cloud
 import app.letadlo.game.Popup
 import app.letadlo.game.PrecipitationClip
 import app.letadlo.game.Turbine
+import app.letadlo.game.TurbineRotor
 import app.letadlo.game.Weapon
 import app.letadlo.game.WakeTrail
 import app.letadlo.game.AircraftType
@@ -305,7 +306,6 @@ class GameRenderer(
     private val decals = DynamicMesh()
     private lateinit var reticle: GpuMesh
     private lateinit var reticleEdge: GpuMesh
-    private val bladeYaw = atan2(World.TURBINE_DIR_X, World.TURBINE_DIR_Z)
     private var scorchCount = -1
     private var scorchLast: app.letadlo.game.MeshData? = null
 
@@ -1903,10 +1903,7 @@ class GameRenderer(
         }
         for (t in turbines) {
             if (!near(t.x, t.y + t.hubHeight, t.z, 3500f, 45f)) continue
-            batch.add(
-                bladesT, t.x + World.TURBINE_DIR_X * 4.5f, t.y + t.hubHeight, t.z + World.TURBINE_DIR_Z * 4.5f,
-                bladeYaw, 0f, time * 1.3f + t.phase,
-            )
+            TurbineRotor.addTo(batch, bladesT, t, flight.totalTime)
         }
         // cíle misí
         for (g in missions.goals) {
