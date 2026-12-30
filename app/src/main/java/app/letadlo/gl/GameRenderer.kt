@@ -563,7 +563,7 @@ class GameRenderer(
         precipMesh.init()
         softMesh.init()
         scorchCount = -1
-        coneMesh = GpuMesh(vaporCone())
+        if (fighter) coneMesh = GpuMesh(vaporCone())
         dotMesh = GpuMesh(MeshBuilder(32).apply {
             for (k in 0 until 8) {
                 val a0 = (PI * k / 4).toFloat()
@@ -625,18 +625,25 @@ class GameRenderer(
     }
 
     /** Kužel kondenzované páry, který se objeví při průrazu zvukové bariéry. */
-    private fun vaporCone() = MeshBuilder(64).apply {
-        val seg = 18
-        for (k in 0 until seg) {
-            val a0 = (2.0 * PI * k / seg).toFloat()
-            val a1 = (2.0 * PI * (k + 1) / seg).toFloat()
-            quad(
-                cos(a0) * 1.2f, sin(a0) * 1.2f, -2.5f, cos(a1) * 1.2f, sin(a1) * 1.2f, -2.5f,
-                cos(a1) * 6f, sin(a1) * 6f, 5f, cos(a0) * 6f, sin(a0) * 6f, 5f,
-                0.96f, 0.97f, 1f,
-            )
-        }
-    }.build()
+    private fun vaporCone(): app.letadlo.game.MeshData {
+        val seg = 48
+        val slope = (7.1f - 1.1f) / (5.9f + 2.9f)
+        return MeshBuilder((seg + 1) * 2, seg * 6).apply {
+            // RG = obvod a délka pláště. Stejná pozice na švu potřebuje U = 0 i U = 1.
+            for (i in 0..seg) {
+                val u = i.toFloat() / seg
+                val angle = if (i == seg) 0f else (2.0 * PI * u).toFloat()
+                val x = cos(angle)
+                val y = sin(angle)
+                val b = vertex(x * 1.1f, y * 1.1f, -2.9f, x, y, -slope, u, 0f, 0f)
+                vertex(x * 7.1f, y * 7.1f, 5.9f, x, y, -slope, u, 1f, 0f)
+                if (i > 0) {
+                    tri(b - 2, b, b + 1)
+                    tri(b - 2, b + 1, b - 1)
+                }
+            }
+        }.build()
+    }
 
     /** Oko FPV kamery je při vzletu 9 cm nad zemí. Delší ořez by odkryl vodu pod dráhou, ve výšce zase zpřesní hloubku. */
     private var nearPlane = when {
@@ -2180,16 +2187,18 @@ class GameRenderer(
         precipMesh.draw()
 
         // zvuková bariéra: kužel páry kolem stíhačky, rychle zmizí
-        if (sonicTime < SONIC_LIFE && !crashed && !inCockpit) {
+        if (fighter && sonicTime < SONIC_LIFE && !crashed && !inCockpit) {
             val k = sonicTime / SONIC_LIFE
+            val sc = 0.86f + 0.18f * World.smoothstep(0f, 0.3f, k) + 0.12f * k
+            val opacity = 0.79f * World.smoothstep(0f, 0.075f, k) * (1f - World.smoothstep(0.22f, 1f, k))
             bodyModel(model, 0f, camX, camY, camZ)
-            val sc = 0.9f + 0.35f * k
-            Matrix.scaleM(model, 0, sc, sc, 1f + 0.6f * k)
+            Matrix.translateM(model, 0, 0f, 0f, -0.35f + 1.15f * k)
+            Matrix.scaleM(model, 0, sc, sc, sc)
             p.setMatrix("uViewProj", skyVP)
             p.set("uCamPos", 0f, 0f, 0f)
             p.setMatrix("uModel", model)
             p.set("uMode", Shaders.MODE_EFFECT)
-            p.set("uTint", 1f, 1f, 1f, 0.5f * (1f - k) * (1f - k))
+            p.set("uTint", k, 1f, 1f, opacity)
             coneMesh.draw()
             p.setMatrix("uViewProj", viewProj)
             p.set("uCamPos", camX, camY, camZ)

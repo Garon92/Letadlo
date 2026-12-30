@@ -429,8 +429,29 @@ object Shaders {
                 fragColor = vec4(0.0, 0.0, 0.0, uTint.a * vColor.a);
                 return;
             }
-            if (uMode == 5) {
-                fragColor = vec4(applyFog(vColor.rgb * uTint.rgb, dist), uTint.a);
+            if (uMode == ${MODE_EFFECT}) {
+                // Rázový kužel. Obě vrstvy se přes šev obtáčí celým počtem period.
+                float age = uTint.r;
+                float along = vColor.g;
+                vec2 cloud = texture(uNoise, vec2(vColor.r + age * 0.018, along * 0.35 - age * 0.31 + 0.27)).rg - 0.5;
+                vec2 wisps = texture(uNoise, vec2(vColor.r * 3.0 - age * 0.028, along * 0.79 - age * 0.93 + 0.65)).rg - 0.5;
+                float billow = dot(cloud, vec2(0.72, 0.19)) + dot(wisps, vec2(0.32, 0.13));
+                float h = along - 0.355 * billow;
+                float crest = smoothstep(0.42, 0.63, h);
+                float tuft = smoothstep(-0.18, 0.21, billow + 0.3 * wisps.y);
+                // U trupu zůstává řidší závoj. Na obou okrajích i z boku mizí do ztracena.
+                vec3 n = normalize(vNormal);
+                float facing = abs(dot(n, (vWorld - uCamPos) / max(dist, 0.001)));
+                float veil = smoothstep(0.08, 0.47, along) * (1.0 - smoothstep(0.85, 1.0, along));
+                float tail = 1.0 - smoothstep(0.60, 0.90, h);
+                float opacity = uTint.a * veil * tail * smoothstep(0.01, 0.17, facing)
+                    * mix(0.34, 1.0, crest) * (0.54 + 0.46 * tuft);
+                float light = clamp(0.5 + 0.5 * dot(n, uSunDir), 0.0, 1.0);
+                vec3 shade = uAmbSky * 0.79 + uLightColor * (0.18 + 0.28 * light);
+                vec3 pearl = min(vec3(1.0), (uAmbSky * 0.86 + uLightColor * 0.73 + vec3(0.33))
+                    * (1.0 - 0.38 * uNight * uNight));
+                vec3 col = mix(shade, pearl, clamp(0.06 + 0.68 * crest + 0.24 * tuft + 0.50 * wisps.y, 0.0, 1.0));
+                fragColor = vec4(applyFog(col, dist), opacity);
                 return;
             }
             if (uMode == 7) {
