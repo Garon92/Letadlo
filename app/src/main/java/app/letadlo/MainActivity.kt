@@ -253,6 +253,7 @@ internal val MapType.image get() = when (this) {
     MapType.CANYONS -> R.drawable.scene_canyons
     MapType.CITY -> R.drawable.scene_city
     MapType.COUNTRYSIDE -> R.drawable.scene_countryside
+    MapType.ISLANDS -> R.drawable.scene_islands
 }
 
 private val MapType.description get() = when (this) {
@@ -260,4 +261,5 @@ private val MapType.description get() = when (this) {
     MapType.CANYONS -> "Řeka a skalní oblouky"
     MapType.CITY -> "Mezi mrakodrapy"
     MapType.COUNTRYSIDE -> "Pole, lesy a jezera"
+    MapType.ISLANDS -> "Laguna a maják"
 }

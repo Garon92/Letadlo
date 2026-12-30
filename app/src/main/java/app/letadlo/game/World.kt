@@ -2,6 +2,7 @@ package app.letadlo.game
 
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.abs
+import kotlin.math.atan2
 import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.floor
@@ -31,7 +32,7 @@ class Box(
 /** Druh drobného objektu v krajině. Kolize mají jen stromy a balvany. */
 enum class PropKind(val collides: Boolean, val stone: Boolean = false) {
     CONIFER(true), DECIDUOUS(true), BIRCH(true), BUSH(false), ROCK(true, stone = true), COW(false), SHEEP(false),
-    CACTUS(true), SAGE(false), SANDSTONE(true, stone = true),
+    PALM(true), CACTUS(true), SAGE(false), SANDSTONE(true, stone = true),
 }
 
 class Tree(
@@ -180,8 +181,10 @@ class World(val map: MapType) {
         MapType.CANYONS -> Canyon.AIRPORT
         MapType.CITY -> CITY_HEIGHT
         MapType.COUNTRYSIDE -> 70f
+        MapType.ISLANDS -> 7f
     }
 
+    internal val light = if (map == MapType.ISLANDS) IslandLight(Islands.LIGHT_X, Islands.LIGHT_Y, Islands.LIGHT_Z) else null
     val hasCity: Boolean = map == MapType.CITY
 
     /** Barva prachu, který zvednou výbuchy. */
@@ -191,7 +194,11 @@ class World(val map: MapType) {
     val openSky: Float = if (map == MapType.CANYONS) Canyon.CLEAR else 0f
 
     /** Šířka přechodu mezi letištní rovinou a okolím. V kotlině kaňonu za ní teče řeka. */
-    private val airportFade = if (map == MapType.CANYONS) 350f else 700f
+    private val airportFade = when (map) {
+        MapType.CANYONS -> 350f
+        MapType.ISLANDS -> 260f
+        else -> 700f
+    }
 
     private val cache = ConcurrentHashMap<Long, ChunkContent>()
 
@@ -210,6 +217,7 @@ class World(val map: MapType) {
             MapType.CANYONS -> Canyon.height(x, z)
             MapType.CITY -> cityTerrainHeight(x, z)
             MapType.COUNTRYSIDE -> countrysideHeight(x, z)
+            MapType.ISLANDS -> Islands.height(x, z)
         }
         val w = airportWeight(x, z)
         return if (w <= 0f) h else lerp(h, airportHeight, w)
@@ -290,6 +298,7 @@ class World(val map: MapType) {
 
     fun forestMask(x: Float, z: Float): Float {
         if (abs(x) < 240f && abs(z) < CORRIDOR_Z) return 0f // volný koridor pro vzlet
+        if (map == MapType.ISLANDS) return Islands.forest(x, z)
         // v poušti rostou stromy jen v pásu kolem řeky
         if (map == MapType.CANYONS) return 0.7f * Canyon.riverside(x, z)
         if (hasCity && distToCity(x, z) < CITY_ROAD_RADIUS + 300f) return 0f
@@ -311,6 +320,7 @@ class World(val map: MapType) {
             out[o] = 0.55f; out[o + 1] = 0.55f; out[o + 2] = 0.54f; out[o + 3] = 1f
             return
         }
+        if (map == MapType.ISLANDS) return Islands.ground(x, z, h, ny, out, o)
         val v = Noise.fbm(x / 350f, z / 350f, 2, 5) * 0.5f + 0.5f
         if (map == MapType.CANYONS) {
             Canyon.ground(x, z, h, ny, v, out, o)
@@ -347,7 +357,7 @@ class World(val map: MapType) {
                     airportWeight(x, z) <= 0f
                 ) a = 0f
             }
-            MapType.CITY, MapType.CANYONS -> Unit
+            MapType.CITY, MapType.CANYONS, MapType.ISLANDS -> Unit
         }
 
         // písek u vody, dno pod vodou
@@ -447,7 +457,7 @@ class World(val map: MapType) {
         val houses = ArrayList<House>()
         val clouds = ArrayList<Cloud>()
         if (hasCity) placeCity(cx, cz, heights, buildings, trees, houses)
-        placeVillages(cx, cz, hb, houses)
+        if (map != MapType.ISLANDS) placeVillages(cx, cz, hb, houses)
         placeTrees(cx, cz, heights, normals, trees)
         placeClouds(cx, cz, clouds)
         val turbines = ArrayList<Turbine>()
@@ -490,7 +500,7 @@ class World(val map: MapType) {
                 if (chance >= f) continue
                 if (map == MapType.MOUNTAINS && abs(z - AlpineRail.Z) < 11f &&
                     x > AlpineRail.WEST - 45f && x < AlpineRail.EAST + 45f) continue
-                if (inVillage(x, z, 18f)) continue
+                if (map != MapType.ISLANDS && inVillage(x, z, 18f)) continue
                 val h = localHeight(heights, cx, cz, x, z)
                 if (h < SEA_LEVEL + 1.5f) continue
                 val vi = ((x - cx * CHUNK) / CELL).toInt().coerceIn(0, CELLS)
@@ -499,9 +509,18 @@ class World(val map: MapType) {
                 if (ny < 0.72f) continue
                 val r2 = Noise.hash01(gx, gz, 4)
                 if (map == MapType.MOUNTAINS && h > 1080f + r2 * 120f) continue
+                if (map == MapType.ISLANDS && h < 38f + r2 * 18f) {
+                    val n = (vj * VERTS + vi) * 3
+                    val yaw = atan2(normals[n + 2], normals[n]) + (r2 - 0.5f) * 2.8f
+                    val height = 10f + 8f * Noise.hash01(gx, gz, 5)
+                    out.add(Tree(x, h - 0.35f, z, height, height * 0.34f, PropKind.PALM,
+                        0.86f + 0.26f * Noise.hash01(gx, gz, 6), yaw))
+                    continue
+                }
                 val forestEdge = f in 0.03f..0.3f
                 val kind = when {
                     desert -> Canyon.plant(h, r2)
+                    map == MapType.ISLANDS -> if (r2 < 0.22f) PropKind.BUSH else PropKind.DECIDUOUS
                     forestEdge && Noise.hash01(gx, gz, 7) < 0.35f -> PropKind.BUSH
                     map == MapType.MOUNTAINS -> if (h < 700f && r2 < 0.12f) PropKind.BIRCH else PropKind.CONIFER
                     map == MapType.COUNTRYSIDE -> when {
@@ -706,6 +725,7 @@ class World(val map: MapType) {
             MapType.CITY -> 0.4f
             MapType.MOUNTAINS -> 0.4f
             MapType.CANYONS -> 0.35f
+            MapType.ISLANDS -> return null
         }
         if (Noise.hash01(vx, vz, 201) >= chance) return null
         val x = (vx + 0.25f + 0.5f * Noise.hash01(vx, vz, 202)) * VILLAGE_CELL
@@ -869,6 +889,7 @@ class World(val map: MapType) {
             MapType.MOUNTAINS -> 0.25f
             MapType.CITY -> 0.2f
             MapType.CANYONS -> 0.12f
+            MapType.ISLANDS -> return
         }
         if (Noise.hash01(cx, cz, 410) >= herdChance) return
         val hx = x0 + (0.2f + 0.6f * Noise.hash01(cx, cz, 411)) * CHUNK
@@ -1059,6 +1080,7 @@ class World(val map: MapType) {
         x: Float, y: Float, z: Float, r: Float, generate: Boolean, ifUnknown: ObstacleKind?,
         sweep: TurbineRotor.Sweep? = null,
     ): ObstacleKind? {
+        if (light?.hit(x, y, z, r) == true) return ObstacleKind.BUILDING
         if (map == MapType.MOUNTAINS && AlpineRail.hit(x, y, z, r)) return ObstacleKind.BRIDGE
         if (hasCity && y - r <= RiverBridge.TOWER_TOP) {
             for (i in RiverBridge.all.indices) {
@@ -1121,6 +1143,10 @@ class World(val map: MapType) {
             }
             for (t in c.trees) {
                 if (!t.kind.collides) continue
+                if (t.kind == PropKind.PALM) {
+                    if (IslandPalms.hit(t, x, y, z, r)) return ObstacleKind.TREE
+                    continue
+                }
                 val tr = t.radius * 0.7f + r
                 if (abs(x - t.x) < tr && abs(z - t.z) < tr && y - r < t.y + t.height && y + r > t.y) {
                     return if (t.kind.stone) ObstacleKind.ROCK else if (t.kind == PropKind.CACTUS) ObstacleKind.CACTUS else ObstacleKind.TREE

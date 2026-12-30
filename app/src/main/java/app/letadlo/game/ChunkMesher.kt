@@ -137,12 +137,21 @@ object ChunkMesher {
     }
 
     fun trees(list: List<Tree>): MeshData {
-        val mb = MeshBuilder(list.size * 32 + 4, list.size * 132 + 6)
+        // Na pobřeží často tvoří celý chunk palmy. Rezervace přesné velikosti
+        // ušetří zvětšování polí při přidávání i jejich následné zkrácení.
+        val palms = list.count { it.kind == PropKind.PALM }
+        val others = list.size - palms
+        val mb = MeshBuilder(maxOf(1, others * 32 + palms * IslandPalms.VERTICES),
+            others * 132 + palms * IslandPalms.INDICES)
         for (t in list) addTree(mb, t)
         return mb.build()
     }
 
     fun addTree(mb: MeshBuilder, t: Tree) {
+        if (t.kind == PropKind.PALM) {
+            IslandPalms.add(mb, t)
+            return
+        }
         if (t.burnt) {
             addBurntTree(mb, t)
             return

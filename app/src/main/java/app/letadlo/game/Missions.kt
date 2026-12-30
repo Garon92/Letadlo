@@ -1611,6 +1611,12 @@ class Missions(
     /** Místo, kde čeká zraněný: střecha mrakodrapu, horský svah, louka u vesnice… */
     fun spawnPickup(f: FlightModel) {
         rescueTimer = 0f
+        if (world.map == MapType.ISLANDS && abs(f.x) < 4000f && abs(f.z) < 4000f) {
+            // Mýtiny jsou přístupné od moře a vždy volné, i před načtením okolí.
+            val cay = Islands.cays[rescued % Islands.cays.size]
+            goals.add(Goal(GoalKind.PICKUP, cay.x, world.groundHeight(cay.x, cay.z), cay.z, 10f))
+            return
+        }
         if (world.hasCity && world.distToCity(f.x, f.z) < World.CITY_ROAD_RADIUS + 2500f) {
             val roofs = ArrayList<Box>()
             val c0x = World.chunkOf(f.x)

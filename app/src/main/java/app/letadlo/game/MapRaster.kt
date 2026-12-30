@@ -9,11 +9,18 @@ import kotlin.math.min
 /** Sever nahoře, jeden pixel odpovídá [step] metrům. Negeneruje žádné chunky. */
 internal object MapRaster {
     private const val WATER = 0xFF2085B8.toInt()
+    private const val LAGOON = 0xFF127E9A.toInt()
     private const val ROAD = 0xFF182F47.toInt()
     private const val PARK = 0xFF49AD73.toInt()
     private const val SUBURB = 0xFF88A690.toInt()
     private const val PAVEMENT = 0xFF688197.toInt()
     private const val ROOF = 256
+
+    private fun islands(h: Float) = when {
+        h < 0f -> if (h < -13f) LAGOON else mix(0xFF3FD8C4.toInt(), LAGOON, -h / 13f)
+        h < 5f -> 0xFFF9DE9D.toInt()
+        else -> mix(0xFF57B15D.toInt(), 0xFF134744.toInt(), (h / 300f).coerceIn(0f, 1f))
+    }
 
     /**
      * Zatím nenačtené okolí. Pevná mřížka po 256 m pokrývá obě měřítka i přesah
@@ -47,6 +54,7 @@ internal object MapRaster {
             val bottom = World.lerp(height(i, j + 1), height(i + 1, j + 1), gx - i)
             val h = World.lerp(top, bottom, gz - j)
             return when {
+                world.map == MapType.ISLANDS -> islands(h)
                 h < World.SEA_LEVEL -> WATER
                 world.map == MapType.CANYONS ->
                     mix(0xFFA76945.toInt(), 0xFFE5AD74.toInt(), (h / 650f).coerceIn(0f, 1f))
@@ -100,6 +108,7 @@ internal object MapRaster {
                 val idx = row * World.VERTS + col
                 val h = c.heights[idx]
                 px[p] = when {
+                    world.map == MapType.ISLANDS -> islands(h)
                     h < World.SEA_LEVEL -> WATER
                     world.hasCity && abs(h - World.CITY_HEIGHT) < 0.6f &&
                         world.distToCity(x, z) < World.CITY_ROAD_RADIUS + 40f -> city(x, z, step, px[p])
@@ -124,6 +133,9 @@ internal object MapRaster {
                 val index = row * size + i
                 if (px[index] != 0) px[index] = 0xFFFF8056.toInt()
             }
+        }
+        world.light?.let { light ->
+            line(light.z, light.x - step, light.x + step)
         }
         if (world.hasCity) for (bridge in RiverBridge.all) {
             line(bridge.z, bridge.x - RiverBridge.HALF_LENGTH, bridge.x + RiverBridge.HALF_LENGTH)

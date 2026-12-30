@@ -172,7 +172,7 @@ class GameRenderer(
         freeFlight && !alternate && map == MapType.MOUNTAINS && aircraft == AircraftType.SPORT -> 1
         !alternate -> 0
         map == MapType.MOUNTAINS -> 2
-        map == MapType.CANYONS || map == MapType.CITY -> 1
+        map == MapType.CANYONS || map == MapType.CITY || map == MapType.ISLANDS -> 1
         else -> 0
     }
 
@@ -408,6 +408,7 @@ class GameRenderer(
     private lateinit var shadow: GpuMesh
     private lateinit var airport: GpuMesh
     private var viaduct: GpuMesh? = null
+    private var lighthouse: GpuMesh? = null
     private var bridges: Array<GpuMesh> = emptyArray()
     private var water: GpuMesh? = null
     private val dynamic = DynamicMesh()
@@ -574,6 +575,7 @@ class GameRenderer(
             }
         }
         if (world.map == MapType.MOUNTAINS) viaduct = GpuMesh(AlpineRail.mesh())
+        lighthouse = world.light?.let { GpuMesh(it.mesh()) }
         // V horách je i dno údolí nad úrovní moře.
         if (world.map != MapType.MOUNTAINS) water = GpuMesh(waterQuad(Horizon.MAX_RANGE + 1500f))
         dynamic.init()
@@ -1523,6 +1525,11 @@ class GameRenderer(
                 partnerSmoke.color, 0.57f, 0.5f, partnerSmoke.tip,
             )
         }
+        if (tod == 1 || tod == 2) world.light?.let { light ->
+            if (near(light.x, light.lampY, light.z, curFogEnd, 28f)) {
+                light.glow(soft, camX, camY, camZ, time, if (tod == 2) 1f else .5f)
+            }
+        }
         soft.finish()
         softMesh.upload(soft)
     }
@@ -2053,7 +2060,7 @@ class GameRenderer(
                 p.setMatrix("uModel", identity)
                 chunks.drawTerrain(camX, camZ, lightFrustum, fineTerrain * rangeK * zoomK, 1600f)
                 chunks.drawObjects(camX, camZ, lightFrustum, 1600f, 1600f)
-                drawBridges(1600f)
+                drawLandmarks(1600f)
                 if (abs(camX) < 2800f && abs(camZ) < 4300f) airport.draw()
                 drawParked(p)
             },
@@ -2063,7 +2070,10 @@ class GameRenderer(
             })
     }
 
-    private fun drawBridges(range: Float) {
+    private fun drawLandmarks(range: Float) {
+        world.light?.let { light ->
+            if (abs(camX - light.x) <= range + 25f && abs(camZ - light.z) <= range + 25f) lighthouse?.draw()
+        }
         if (viaduct != null && abs(camZ - AlpineRail.Z) < range &&
             camX >= AlpineRail.WEST - range && camX <= AlpineRail.EAST + range) viaduct?.draw()
         for (i in bridges.indices) {
@@ -2099,6 +2109,7 @@ class GameRenderer(
         shadows.bind(p)
         p.set("uWeather", tod)
         p.set("uAlpine", if (snowing) 1f else 0f)
+        p.set("uIslands", if (world.map == MapType.ISLANDS) 1f else 0f)
         p.set("uCanyon", if (world.map == MapType.CANYONS) 1f else 0f)
         p.set("uCraftOrigin", flight.x, flight.y, flight.z)
         p.set("uWorldOffset", 0f, 0f, 0f)
@@ -2121,7 +2132,7 @@ class GameRenderer(
         p.set("uMode", Shaders.MODE_OBJECTS)
         chunks.drawObjects(camX, camZ, frustum, 2300f * rangeK * zoomK, maxDist)
         far.drawTowers(camX, camZ, frustum, maxDist)
-        drawBridges(maxDist)
+        drawLandmarks(maxDist)
         if (abs(camX) < maxDist + 400f && abs(camZ) < maxDist + 1900f) airport.draw()
         p.set("uMode", Shaders.MODE_CLOUD)
         p.set("uCloudMix", cloudK)

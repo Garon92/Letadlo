@@ -63,10 +63,38 @@ class Flock(
 
 class Boat(var x: Float, var z: Float, var heading: Float, val speed: Float, val sail: Boolean) {
     internal val wake = WakeTrail(boat = true)
+    internal var route: IslandRoute? = null
     var bob = 0f
     var course = heading
     var checkIn = 0f
     var hold = false
+}
+
+/** Dvě rovnoběžné plavby s půlkruhovými obraty. Poloha podle upluté vzdálenosti
+ * zůstane uvnitř ověřeného pásu vody i po mnoha okruzích. */
+internal class IslandRoute(val x: Float, val z: Float, val half: Float, startZ: Float, reverse: Boolean) {
+    private val radius = 12f
+    private val leg = 2f * half + PI.toFloat() * radius
+    private var distance = if (reverse) leg + (startZ - z) + half else z + half - startZ
+
+    fun advance(b: Boat, dt: Float) {
+        distance += b.speed * dt
+        if (distance >= 2f * leg) distance -= 2f * leg
+        val back = distance >= leg
+        val s = if (back) -1f else 1f
+        val along = if (back) distance - leg else distance
+        val arc = along - 2f * half
+        val angle = if (arc > 0f) arc / radius else 0f
+        b.heading = if (back) angle - PI.toFloat() else angle
+        b.course = b.heading
+        if (arc <= 0f) {
+            b.x = x - s * radius
+            b.z = z + s * (half - along)
+        } else {
+            b.x = x - s * radius * cos(angle)
+            b.z = z - s * (half + radius * sin(angle))
+        }
+    }
 }
 
 /**
@@ -90,6 +118,7 @@ class Life(private val world: World, seed: Long = 7L) {
         private const val LANE = World.ROAD / 4f
         private const val G = 9.81f
         private const val ESCAPE_TIME = 10f
+        private const val OFFSHORE_HALF = 3f * World.CELL
     }
 
     val cars = Array(MAX_CARS) { Agent(true, it % CAR_VARIANTS) }
@@ -114,8 +143,11 @@ class Life(private val world: World, seed: Long = 7L) {
 
     fun update(dt: Float, camX: Float, camZ: Float, flight: FlightModel? = null) {
         time += dt
-        updateAgents(cars, dt, camX, camZ)
-        updateAgents(people, dt, camX, camZ)
+        // Na ostrovech nejsou ulice ani vesnice.
+        if (world.map != MapType.ISLANDS) {
+            updateAgents(cars, dt, camX, camZ)
+            updateAgents(people, dt, camX, camZ)
+        }
         val bus = shuttle.bus
         if (bus.active) when (bus.state) {
             Agent.NORMAL -> shuttle.update(dt, flight)
@@ -486,6 +518,69 @@ class Life(private val world: World, seed: Long = 7L) {
 
     private fun riverX(z: Float) = if (world.hasCity) World.riverX(z) else Canyon.river(z)
 
+    private fun addIslandBoat(
+        x: Float, z: Float, half: Float, start: Float, reverse: Boolean, speed: Float, sail: Boolean,
+    ): Boolean {
+        if (boats.size >= MAX_BOATS) return false
+        for (i in boats.indices) {
+            val r = boats[i].route ?: continue
+            if (r.x == x && r.z == z) return false
+        }
+        val route = IslandRoute(x, z, half, start, reverse)
+        val b = Boat(x, start, 0f, speed, sail)
+        b.route = route
+        route.advance(b, 0f)
+        boats.add(b)
+        return true
+    }
+
+    private fun islandTraffic(camX: Float, camZ: Float, flight: FlightModel?) {
+        val axis = Islands.LANE_X
+        if (abs(camX - axis) < 1300f) {
+            val channel = Islands.LIGHT_Z + 100f
+            if (abs(camZ - channel) < 1880f) {
+                // Na obou stranách průlivu zůstává střed lodi nejméně 28 m od osy letu.
+                val origin = (flight?.z ?: camZ).coerceIn(-4350f, -3450f)
+                val first = addIslandBoat(axis + 40f, channel, 765f, origin - 225f, false, 3.8f, true)
+                addIslandBoat(axis - 40f, channel, 765f, origin - 435f, true, 6.6f, false)
+                if (first && flocks.size < MAX_FLOCKS) {
+                    // V široké zátoce se celé hejno vejde nad vodu i při rozletu.
+                    val z = Islands.LIGHT_Z - 400f
+                    val f = addFlock(axis - 45f, z, 14f, true)
+                    f.angle = -f.angSpeed * (origin - z) / (flight?.speed ?: 55f).coerceAtLeast(35f)
+                }
+            }
+            val bay = Islands.LIGHT_Z - 520f
+            if (abs(camZ - bay) < 1750f) {
+                addIslandBoat(axis + 125f, bay, 260f, bay - 70f, true, 4.1f, true)
+            }
+            for (i in 0..3) {
+                val z = Islands.LIGHT_Z - 1250f - i * 1080f
+                val left = i % 2 == 0
+                if (abs(camZ - z) < 1730f) {
+                    addIslandBoat(axis + if (left) -40f else 40f, z, 480f, z + 195f, left,
+                        if (left) 5.9f else 3.5f, !left)
+                }
+            }
+        }
+        if (boats.size >= MAX_BOATS) return
+        // Jen dvě náhodné trasy, zbylá místa potřebujeme v průlivu.
+        if (boats.count { it.route?.half == OFFSHORE_HALF } >= 2) return
+        if (flight != null && flight.airTime > 1f) randomNear(camX, camZ, 1550f, 1850f, tmp)
+        else randomNear(camX, camZ, 480f, 1450f, tmp)
+        val x = floor(tmp[0] / World.CELL) * World.CELL
+        val z = floor(tmp[1] / World.CELL) * World.CELL
+        if (abs(x - axis) < 200f || abs(x) < 85f) return
+        if (boats.any { abs(it.x - x) < 45f && abs(it.z - z) < 230f }) return
+        // Trasa včetně trupu zabere ±16 × ±76 m. Prověřit jednou všechny vrcholy
+        // překrytých trojúhelníků je levnější než hlídat pobřeží za každou lodí.
+        for (i in -1..1) for (j in -4..4) {
+            if (world.rawHeight(x + i * World.CELL, z + j * World.CELL) >= -1f) return
+        }
+        val sail = rnd.nextBoolean()
+        addIslandBoat(x, z, OFFSHORE_HALF, z, rnd.nextBoolean(), if (sail) 3.6f else 6.1f, sail)
+    }
+
     /** Na řece se čluny drží vpravo po proudu i proti němu, na jezeře se vyhnou mělčinám. */
     private fun planCourse(b: Boat) {
         b.checkIn = 0.4f
@@ -493,7 +588,7 @@ class Life(private val world: World, seed: Long = 7L) {
         val fz = -cos(b.heading)
         // Mezi kontrolami upluje člun nanejvýš 3 m, příď má 3,35 m před středem.
         b.hold = world.groundHeight(b.x + fx * 7f, b.z + fz * 7f) >= -0.5f
-        if (world.map != MapType.COUNTRYSIDE && !b.hold) {
+        if ((world.map == MapType.CITY || world.map == MapType.CANYONS) && !b.hold) {
             val sign = if (fz > 0f) 1f else -1f
             val dx = riverX(b.z + sign * 45f) - sign * 10f - b.x
             b.course = atan2(dx, -sign * 45f)
@@ -510,13 +605,18 @@ class Life(private val world: World, seed: Long = 7L) {
         val it = boats.iterator()
         while (it.hasNext()) {
             val b = it.next()
-            val dx = b.x - camX
-            val dz = b.z - camZ
+            val route = b.route
+            val dx = (route?.x ?: b.x) - camX
+            val dz = (route?.z ?: b.z) - camZ
             if (dx * dx + dz * dz > 2400f * 2400f) {
                 it.remove()
                 continue
             }
             b.bob += dt
+            if (route != null) {
+                route.advance(b, dt)
+                continue
+            }
             b.checkIn -= dt
             if (b.checkIn <= 0f) planCourse(b)
             val limit = dt * if (b.sail) 0.36f else 0.64f
@@ -528,8 +628,10 @@ class Life(private val world: World, seed: Long = 7L) {
         }
         boatIn -= dt
         if (boats.size >= MAX_BOATS || boatIn > 0f) return
-        boatIn = 0.18f
-        if (world.map == MapType.COUNTRYSIDE) {
+        boatIn = if (world.map == MapType.ISLANDS) .4f else .18f
+        if (world.map == MapType.ISLANDS) {
+            islandTraffic(camX, camZ, flight)
+        } else if (world.map == MapType.COUNTRYSIDE) {
             // Při nízkém startu nad jezerem jsou první dvě lodě po stranách trasy, racci krouží nad ní.
             if (flight != null && flight.phase == FlightPhase.AIRBORNE && flight.airTime < 0.5f && boats.size < 2) {
                 val sail = boats.isEmpty()

@@ -17,6 +17,7 @@ internal fun skyPresets(map: MapType): Array<SkyLight> = arrayOf(
         fog = when (map) {
             MapType.MOUNTAINS -> floatArrayOf(0.74f, 0.87f, 0.96f)
             MapType.CANYONS -> floatArrayOf(0.79f, 0.86f, 0.93f)
+            MapType.ISLANDS -> floatArrayOf(0.67f, 0.89f, 0.97f)
             else -> floatArrayOf(0.82f, 0.90f, 0.96f)
         },
         dir = norm(-0.75f, 0.60f, 0.32f), light = floatArrayOf(0.98f, 0.86f, 0.68f),

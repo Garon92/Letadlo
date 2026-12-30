@@ -75,6 +75,7 @@ object Shaders {
         uniform int uWeather;
         uniform float uAlpine;
         uniform float uCanyon;
+        uniform float uIslands;
         uniform sampler2D uNoise;
         uniform highp sampler2DShadow uLandDepth;
         uniform highp sampler2DShadow uCraftDepth;
@@ -152,7 +153,11 @@ object Shaders {
             float meadow = region.r * 0.63 + detail.r * 0.25 + fine.r * 0.12;
             vec3 tint = mix(vec3(0.52, 0.79, 1.13), vec3(1.38, 1.14, 0.82), smoothstep(0.27, 0.72, meadow));
             if (uCanyon > 0.5) base = sandstone(p, base, n, region, detail, fine, dist);
-            else base *= tint;
+            else if (uIslands > 0.5) {
+                base *= mix(vec3(0.65, 0.78, 0.89), vec3(1.37, 1.18, 0.93), meadow);
+                float grove = smoothstep(0.30, 0.72, detail.r + 0.25 * (fine.g - 0.5));
+                base *= 0.84 + 0.33 * grove;
+            } else base *= tint;
             if (uAlpine > 0.5) base *= vec3(0.77, 0.92, 1.14);
             if (uAlpine > 0.5) {
                 float crags = (detail.g - 0.5) * 0.18 + (region.g - 0.5) * 0.15;
@@ -174,7 +179,13 @@ object Shaders {
                 vec3 sand = mix(vec3(0.36, 0.27, 0.19), vec3(0.85, 0.73, 0.49), smoothstep(0.3, 1.8, shore));
                 sand *= 0.80 + 0.22 * fine.r + 0.16 * fine.a;
                 float wash = (1.0 - smoothstep(0.12, 0.52, p.y)) * smoothstep(0.32, 0.64, fine.r);
-                base = mix(mix(sand, vec3(0.69, 0.86, 0.80), wash), base, smoothstep(1.7, 3.8, shore));
+                if (uIslands > 0.5) {
+                    sand = mix(vec3(0.76, 0.73, 0.57), vec3(1.05, 0.98, 0.82), smoothstep(0.2, 1.1, shore));
+                    float surf = p.y + 0.26 * sin(1.8 * uTime + 10.0 * detail.g) + 0.42 * (fine.r - 0.5);
+                    wash = 1.0 - smoothstep(0.25, 0.72, surf);
+                    sand *= 0.90 + 0.20 * fine.r;
+                }
+                base = mix(mix(sand, vec3(0.81, 0.96, 0.98), wash), base, smoothstep(1.7, 3.8, shore));
             }
             vec2 outside = max(abs(p.xz) - uRunway.zw, vec2(0.0));
             float border = length(outside);
@@ -505,6 +516,14 @@ object Shaders {
                 float grazing = 1.0 - clamp(dot(wn, v), 0.0, 1.0);
                 float fres = grazing * grazing * grazing;
                 vec3 lake = mix(vec3(0.01, 0.26, 0.41), vec3(0.03, 0.61, 0.60), waves.r);
+                if (uIslands > 0.5) {
+                    float reef = texture(uNoise, p * 0.00055).g;
+                    float shelf = smoothstep(0.26, 0.68, reef + 0.32 * (waves.g - 0.5));
+                    lake = mix(vec3(0.0, 0.36, 0.59), vec3(0.06, 0.84, 0.77), shelf);
+                    lake *= 0.84 + 0.28 * waves.r + 0.12 * chop.g;
+                    lake *= uWeather == 3 ? 0.72 : 1.0;
+                    fres *= 0.64;
+                }
                 vec3 deep = mix(lake, vec3(0.008, 0.03, 0.08), uNight);
                 vec3 sky = mix(uSkyColor, uFogColor, 1.0 - smoothstep(-0.15, 0.38, ray.y));
                 vec3 col = mix(deep, sky, 0.12 + 0.76 * fres);

@@ -10,6 +10,7 @@ private val AircraftType.lowOnRiver: Boolean
     get() = this == AircraftType.SPORT || drone || helicopter || this == AircraftType.BOMBER
 
 internal fun freeStartName(map: MapType, aircraft: AircraftType, alternate: Boolean): String = when (map) {
+    MapType.ISLANDS -> if (alternate) "Nad lagunou" else "U majáku"
     MapType.CANYONS -> when {
         !alternate -> "Skalní oblouky"
         aircraft == AircraftType.SPORT -> "Let ve dvojici"
@@ -41,6 +42,7 @@ internal fun FlightModel.startFreeFlight(alternate: Boolean = false) {
     val slow = type.vertical
     if (alternate) {
         when (world.map) {
+            MapType.ISLANDS -> placeInAir(Islands.LANE_X, 392f, -3000f, 0f, speed)
             MapType.CITY -> {
                 // Přímá část řeky se dvěma mosty. Nejtěžší a nejrychlejší stroje
                 // mají výhled nad věžemi a mohou se k řece snést vlastní rychlostí.
@@ -71,6 +73,16 @@ internal fun FlightModel.startFreeFlight(alternate: Boolean = false) {
         return
     }
     when (world.map) {
+        MapType.ISLANDS -> {
+            val height = when (type) {
+                AircraftType.DRONE -> 7f
+                AircraftType.SPORT, AircraftType.HELICOPTER -> 19f
+                AircraftType.AIRLINER, AircraftType.AIRSHIP -> 69f
+                else -> 38f
+            }
+            val lead = (speed * 6f).coerceIn(240f, 800f)
+            placeInAir(Islands.LANE_X, height, Islands.LIGHT_Z + lead, 0f, speed)
+        }
         MapType.CANYONS -> {
             // Přímá část toku u druhého velkého oblouku. Trať vede středem otvoru.
             val arch = Canyon.riverArch(-5)
