@@ -28,11 +28,13 @@ import android.widget.Toast
 import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
 import app.letadlo.game.AircraftType
+import app.letadlo.game.ApproachCue
 import app.letadlo.game.FlightPhase
 import app.letadlo.game.Fx
 import app.letadlo.game.MapType
 import app.letadlo.game.Medals
 import app.letadlo.game.Popup
+import app.letadlo.game.RunwaySound
 import app.letadlo.gl.FlightResult
 import app.letadlo.gl.GameRenderer
 import app.letadlo.gl.HudState
@@ -139,6 +141,7 @@ class GameActivity : Activity(), GameRenderer.Listener {
     private lateinit var crashRecord: TextView
 
     private val recentPopups = ArrayList<String>()
+    private var seenLandings = 0
     private val handler = Handler(Looper.getMainLooper())
     private var countdownStep = 0
     private val countdownTick = Runnable { tickCountdown() }
@@ -695,6 +698,7 @@ class GameActivity : Activity(), GameRenderer.Listener {
         crashing = false
         saveProgress()
         bestBefore = Records.bestScore(this, map, aircraft)
+        seenLandings = 0
         recentPopups.clear()
         handler.removeCallbacks(hidePopup)
         hudPopup.animate().cancel()
@@ -1061,7 +1065,17 @@ class GameActivity : Activity(), GameRenderer.Listener {
             if (!s.lowFlying && hudLow.visibility == View.VISIBLE) hudLow.updateText("▼ NÍZKÝ LET")
             hudLow.visibility = if (s.lowFlying && overlay == Overlay.NONE && !s.pullUp) View.VISIBLE else View.INVISIBLE
         }
-        if (s.popups.isNotEmpty()) showPopups(s.popups)
+        val rolling = aircraft == AircraftType.AIRLINER && s.phase == FlightPhase.ROLLING && s.landings > 0
+        val touchdown = rolling && s.landings > seenLandings && overlay == Overlay.NONE && !crashing
+        seenLandings = s.landings
+        if (aircraft == AircraftType.AIRLINER) {
+            sound?.runway(rolling, s.brake, if (touchdown) s.touchdownVs else Float.NaN)
+            if (touchdown) {
+                val hit = RunwaySound.firmness(s.touchdownVs)
+                buzz(16L + (42f * hit).toLong(), 76 + (124f * hit).toInt())
+            }
+        }
+        if (s.popups.isNotEmpty()) showPopups(s.popups, touchdown)
         steamBar?.progress = (s.steam * 100f).toInt()
         if (overlay == Overlay.COUNTDOWN && !pendingCountdown) {
             countdownSub.updateText(if (s.calibrating) getString(R.string.hold_still) else "Rovný let nastaven  ·  Klepnutím spustíš let")
@@ -1095,6 +1109,19 @@ class GameActivity : Activity(), GameRenderer.Listener {
             aircraft.helicopter && renderer.flight.hoverInput -> null
             aircraft.helicopter && s.phase == FlightPhase.AIRBORNE && s.airTime < 4f ->
                 "Podržením H zastavíš a můžeš se otočit na místě."
+            s.approachCue != null -> when (s.approachCue) {
+                ApproachCue.START -> if (tilt.invertPitch) "Lehce nakloň telefon k sobě a klesej." else "Lehce nakloň telefon od sebe a klesej."
+                ApproachCue.SHORT -> "Jsi nízko · přitáhni."
+                ApproachCue.GO_AROUND -> "Krátká dráha · výrazně přitáhni."
+                ApproachCue.HIGH -> "Klesej trochu víc."
+                ApproachCue.LOW -> "Zpomal klesání."
+                ApproachCue.GLIDE -> "Správný sestup · drž směr."
+                ApproachCue.FLARE -> "Teď srovnej telefon."
+                ApproachCue.EASE -> "Jemně dosedni."
+                ApproachCue.LEFT -> "Vrať se doleva k ose dráhy."
+                ApproachCue.RIGHT -> "Vrať se doprava k ose dráhy."
+            }
+            s.brake && s.speedKmh > 8 -> "Brzdění"
             s.partnerHeight != null -> {
                 val dy = s.partnerHeight - s.altitude
                 when {
@@ -1136,7 +1163,7 @@ class GameActivity : Activity(), GameRenderer.Listener {
     }
 
     /** Vyskakující body – poslední dvě hlášky, po chvíli zmizí. K úspěchům zvuk a krátké zavibrování. */
-    private fun showPopups(list: List<Popup>) {
+    private fun showPopups(list: List<Popup>, touchdown: Boolean) {
         var fx = Fx.NONE
         var hasPopup = false
         for (p in list) {
@@ -1161,8 +1188,10 @@ class GameActivity : Activity(), GameRenderer.Listener {
         if (!hasPopup) return
         when (fx) {
             Fx.COMBO -> {
-                sound?.chime(EngineSound.CHIME_BIG)
-                buzz(70, 220)
+                if (!touchdown) {
+                    sound?.chime(EngineSound.CHIME_BIG)
+                    buzz(70, 220)
+                }
                 // skóre zazáří zlatě
                 hudScore.animate().cancel()
                 hudScore.setTextColor(0xFFFFD84A.toInt())
@@ -1172,10 +1201,10 @@ class GameActivity : Activity(), GameRenderer.Listener {
                     hudScore.setTextColor(0xFFFFFFFF.toInt())
                 }.start()
             }
-            Fx.BIG -> { sound?.chime(EngineSound.CHIME_BIG); buzz(45, 170) }
-            Fx.SMALL -> { sound?.chime(EngineSound.CHIME_SMALL); buzz(18, 70) }
-            Fx.WHOOSH -> buzz(25, 90)
-            Fx.BAD -> { sound?.chime(EngineSound.CHIME_BAD); buzz(60, 90) }
+            Fx.BIG -> if (!touchdown) { sound?.chime(EngineSound.CHIME_BIG); buzz(45, 170) }
+            Fx.SMALL -> if (!touchdown) { sound?.chime(EngineSound.CHIME_SMALL); buzz(18, 70) }
+            Fx.WHOOSH -> if (!touchdown) buzz(25, 90)
+            Fx.BAD -> if (!touchdown) { sound?.chime(EngineSound.CHIME_BAD); buzz(60, 90) }
         }
         while (recentPopups.size > 2) recentPopups.removeAt(0)
         hudPopup.text = recentPopups.joinToString("\n")

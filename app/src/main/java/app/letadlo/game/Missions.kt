@@ -302,6 +302,7 @@ class Missions(
         if (freeFlight) {
             // Ve volném letu zůstane zvuk průletu a zpětná vazba na triky. Bez generování úkolů.
             if (type.drone) updateFlips(f)
+            if (type == AircraftType.AIRLINER && f.brake) updateAirliner(dt, f)
             combat?.recentExplosions?.clear()
             return
         }
@@ -546,6 +547,7 @@ class Missions(
         } else if (!freeFlight && type != AircraftType.AIRLINER) {
             popups.add(Popup("Přistání – body až po dalším okruhu", 0))
         }
+        if (freeFlight && f.brake) stage = Stage.BRAKING
         if (type == AircraftType.AIRLINER && stage == Stage.LAND) {
             award(2500, "Let dokončen", false, fx = Fx.BIG)
             airlinerFlights++
@@ -897,7 +899,7 @@ class Missions(
                 stageTimer = 3f
                 // otočí se tam, kde zbývá dost dráhy na další rozjezd (a srovná se do osy)
                 f.taxiTarget = f.bestTakeoffHeading()
-                popups.add(Popup("Stojíš – další let za chvíli", 0))
+                popups.add(Popup(if (freeFlight) "Zastaveno · připrav se na vzlet" else "Stojíš – další let za chvíli", 0))
             }
             Stage.DONE -> {
                 stageTimer -= dt
@@ -905,7 +907,7 @@ class Missions(
                     f.brake = false
                     stage = Stage.ROUTE
                     routeDone = 0
-                    startRings(f)
+                    if (!freeFlight) startRings(f)
                 }
             }
             else -> Unit

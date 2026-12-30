@@ -12,6 +12,7 @@ internal fun freeStartName(map: MapType, aircraft: AircraftType, alternate: Bool
     MapType.CANYONS -> when {
         !alternate -> "Skalní oblouky"
         aircraft == AircraftType.SPORT -> "Let ve dvojici"
+        aircraft == AircraftType.AIRLINER -> "Na přistání"
         else -> "Nad kaňonem"
     }
     MapType.CITY -> when {
@@ -46,7 +47,9 @@ internal fun FlightModel.startFreeFlight(alternate: Boolean = false) {
                 placeInAir(6435f, height, z, 0f, speed)
             }
             MapType.MOUNTAINS -> placeInAir(0f, 930f, -3120f, 0f, speed)
-            MapType.CANYONS -> placeInAir(Canyon.axis(-5700f) - 730f, Canyon.CLEAR + 20f, -5700f, 0.56f, speed)
+            MapType.CANYONS -> if (type == AircraftType.AIRLINER) {
+                startFinalApproach()
+            } else placeInAir(Canyon.axis(-5700f) - 730f, Canyon.CLEAR + 20f, -5700f, 0.56f, speed)
         }
         return
     }

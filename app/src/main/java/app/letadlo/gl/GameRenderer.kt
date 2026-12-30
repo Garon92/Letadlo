@@ -4,6 +4,8 @@ import android.opengl.GLES30
 import android.opengl.GLSurfaceView
 import android.opengl.Matrix
 import app.letadlo.game.Agent
+import app.letadlo.game.Touchdown
+import app.letadlo.game.ApproachCue
 import app.letadlo.game.Avenues
 import app.letadlo.game.AirTraffic
 import app.letadlo.game.AircraftMeshes
@@ -82,6 +84,10 @@ class HudState(
     val objective: String,
     val lowFlying: Boolean,
     val partnerHeight: Int?,
+    val approachCue: ApproachCue?,
+    val brake: Boolean,
+    val landings: Int,
+    val touchdownVs: Float,
     val popups: List<Popup>,
     val markers: FloatArray,
     /** Pára vzducholodi 0..1, jinak -1. */
@@ -309,6 +315,7 @@ class GameRenderer(
     private val softMesh = DynamicMesh()
     private val effects = SoftEffects(soft)
     private val wake = WakeTrail()
+    private val touchdown = if (aircraft == AircraftType.AIRLINER) Touchdown(flight) else null
     private lateinit var softProg: GlProgram
 
     /** Úhel pohledu prudce dolů/nahoru (jen informativně; ořez řeší roviny zorného pole). */
@@ -322,7 +329,7 @@ class GameRenderer(
 
     private val fleet = java.util.EnumMap<AircraftType, FlightMeshes>(AircraftType::class.java)
     private lateinit var player: FlightMeshes
-    private var gearExtension = if (freeFlight) 0f else 1f
+    private var gearExtension = if (freeFlight && !flight.landingFlaps) 0f else 1f
     private lateinit var shadows: SunShadows
     private val lightFrustum = FloatArray(16)
     private var screenWidth = 1
@@ -447,11 +454,12 @@ class GameRenderer(
         if (freeFlight) flight.startFreeFlight(alternate) else flight.reset()
         chase.reset()
         rescueCam?.reset()
-        gearExtension = if (freeFlight) 0f else 1f
+        gearExtension = if (freeFlight && !flight.landingFlaps) 0f else 1f
         mapTimer = 1f
         hudTimer = 1f
         life.reset()
         wake.reset()
+        touchdown?.reset()
         combat.reset()
         missions.reset()
         chunks.loadNow(flight.x, flight.z, 1)
@@ -654,7 +662,11 @@ class GameRenderer(
                 // vysune se jen před přistáním, ne při nízkém průletu
                 val landing = flight.speed < 1.6f * aircraft.rotateSpeed ||
                     abs(flight.x) < 300f && abs(flight.z) < World.RUNWAY_HALF_LENGTH + 1200f
-                val gearTarget = if (landing) 1f - World.smoothstep(3f, 27f, flight.altitudeAgl) else 0f
+                val gearTarget = when {
+                    flight.landingFlaps -> 1f
+                    landing -> 1f - World.smoothstep(3f, 27f, flight.altitudeAgl)
+                    else -> 0f
+                }
                 gearExtension += (gearTarget - gearExtension).coerceIn(-dt, 1.8f * dt)
                 if (flight.phase == FlightPhase.ROLLING) gearExtension = 1f
             }
@@ -684,6 +696,7 @@ class GameRenderer(
         if (running) {
             life.update(dt, camX, camZ, flight)
             wake.fly(dt, flight)
+            touchdown?.step(dt)
             for (boat in life.boats) boat.wake.sail(dt, boat)
             combat.update(dt, flight, weapon)
             traffic.update(dt, flight)
@@ -790,6 +803,10 @@ class GameRenderer(
                     comboFraction = (missions.comboLeft / Missions.COMBO_TIME).coerceIn(0f, 1f),
                     objective = missions.objective,
                     lowFlying = missions.lowFlying,
+                    approachCue = if (flight.landingFlaps) ApproachCue.read(flight) else null,
+                    brake = flight.brake,
+                    landings = flight.landings,
+                    touchdownVs = flight.touchdownVs,
                     partnerHeight = if (flight.airTime < 7f) traffic.partner?.y?.toInt() else null,
                     popups = ArrayList(missions.popups).also { missions.popups.clear() },
                     markers = mapMarkers(),
@@ -907,7 +924,9 @@ class GameRenderer(
         Matrix.setIdentityM(out, 0)
         Matrix.translateM(out, 0, f.x - ox, f.y - oy, f.z - oz)
         Matrix.rotateM(out, 0, -deg(f.heading), 0f, 1f, 0f)
-        Matrix.rotateM(out, 0, deg(f.pitch - lean), 1f, 0f, 0f)
+        // Letový model udává sklon trajektorie. Vztlak při nízké rychlosti
+        // vyžaduje vyšší úhel náběhu, po dotyku se příď postupně položí.
+        Matrix.rotateM(out, 0, deg(f.pitch - lean) + (touchdown?.nose ?: 0f), 1f, 0f, 0f)
         Matrix.rotateM(out, 0, -deg(f.bank + f.flipRoll), 0f, 0f, 1f)
     }
 
@@ -1026,17 +1045,20 @@ class GameRenderer(
                 (1f - World.smoothstep(3f, 18f, f.y - f.gearHeight)) * (1f - aeroCam) * (1f - chase.focus)
             // Při zvednutí nosu má vrtulník dlouhý ocas těsně pod kamerou.
             val flare = if (aircraft.helicopter) World.smoothstep(-0.04f, 0.12f, f.pitch) * (1f - chase.focus) else 0f
-            val back = chase.distance * (1.85f / aspect).coerceIn(1f, 1.3f) * (1f + skim * 0.38f + flare * 0.22f)
+            // Na přiblížení rozhled nad vysokou směrovkou dopravního stroje.
+            val runway = if (f.landingFlaps || f.brake) (1f - chase.focus) * World.smoothstep(0f, 54f, f.speed) else 0f
+            val back = chase.distance * (1.85f / aspect).coerceIn(1f, 1.3f) *
+                (1f + skim * 0.38f + flare * 0.22f + runway * 0.16f)
             // Nad mraky sklonit pohled k zemi, zachovat ale v záběru obzor i trup.
             val high = World.smoothstep(530f, 1650f, f.y - world.airportHeight) *
                 (1f - aeroCam) * (1f - chase.focus)
-            val lift = back * (chase.lift + intro * 0.05f - skim * 0.05f + high * 0.16f)
+            val lift = back * (chase.lift + intro * 0.05f - skim * 0.05f + high * 0.16f + runway * 0.18f)
             tx = f.x - cfx * back + ux * lift
             ty = f.y - cfy * back + uy * lift
             tz = f.z - cfz * back + uz * lift
             // Krátký předstih ve směru kamery udrží ocas v záběru i v prudkém stoupání.
-            val ahead = back * (0.43f - 0.36f * skim - 0.18f * high - 0.21f * flare) * (1f - chase.focus)
-            val up = back * World.lerp(chase.aim, 0.035f, chase.focus) * (1f - skim - 0.36f * high - 0.60f * flare)
+            val ahead = back * (0.43f - 0.36f * skim - 0.18f * high - 0.21f * flare - runway * 0.065f) * (1f - chase.focus)
+            val up = back * World.lerp(chase.aim, 0.035f, chase.focus) * (1f - skim - 0.36f * high - 0.60f * flare - runway * 0.62f)
             lx = f.x + cfx * ahead + ux * up
             ly = f.y + cfy * ahead + uy * up
             lz = f.z + cfz * ahead + uz * up
@@ -1432,6 +1454,7 @@ class GameRenderer(
         if (jet) effects.afterburner(model2, flight.speed / aircraft.maxSpeed, time)
         if (aircraft.helicopter) effects.downwash(flight, time)
         wake.draw(soft, quality > 0)
+        touchdown?.draw(soft)
         for (boat in life.boats) {
             if (near(boat.x, World.SEA_LEVEL, boat.z, 900f * rangeK, 45f)) boat.wake.draw(soft, false)
         }

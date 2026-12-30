@@ -119,6 +119,9 @@ class FlightModel(val world: World, val type: AircraftType = AircraftType.SPORT)
 
     /** Brzdění na zemi (dopravní letadlo po dokončeném letu). */
     var brake = false
+    /** Vysunuté klapky a snížený tah na krátkém finále. Kurz a sklon stále řídí pilot. */
+    var landingFlaps = false
+        private set
 
     /** Kurz, na který se stojící letadlo na dráze otočí (pojíždění před dalším vzletem); NaN = nic. */
     var taxiTarget = Float.NaN
@@ -198,6 +201,7 @@ class FlightModel(val world: World, val type: AircraftType = AircraftType.SPORT)
         hasTakenOff = false
         rotorSpin = 0f
         brake = false
+        landingFlaps = false
         steam = 1f
         boostInput = false
         hoverInput = false
@@ -232,6 +236,14 @@ class FlightModel(val world: World, val type: AircraftType = AircraftType.SPORT)
         phase = FlightPhase.AIRBORNE
         hasTakenOff = true
         rotorSpin = 1f
+    }
+
+    /** Zhruba půl minuty k dotyku. Světla PAPI míří 300 metrů za práh. */
+    internal fun startFinalApproach() {
+        val toLights = 2200f
+        val height = world.airportHeight + type.gearHeight + 1.2f + toLights * 0.0524f
+        placeInAir(0f, height, World.RUNWAY_HALF_LENGTH - 300f + toLights, 0f, 78f)
+        landingFlaps = true
     }
 
     /**
@@ -304,6 +316,16 @@ class FlightModel(val world: World, val type: AircraftType = AircraftType.SPORT)
             }
         }
         val accel = if (brake) {
+            // Na zemi hráč nemá směrovku. Při dojezdu srovnávej kola s osou
+            // pozvolna, bez přesouvání stroje i bez zásahu do samotného letu.
+            if (speed > 3f && type == AircraftType.AIRLINER) {
+                val forward = cos(heading) >= 0f
+                val axis = if (forward) 0f else PI.toFloat()
+                val steer = ((if (forward) -x else x) / 150f).coerceIn(-0.1f, 0.1f)
+                val correction = wrapPi(axis + steer - heading) * (1f - exp(-1.6f * dt))
+                val limit = rad(5f) * dt
+                heading = wrapPi(heading + correction.coerceIn(-limit, limit))
+            }
             // brzdí tak, aby zastavil ještě na dráze, i když dosedl daleko za prahem
             val left = World.RUNWAY_HALF_LENGTH + z * cos(heading) - 100f
             -max(7f, speed * speed / (2f * max(40f, left)))
@@ -427,12 +449,20 @@ class FlightModel(val world: World, val type: AircraftType = AircraftType.SPORT)
 
     private fun updateAir(dt: Float, r: Float, p: Float) {
         airTime += dt
-        steer(dt, r, p, stallLimit = true)
+        // Při výrazném přitažení nebo odletu od dráhy vrať cestovní výkon.
+        if (landingFlaps && (p > 0.42f || abs(r) > 0.7f || abs(x) > 320f ||
+                z < -World.RUNWAY_HALF_LENGTH || abs(heading) > rad(45f))) landingFlaps = false
+        if (landingFlaps) {
+            steer(dt, r * 0.65f, p * (12f / type.maxPitchDownDeg), stallLimit = true)
+        } else steer(dt, r, p, stallLimit = true)
         val stall = type.stallSpeed
 
         // v zatáčce trochu víc odporu, ve stoupání ubývá rychlost, v klesání přibývá
         val bankDrag = 1f + 0.35f * abs(sin(bank))
-        val accel = type.thrust - type.drag * bankDrag * speed * speed - G * sin(pitch) * 0.85f
+        // S klapkami při sestupu 3° vychází rovnováha tahu a odporu kolem 78 m/s.
+        val thrust = if (landingFlaps) 1.65f else type.thrust
+        val drag = if (landingFlaps) 0.00034f else type.drag
+        val accel = thrust - drag * bankDrag * speed * speed - G * sin(pitch) * 0.85f
         speed = (speed + accel * dt).coerceIn(type.minSpeed, type.maxSpeed)
 
         val sink = if (speed < stall) (stall - speed) * 1.3f else 0f
@@ -671,6 +701,10 @@ class FlightModel(val world: World, val type: AircraftType = AircraftType.SPORT)
                 loopSpin.release()
                 touchdownVs = verticalSpeed
                 lastLandingOnRunway = world.onRunway(x, z)
+                if (landingFlaps) {
+                    brake = true
+                    landingFlaps = false
+                }
                 landings++
                 y = gh + type.gearHeight
                 phase = FlightPhase.ROLLING
