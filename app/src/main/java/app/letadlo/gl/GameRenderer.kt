@@ -280,6 +280,7 @@ class GameRenderer(
     private val gearT by lazy(LazyThreadSafetyMode.NONE) { LifeMeshes.gear() }
     private val shellT = LifeMeshes.shell()
     private val pirateT by lazy(LazyThreadSafetyMode.NONE) { AircraftMeshes.pirateAirship() }
+    private val pennants = if (aircraft.airship) app.letadlo.game.AirshipPennants() else null
     private var steamTimer = 0f
     private val helipadT by lazy(LazyThreadSafetyMode.NONE) { LifeMeshes.helipad() }
     private lateinit var ringMesh: GpuMesh
@@ -1837,6 +1838,9 @@ class GameRenderer(
 
     private fun buildBatch() {
         batch.clear()
+        if (pennants != null && !cockpit && (flight.phase != FlightPhase.CRASHED || crashTime < .12f)) {
+            pennants.append(batch, flight)
+        }
         if (world.hasCity) Avenues.append(batch, camX, camY, camZ, rangeK) { x, z, range ->
             near(x, World.CITY_HEIGHT + 4f, z, range, 5f)
         }
@@ -2501,13 +2505,11 @@ class GameRenderer(
         GLES30.glDisable(GLES30.GL_DEPTH_TEST)
         GLES30.glEnable(GLES30.GL_BLEND)
         GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
-        var nextGear = Int.MAX_VALUE
-        for (g in missions.goals) if (g.kind == GoalKind.GEAR && g.order < nextGear) nextGear = g.order
         // značky za dalekou ořezovou rovinou se přisunou ke kameře (na obrazovce vypadají stejně)
         val far = fogEnd * 0.9f
         for (g in missions.goals) {
             if (g.dead || g.preview) continue
-            if (g.kind == GoalKind.GEAR && g.order != nextGear) continue
+            if (g.kind == GoalKind.GEAR && g !== missions.nextGear) continue
             val my = markerY(g)
             val dx = g.x - camX
             val dy = my - camY

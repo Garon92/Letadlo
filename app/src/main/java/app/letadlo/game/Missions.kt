@@ -177,6 +177,8 @@ class Missions(
     private val cruise = type.cruise
     private var chainTotal = 0
     private var chainGot = 0
+    internal var nextGear: Goal? = null
+        private set
     private var lapGates = 0
     private var lapTime = 0f
     private var seenFlips = 0
@@ -245,6 +247,7 @@ class Missions(
         lowFlying = false
         started = false; lowAccum = 0f; lowTimer = 0f; nearCooldown = 0f; seenLandings = 0
         carrying = false; rescueTimer = 0f
+        nextGear = null
         stage = Stage.ROUTE; routeDone = 0; stageTimer = 0f
         objective = ""
         clock = 0f
@@ -1254,14 +1257,18 @@ class Missions(
     /** Řetěz zlatých ozubených kol po plynulé křivce údolími a mezi domy. */
     fun spawnGearChain(f: FlightModel) {
         goals.removeAll { it.kind == GoalKind.GEAR }
-        var h = f.travelHeading + (rnd.nextFloat() - 0.5f) * 0.6f
-        var x = f.x + sin(h) * 260f
-        var z = f.z - cos(h) * 260f
+        val takeoff = !f.hasTakenOff && f.phase == FlightPhase.ROLLING
+        var h = f.travelHeading + (rnd.nextFloat() - 0.5f) * (if (takeoff) 0f else 0.6f)
+        // První kolo přímo nad dráhou. Na další řetěz má loď už cestovní rychlost.
+        val lead = if (takeoff) 16f else 150f
+        var x = f.x + sin(h) * lead
+        var z = f.z - cos(h) * lead
         var y = max(f.y, world.surfaceHeight(x, z) + 60f)
         var turn = (rnd.nextFloat() - 0.5f) * 0.5f
         val count = 10
         for (i in 0 until count) {
             turn = (turn + (rnd.nextFloat() - 0.5f) * 0.35f).coerceIn(-0.45f, 0.45f)
+            if (takeoff && i == 0) turn = 0f
             h += turn * 0.5f
             // před strmou stěnou řetěz uhne podél ní, vzducholoď by ji nestihla přelétnout
             var climb = climbAhead(x, z, h, y)
@@ -1277,7 +1284,11 @@ class Missions(
             z -= cos(h) * 115f
             val gh = world.surfaceHeight(x, z)
             val want = gh + 45f + rnd.nextFloat() * 70f
-            y += (want - y) * 0.5f
+            y = when {
+                takeoff && i == 0 -> f.y + 36f
+                takeoff && i == 1 -> f.y + 51f
+                else -> y + ((want - y) * 0.5f).coerceIn(-29f, 27f)
+            }
             y = max(y, gh + 30f)
             // kolo nesmí viset v mrakodrapu – zvedat, dokud není volno
             var lift = 0
@@ -1287,36 +1298,45 @@ class Missions(
         }
         chainTotal = count
         chainGot = 0
+        nextGear = goals.first { it.kind == GoalKind.GEAR }
     }
 
     private fun updateGears(f: FlightModel) {
         if (!started) return
-        val gears = goals.filter { it.kind == GoalKind.GEAR }
-        if (gears.isEmpty()) {
-            spawnGearChain(f)
-            return
-        }
+        val hx = sin(f.travelHeading)
+        val hz = -cos(f.travelHeading)
         var nearestD2 = Float.MAX_VALUE
-        for (g in gears) {
-            // sbírá se balonem i gondolou
+        var nearest: Goal? = null
+        var forward: Goal? = null
+        // Minutá kola zůstanou k dispozici při otočce. Šipka, text i značka
+        // v obraze vždy používají totéž kolo, bez kopie seznamu v každém snímku.
+        for (i in goals.lastIndex downTo 0) {
+            val g = goals[i]
+            if (g.kind != GoalKind.GEAR) continue
             val dx = g.x - f.x
             val dz = g.z - f.z
-            val dyB = g.y - f.y
-            val dyG = g.y - (f.y - 10f)
-            val d2 = dx * dx + dz * dz + min(dyB * dyB, dyG * dyG)
-            nearestD2 = min(nearestD2, dx * dx + dz * dz)
-            if (d2 < 20f * 20f) {
-                goals.remove(g)
+            val dy = g.y - f.y
+            val d2 = dx * dx + dz * dz
+            // Sbírá se balonem i gondolou.
+            if (d2 + min(dy * dy, (dy + 10f) * (dy + 10f)) < 20f * 20f) {
+                goals.removeAt(i)
                 chainGot++
+                val steam = f.steam
                 f.addSteam(0.12f)
-                award(60, "⚙", false)
+                award(60, if (steam < .98f) "Kolo · pára doplněna" else "Ozubené kolo", false)
+                continue
             }
+            if (d2 < nearestD2) { nearestD2 = d2; nearest = g }
+            if (dx * hx + dz * hz >= -12f && (forward == null || g.order < forward.order)) forward = g
         }
-        if (chainGot >= chainTotal && goals.none { it.kind == GoalKind.GEAR }) {
-            award(600, "Řetěz kompletní", true, fx = Fx.BIG)
+        nextGear = forward ?: nearest
+        if (nearest == null) {
+            if (chainTotal > 0 && chainGot >= chainTotal) award(600, "Řetěz kompletní", true, fx = Fx.BIG)
             spawnGearChain(f)
-        } else if (nearestD2 > 1800f * 1800f) {
-            popups.add(Popup("Řetěz ztracen – nový před tebou", 0))
+        } else if (nearestD2 > 1800f * 1800f ||
+            (forward == null && nearestD2 > 630f * 630f && abs(f.bank) < 0.035f)
+        ) {
+            popups.add(Popup("Nový řetěz před tebou", 0))
             spawnGearChain(f)
         }
     }
@@ -1522,10 +1542,14 @@ class Missions(
                 if (g != null) "Brána ${lapGates + 1}/10 · ${d(g)}\nČas $time$rec" else "Vzlétni a proleť branami"
             }
             AircraftType.AIRSHIP -> {
-                val next = goals.filter { it.kind == GoalKind.GEAR }.minByOrNull { it.order }
-                val pirates = goals.count { it.kind == GoalKind.AIR_TARGET && !it.dead }
-                val gearText = if (next != null) "Kola $chainGot/$chainTotal · ${d(next)}" else "Vzlétni a sbírej kola"
-                "$gearText  ·  Piráti $pirates"
+                val next = nextGear ?: return "Vzlétni a sbírej kola"
+                val climb = next.y + 5f - f.y
+                val cue = when {
+                    climb > 18f -> "↑ ${fmtDist(climb)}"
+                    climb < -18f -> "↓ ${fmtDist(-climb)}"
+                    else -> "Piráti ${goals.count { it.kind == GoalKind.AIR_TARGET && !it.dead }}"
+                }
+                "Kola $chainGot/$chainTotal · ${d(next)}  ·  $cue"
             }
         }
     }
@@ -1565,11 +1589,7 @@ class Missions(
             if (g == null) a else if (a == null) g else if (dist2(a, f) < dist2(g, f)) a else g
         }
         AircraftType.BOMBER -> nearest(f, GoalKind.GROUND_TARGET)
-        AircraftType.AIRSHIP -> {
-            var best: Goal? = null
-            for (g in goals) if (g.kind == GoalKind.GEAR && (best == null || g.order < best.order)) best = g
-            best ?: nearest(f, GoalKind.AIR_TARGET)
-        }
+        AircraftType.AIRSHIP -> nextGear ?: nearest(f, GoalKind.AIR_TARGET)
         AircraftType.DRONE -> firstActive(GoalKind.GATE)
     }
 

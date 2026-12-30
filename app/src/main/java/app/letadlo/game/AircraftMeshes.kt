@@ -743,7 +743,10 @@ object AircraftMeshes {
             // mosazné dělo na přídi
             val gun = arrayOf(floatArrayOf(-15.5f, 0.28f, 0.28f, -10.5f), floatArrayOf(-11.3f, 0.36f, 0.36f, -10.5f))
             mb.loftZ(gun, 8, cx = s * 2.4f) { seg, _ -> if (seg == -1) DARK else brass }
-            if (!pirate) light(mb, s * 13.55f, 0f, 23.2f, if (side > 0) NAV_GREEN else NAV_RED)
+            if (!pirate) {
+                light(mb, s * 13.55f, 0f, 23.2f, if (side > 0) NAV_GREEN else NAV_RED)
+                AirshipPennants.mount(mb, s)
+            }
         }
         // kotevní nohy
         for (z in floatArrayOf(-6f, 6f)) mb.box(-0.15f, -13.2f, z - 0.15f, 0.15f, -12.9f, z + 0.15f, DARK[0], DARK[1], DARK[2])
