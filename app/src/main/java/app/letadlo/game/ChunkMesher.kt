@@ -11,7 +11,39 @@ class ChunkMeshes(
     val trees: MeshData,
     val buildings: MeshData,
     val clouds: MeshData,
-)
+) {
+    // Měřit při výrobě na pracovním vlákně. Na GL vlákně po nahrání stačí
+    // šest čísel na síť, bez držení kopií vrcholů nebo dotazů na původní data.
+    internal val treeBounds = MeshBounds.of(trees)
+    internal val buildingBounds = MeshBounds.of(buildings)
+    internal val cloudBounds = MeshBounds.of(clouds)
+}
+
+/** Skutečný rozsah statické sítě, včetně objektů přesahujících hranici chunku. */
+internal class MeshBounds private constructor(
+    val minX: Float, val minY: Float, val minZ: Float,
+    val maxX: Float, val maxY: Float, val maxZ: Float,
+) {
+    companion object {
+        fun of(mesh: MeshData): MeshBounds? {
+            if (mesh.isEmpty) return null
+            val v = mesh.vertices
+            var x0 = v[0]; var y0 = v[1]; var z0 = v[2]
+            var x1 = x0; var y1 = y0; var z1 = z0
+            var k = MeshBuilder.STRIDE
+            val end = mesh.vertexCount * MeshBuilder.STRIDE
+            while (k < end) {
+                val x = v[k]; val y = v[k + 1]; val z = v[k + 2]
+                if (x < x0) x0 = x else if (x > x1) x1 = x
+                if (y < y0) y0 = y else if (y > y1) y1 = y
+                if (z < z0) z0 = z else if (z > z1) z1 = z
+                k += MeshBuilder.STRIDE
+            }
+            // Rezerva na zaokrouhlení daleko od počátku.
+            return MeshBounds(x0 - 1f, y0 - 1f, z0 - 1f, x1 + 1f, y1 + 1f, z1 + 1f)
+        }
+    }
+}
 
 /**
  * Všechny čtverce terénu mají stejné rozložení bodů. I řidší LOD používá

@@ -42,23 +42,33 @@ class SoftBatch(private val capacity: Int = 4000) {
     private var cy = 0f
     private var cz = 0f
     private var pixel = 0f
+    private var frustum: FloatArray? = null
+    private var used = 0
     /** Kolik plochy obrazovky smí velké částice dohromady překrýt (šetří slabé telefony). */
     private var budget = 0f
 
     /**
      * Začne nový snímek; částice se natáčejí k bodu kamery. [pixel] je úhlová velikost bodu
      * obrazovky (tenčí pruhy by blikaly), [budget] povolené překrytí v (velikost / vzdálenost)².
+     * [frustum] jsou čtyři normalizované boční roviny perspektivního pohledu.
      */
-    fun begin(camX: Float, camY: Float, camZ: Float, pixel: Float = 0.001f, budget: Float = 6f) {
+    fun begin(
+        camX: Float, camY: Float, camZ: Float, pixel: Float = 0.001f, budget: Float = 6f,
+        frustum: FloatArray? = null,
+    ) {
         cx = camX; cy = camY; cz = camZ
         this.pixel = pixel
         this.budget = budget
+        this.frustum = frustum
+        used = 0
         count = 0
     }
 
-    /** Připraví místo pro další čtverec a poznamená si jeho vzdálenost. Vrací -1, když je plno. */
-    private fun slot(dist2: Float): Int {
-        if (count >= capacity) return -1
+    /** I skrytý úsek spotřebuje původní místo v limitu, aby se nezměnil výběr dalších částic. */
+    private fun slot(dist2: Float, hidden: Boolean = false): Int {
+        if (used >= capacity) return -1
+        used++
+        if (hidden) return -1
         val o = count * FLOATS
         if (o + FLOATS > vertices.size) vertices = vertices.copyOf(minOf(vertices.size * 2, capacity * FLOATS))
         // kladná čísla float se řadí stejně jako jejich bity
@@ -113,6 +123,22 @@ class SoftBatch(private val capacity: Int = 4000) {
     }
 
     private val edge = FloatArray(6)
+
+    /** Vyřadit jen úsek, jehož oba konce jsou i s šířkou vně téže boční roviny. */
+    private fun outside(
+        ax: Float, ay: Float, az: Float, ra: Float,
+        bx: Float, by: Float, bz: Float, rb: Float,
+    ): Boolean {
+        val p = frustum ?: return false
+        // Vrcholy jsou vztažené ke kameře, všechny roviny tedy procházejí počátkem.
+        for (i in 0 until 16 step 4) {
+            val x = p[i]
+            val y = p[i + 1]
+            val z = p[i + 2]
+            if (x * ax + y * ay + z * az < -ra && x * bx + y * by + z * bz < -rb) return true
+        }
+        return false
+    }
 
     /** Jednotkový vektor kolmý na směr stopy (dx, dy, dz) i na pohled k bodu; false, když se kouká přesně podél ní. */
     private fun across(dx: Float, dy: Float, dz: Float, px: Float, py: Float, pz: Float, o: Int): Boolean {
@@ -171,7 +197,12 @@ class SoftBatch(private val capacity: Int = 4000) {
         val alpha0 = a0 * sqrt(w0 / wide0) * if (kind == FOAM) 1f else World.smoothstep(w0 * 0.6f + 0.5f, w0 * 4f + 6f, d0)
         val alpha1 = a1 * sqrt(w1 / wide1) * if (kind == FOAM) 1f else World.smoothstep(w1 * 0.6f + 0.5f, w1 * 4f + 6f, d1)
         if (alpha0 < 0.004f && alpha1 < 0.004f) return
-        val o = slot(mx * mx + my * my + mz * mz)
+        // Ponechat stejný test šířky a průhlednosti i vně záběru, včetně pěny a vzdálených stop.
+        val hidden = outside(
+            ax, ay, az, wide0 + .001f + d0 * 1e-6f,
+            bx, by, bz, wide1 + .001f + d1 * 1e-6f,
+        )
+        val o = slot(mx * mx + my * my + mz * mz, hidden)
         if (o < 0) return
         val k = kind + 0.5f
         val s = MeshBuilder.STRIDE

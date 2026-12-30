@@ -13,6 +13,7 @@ import app.letadlo.game.ChaseCamera
 import app.letadlo.game.CockpitMeshes
 import app.letadlo.game.Cloud
 import app.letadlo.game.Popup
+import app.letadlo.game.PrecipitationClip
 import app.letadlo.game.Turbine
 import app.letadlo.game.Weapon
 import app.letadlo.game.WakeTrail
@@ -214,6 +215,7 @@ class GameRenderer(
     private var precipInit = false
     private val precipBatch = DynamicBatch(2048)
     private val precipMesh = DynamicMesh()
+    private val precipClip = PrecipitationClip()
     private val precipRnd = java.util.Random(31L)
     private var prevCamX = 0f
     private var prevCamY = 0f
@@ -723,7 +725,6 @@ class GameRenderer(
             sonicTime += dt
         }
         updateCloudFog(frameDt)
-        updatePrecip(dt)
         val level = pacing.sample(rawDt, running && flight.phase != FlightPhase.CRASHED)
         if (quality != level) setQuality(level)
         val flyBy = vm == 3 && flight.phase != FlightPhase.CRASHED
@@ -774,6 +775,7 @@ class GameRenderer(
         refreshCaches()
         Matrix.multiplyMM(cullVP, 0, proj, 0, view, 0)
         extractFrustum(cullVP)
+        updatePrecip(dt)
         missions.winchGoal?.let { winchPose.update(it, flight, missions.winch) }
         buildBatch()
         readyToDrop = bombImpactValid && combat.readyToFire && missions.bombOnTarget(bombImpact)
@@ -1445,7 +1447,7 @@ class GameRenderer(
     /** Kouř, oheň, stopy střel, výbuchy i kondenzace jako měkké částice, seřazené odzadu. */
     private fun buildSoft() {
         val pixel = tan(FlightModel.rad(fov) * 0.5f) / target.height * 1.3f
-        soft.begin(camX, camY, camZ, pixel, when (quality) { 2 -> 6f; 1 -> 3.5f; else -> 2f })
+        soft.begin(camX, camY, camZ, pixel, when (quality) { 2 -> 6f; 1 -> 3.5f; else -> 2f }, frustum)
         for (b in combat.blasts) {
             if (!near(b.x, b.y, b.z, 6000f, 90f * b.size)) continue
             val far = near2(b.x, b.y, b.z) > sq(900f * max(1f, b.size))
@@ -1658,6 +1660,18 @@ class GameRenderer(
         val cvy = if (dt > 0f) (camY - prevCamY) / dt else 0f
         val cvz = if (dt > 0f) (camZ - prevCamZ) / dt else 0f
         prevCamX = camX; prevCamY = camY; prevCamZ = camZ
+        // Délka stopy kapky za 1/50 s je pro celý snímek společná.
+        val ex = -cvx * 0.02f
+        val ey = (-fall - cvy) * 0.02f
+        val ez = -cvz * 0.02f
+        val longDrop = sqrt(ex * ex + ey * ey + ez * ez) > 0.25f
+        val dx = if (longDrop) ex else 0f
+        val dy = if (longDrop) ey else -0.25f
+        val dz = if (longDrop) ez else 0f
+        val sz2 = 0.07f // polovina strany vločky
+        val halfRain = 0.012f
+        if (snowing) precipClip.prepare(frustum, sz2 * 1.415f) // polovina úhlopříčky
+        else precipClip.prepare(frustum, halfRain, dx, dy, dz)
         precipBatch.clear()
         val rx = view[0]
         val ry = view[4]
@@ -1678,8 +1692,9 @@ class GameRenderer(
             if (z - camZ > box) z -= 2f * box else if (z - camZ < -box) z += 2f * box
             if (y - camY < -boxY) y += 2f * boxY else if (y - camY > boxY) y -= 2f * boxY
             precip[o] = x; precip[o + 1] = y; precip[o + 2] = z
+            // Polohy se aktualizují i za kamerou. Vynecháme jen neviditelnou geometrii.
+            if (!precipClip.visible(x, y, z)) continue
             if (snowing) {
-                val sz2 = 0.07f
                 precipBatch.addQuad(
                     x - rx * sz2 - ux * sz2, y - ry * sz2 - uy * sz2, z - rz * sz2 - uz * sz2,
                     x + rx * sz2 - ux * sz2, y + ry * sz2 - uy * sz2, z + rz * sz2 - uz * sz2,
@@ -1688,15 +1703,7 @@ class GameRenderer(
                     1f, 1f, 1f, 0.85f, 0.85f,
                 )
             } else {
-                // kapka natažená podle pohybu vůči kameře (~1/50 s)
-                val ex = -cvx * 0.02f
-                val ey = (-fall - cvy) * 0.02f
-                val ez = -cvz * 0.02f
-                val el = sqrt(ex * ex + ey * ey + ez * ez).coerceAtLeast(0.25f)
-                val dx = if (el > 0.25f) ex else 0f
-                val dy = if (el > 0.25f) ey else -0.25f
-                val dz = if (el > 0.25f) ez else 0f
-                line(precipBatch, x, y, z, x + dx, y + dy, z + dz, 0.012f, 0.75f, 0.8f, 0.88f, 0.42f)
+                line(precipBatch, x, y, z, x + dx, y + dy, z + dz, halfRain, 0.75f, 0.8f, 0.88f, 0.42f)
             }
         }
         precipMesh.upload(precipBatch)
