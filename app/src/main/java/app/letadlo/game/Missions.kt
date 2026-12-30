@@ -36,6 +36,19 @@ class Goal(val kind: GoalKind, var x: Float, var y: Float, var z: Float, val rad
     var cz = 0f
     var orbit = 0f
     var angle = 0f
+
+    internal fun pirateAngleAfter(seconds: Float) = angle + seconds * TargetStyle.PIRATE_SPEED / orbit
+
+    internal fun movePirate(dt: Float) {
+        angle = pirateAngleAfter(dt)
+        val c = cos(angle)
+        val s = sin(angle)
+        x = cx + c * orbit
+        z = cz + s * orbit
+        vx = -s * TargetStyle.PIRATE_SPEED
+        vz = c * TargetStyle.PIRATE_SPEED
+    }
+
     /** Pořadí ozubeného kola v řetězu. */
     var order = 0
 }
@@ -68,6 +81,7 @@ object TargetStyle {
     const val BUOY = 4
     const val BALLOON = 10
     const val PIRATE = 11
+    const val PIRATE_SPEED = 18f
 
     fun radius(style: Int): Float = when (style) {
         RADAR -> 9f
@@ -365,12 +379,7 @@ class Missions(
                     g.x = nx; g.z = nz; g.y = gh
                 }
             } else if (g.kind == GoalKind.AIR_TARGET && g.style == TargetStyle.PIRATE) {
-                // pirát krouží kolem svého stanoviště
-                g.angle += dt * 18f / g.orbit
-                g.x = g.cx + cos(g.angle) * g.orbit
-                g.z = g.cz + sin(g.angle) * g.orbit
-                g.vx = -sin(g.angle) * 18f
-                g.vz = cos(g.angle) * 18f
+                g.movePirate(dt)
             } else if (g.kind == GoalKind.AIR_TARGET) {
                 g.x += g.vx * dt
                 g.z += g.vz * dt
@@ -424,7 +433,16 @@ class Missions(
                     goals.add(Goal(GoalKind.GROUND_TARGET, 0f, World.SEA_LEVEL, Buoy.FIRST_Z, Buoy.RADIUS, TargetStyle.BUOY))
                 }
             }
-            AircraftType.AIRSHIP -> Unit
+            AircraftType.AIRSHIP -> if (!f.hasTakenOff && world.onRunway(f.x, f.z)) {
+                // První pirát přeletí napříč dráhou po prvních dvou ozubených kolech.
+                goals.add(Goal(GoalKind.AIR_TARGET, 0f, world.airportHeight + 51f, 0f,
+                    TargetStyle.radius(TargetStyle.PIRATE), TargetStyle.PIRATE).apply {
+                    orbit = 180f
+                    cz = World.START_Z - 860f - orbit
+                    angle = (PI / 2).toFloat() - 19.5f * TargetStyle.PIRATE_SPEED / orbit
+                    movePirate(0f)
+                })
+            }
             AircraftType.DRONE -> startGates(f, takeoff = true)
         }
     }
@@ -1195,7 +1213,7 @@ class Missions(
                 hit.x = seg[0]; hit.y = seg[1]; hit.z = seg[2]
                 combat.detonate(hit)
             }
-            val rs = (g.radius + 6f) * (g.radius + 6f)
+            val rs = (g.radius + Combat.SHELL_MARGIN) * (g.radius + Combat.SHELL_MARGIN)
             var shell: Shell? = null
             for (sh in combat.shells) {
                 if (segDist2(sh.px, sh.py, sh.pz, sh.x, sh.y, sh.z, g.x, g.y, g.z) < rs) { shell = sh; break }
@@ -1501,7 +1519,11 @@ class Missions(
         val count = 10
         for (i in 0 until count) {
             turn = (turn + (rnd.nextFloat() - 0.5f) * 0.35f).coerceIn(-0.45f, 0.45f)
-            if (takeoff && i == 0) turn = 0f
+            // Nechat po druhém kole čas i výhled na piráta nad letištěm.
+            // Třetí kolo navede do pozvolné zatáčky mimo osu děla.
+            val crossing = takeoff && i == 2
+            if (takeoff && i < 2) turn = 0f
+            if (crossing) turn = if (turn < 0f) -0.41f else 0.41f
             h += turn * 0.5f
             // před strmou stěnou řetěz uhne podél ní, vzducholoď by ji nestihla přelétnout
             var climb = climbAhead(x, z, h, y)
@@ -1513,8 +1535,9 @@ class Missions(
                 }
                 turn = 0f
             }
-            x += sin(h) * 115f
-            z -= cos(h) * 115f
+            val spacing = if (crossing) 225f else 115f
+            x += sin(h) * spacing
+            z -= cos(h) * spacing
             val gh = world.surfaceHeight(x, z)
             val want = gh + 45f + rnd.nextFloat() * 70f
             y = when {

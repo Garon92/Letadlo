@@ -25,6 +25,7 @@ import app.letadlo.game.AircraftType
 import app.letadlo.game.AirlinerPose
 import app.letadlo.game.Canyon
 import app.letadlo.game.ChunkMesher
+import app.letadlo.game.CannonSight
 import app.letadlo.game.Combat
 import app.letadlo.game.Fire
 import app.letadlo.game.Goal
@@ -98,6 +99,7 @@ class HudState(
     val lowFlying: Boolean,
     val partnerHeight: Int?,
     val readyToDrop: Boolean,
+    val cannonReady: Boolean,
     val roofHint: String?,
     val roofClearance: Int,
     val approachCue: ApproachCue?,
@@ -288,7 +290,8 @@ class GameRenderer(
     val combat = Combat(world, life)
     private val weapon = Combat.weaponFor(aircraft)
     private val bombT = LifeMeshes.bomb()
-    private val impact = FloatArray(3)
+    private val cannonSight = if (aircraft.airship) CannonSight() else null
+    private var cannonReady = false
     private val targetT = HashMap<Int, app.letadlo.game.MeshData>().apply {
         if (freeFlight || weapon == Weapon.NONE) return@apply
         if (map == MapType.ISLANDS) put(TargetStyle.BUOY, Buoy.mesh())
@@ -610,7 +613,7 @@ class GameRenderer(
             ringMesh = GpuMesh(CourseMeshes.ring())
             gateMesh = GpuMesh(CourseMeshes.gate())
             diamondMesh = GpuMesh(LifeMeshes.diamond())
-            if (fighter) brackets = GpuMesh(LifeMeshes.brackets())
+            if (fighter || aircraft.airship) brackets = GpuMesh(LifeMeshes.brackets())
         }
         val ids = IntArray(1)
         GLES30.glGenVertexArrays(1, ids, 0)
@@ -822,6 +825,7 @@ class GameRenderer(
         missions.winchGoal?.let { winchPose.update(it, flight, missions.winch) }
         buildBatch()
         readyToDrop = bombImpactValid && combat.readyToFire && missions.bombOnTarget(bombImpact)
+        cannonReady = cannonSight?.update(flight, combat, missions.goals) == true
         target.prepare(screenWidth, screenHeight, quality == 0)
         buildSoft()
         buildWinch()
@@ -866,6 +870,7 @@ class GameRenderer(
                     landings = flight.landings,
                     touchdownVs = flight.touchdownVs,
                     readyToDrop = readyToDrop,
+                    cannonReady = cannonReady,
                     roofHint = missions.landingPad?.hint(flight),
                     roofClearance = missions.landingPad?.clearance?.takeIf { it >= 0 } ?: flight.roofClearance(),
                     partnerHeight = if (flight.airTime < 7f) traffic.partner?.y?.toInt() else null,
@@ -1102,8 +1107,11 @@ class GameRenderer(
             // Při nízkém náletu vyhlédnout nad ocas, ať se cíl neschová za trupem.
             val bombing = if (aircraft == AircraftType.BOMBER && !freeFlight)
                 World.smoothstep(12f, 90f, f.altitudeAgl) * (1f - chase.focus) else 0f
+            // Nad obalem vzducholodi ponechat prostor pro piráta, výstřel i předstih.
+            val gunnery = if (aircraft.airship && !freeFlight)
+                World.smoothstep(4f, 27f, f.altitudeAgl) * (1f - chase.focus) else 0f
             val lift = back * (chase.lift + intro * 0.05f - skim * 0.05f + high * 0.16f +
-                runway * 0.18f + bombing * .245f)
+                runway * 0.18f + bombing * .245f + gunnery * .085f)
             tx = f.x - cfx * back + ux * lift
             ty = f.y - cfy * back + uy * lift
             tz = f.z - cfz * back + uz * lift
@@ -1952,7 +1960,7 @@ class GameRenderer(
                     batch.add(targetT.getValue(g.style), g.x, g.y, g.z, yaw)
                 }
                 GoalKind.AIR_TARGET -> if (g.style == TargetStyle.PIRATE) {
-                    batch.add(pirateT, g.x, g.y, g.z, Rot.yawFor(g.vx, g.vz), 0f, sin(g.age * 0.6f) * 0.03f, 0.45f)
+                    batch.add(pirateT, g.x, g.y, g.z, Rot.yawFor(g.vx, g.vz), 0f, sin(g.age * 0.6f) * 0.03f, 0.58f)
                 } else {
                     batch.add(targetT.getValue(TargetStyle.BALLOON), g.x, g.y - 2f, g.z, g.age * 0.2f)
                 }
@@ -2609,23 +2617,29 @@ class GameRenderer(
         for (g in missions.goals) {
             if (g.dead || g.preview) continue
             if (g.kind == GoalKind.GEAR && g !== missions.nextGear) continue
-            val my = markerY(g)
-            val dx = g.x - camX
-            val dy = my - camY
-            val dz = g.z - camZ
+            // U piráta v dostřelu ukazují rohy budoucí polohu, ne střed dnešního modelu.
+            val lead = cannonSight?.takeIf { it.target === g }
+            val dx = (lead?.leadX ?: g.x) - camX
+            val dy = (if (lead != null) g.y else markerY(g)) - camY
+            val dz = (lead?.leadZ ?: g.z) - camZ
             val d = sqrt(dx * dx + dy * dy + dz * dz)
             if (d < 40f) continue
             val k = if (d > far) far / d else 1f
             val balloon = fighter && g.kind == GoalKind.AIR_TARGET && g.style == TargetStyle.BALLOON
-            val s = if (balloon) max(10.3f, d * 0.021f) * k else d * k * 0.017f
+            val s = when {
+                lead != null -> max(13f, d * 0.021f) * k
+                balloon -> max(10.3f, d * 0.021f) * k
+                else -> d * k * 0.017f
+            }
             Matrix.setIdentityM(model, 0)
             model[0] = view[0] * s; model[1] = view[4] * s; model[2] = view[8] * s
             model[4] = view[1] * s; model[5] = view[5] * s; model[6] = view[9] * s
             model[8] = view[2] * s; model[9] = view[6] * s; model[10] = view[10] * s
             model[12] = camX + dx * k; model[13] = camY + dy * k; model[14] = camZ + dz * k
             p.setMatrix("uModel", model)
-            if (balloon) {
-                if (combat.aligned(flight, g)) p.set("uTint", 0.23f, 1f, 0.57f, 0.98f)
+            if (balloon || lead != null) {
+                val aligned = if (lead != null) cannonReady else combat.aligned(flight, g)
+                if (aligned) p.set("uTint", 0.23f, 1f, 0.57f, 0.98f)
                 else p.set("uTint", 1f, 0.57f, 0.12f, 0.92f)
                 brackets.draw()
                 continue
@@ -2648,8 +2662,7 @@ class GameRenderer(
         p.set("uCamPos", camX, camY, camZ)
         Matrix.setIdentityM(model, 0)
         if (weapon == Weapon.CANNON) {
-            // dělo: kde bude koule za 2,4 s (oblouk dolů)
-            combat.predictCannon(f, 2.4f, impact)
+            val impact = checkNotNull(cannonSight).aim
             val dx = impact[0] - camX
             val dy = impact[1] - camY
             val dz = impact[2] - camZ
@@ -2700,7 +2713,7 @@ class GameRenderer(
         p.set("uTint", 0f, 0.09f, 0.05f, 0.5f)
         reticleEdge.draw()
         when {
-            readyToDrop -> p.set("uTint", 0.26f, 1f, 0.53f, 1f)
+            readyToDrop || cannonReady -> p.set("uTint", 0.26f, 1f, 0.53f, 1f)
             weapon == Weapon.CANNON || (weapon == Weapon.BOMBS && !freeFlight) ->
                 p.set("uTint", 1f, 0.66f, 0.26f, 0.93f)
             else -> p.set("uTint", 0.3f, 1f, 0.42f, 0.9f)

@@ -101,6 +101,7 @@ class Combat(private val world: World, private val life: Life, seed: Long = 11L)
         const val BOMB_INTERVAL = 0.55f
         const val BOMB_BLAST = 140f
         const val BOMB_LIFE = 40f
+        internal const val SHELL_MARGIN = 6f
         const val CANNON_INTERVAL = 0.45f
         const val CANNON_SPEED = 230f
         const val CANNON_LIFT = 10f
@@ -163,6 +164,7 @@ class Combat(private val world: World, private val life: Life, seed: Long = 11L)
         puffs.clear()
         cancelTrigger()
         side = 1f
+        cannonSide = 1f
         cooldown = 0f
     }
 
@@ -256,31 +258,31 @@ class Combat(private val world: World, private val life: Life, seed: Long = 11L)
 
     private var cannonSide = 1f
 
-    /** Výstřel z mosazných děl na přídi gondoly – střídavě levé a pravé. */
-    fun fireCannon(f: FlightModel) {
+    /** Stejné ústí i rychlost pro výstřel a zaměřovač, levé a pravé dělo se střídají. */
+    private inline fun nextCannon(f: FlightModel, use: (Float, Float, Float, Float, Float, Float) -> Unit) {
         velocity(f, tmpV)
         val fx = sin(f.heading)
         val fz = -cos(f.heading)
-        cannonSide = -cannonSide
-        val mx = f.x + fx * 15f + fz * -2.4f * cannonSide
-        val mz = f.z + fz * 15f + fx * 2.4f * cannonSide
-        shells.add(
-            Shell(
-                mx, f.y - 10.5f, mz,
-                tmpV[0] + fx * CANNON_SPEED, tmpV[1] + CANNON_LIFT, tmpV[2] + fz * CANNON_SPEED,
-            )
+        val side = -2.4f * cannonSide
+        use(
+            f.x + fx * 15f - fz * side, f.y - 10.5f, f.z + fz * 15f + fx * side,
+            tmpV[0] + fx * CANNON_SPEED, tmpV[1] + CANNON_LIFT, tmpV[2] + fz * CANNON_SPEED,
         )
+    }
+
+    fun fireCannon(f: FlightModel) {
+        nextCannon(f) { x, y, z, vx, vy, vz -> shells.add(Shell(x, y, z, vx, vy, vz)) }
+        cannonSide = -cannonSide
         launches++
     }
 
-    /** Kde bude dělová koule za [t] sekund (pro zaměřovač). */
+    /** Kde bude příští dělová koule za [t] sekund. */
     fun predictCannon(f: FlightModel, t: Float, out: FloatArray) {
-        velocity(f, tmpV)
-        val fx = sin(f.heading)
-        val fz = -cos(f.heading)
-        out[0] = f.x + fx * 15f + (tmpV[0] + fx * CANNON_SPEED) * t
-        out[1] = f.y - 10.5f + (tmpV[1] + CANNON_LIFT) * t - 0.5f * 9.81f * t * t
-        out[2] = f.z + fz * 15f + (tmpV[2] + fz * CANNON_SPEED) * t
+        nextCannon(f) { x, y, z, vx, vy, vz ->
+            out[0] = x + vx * t
+            out[1] = y + vy * t - 0.5f * G * t * t
+            out[2] = z + vz * t
+        }
     }
 
     private fun updateShells(dt: Float) {
@@ -294,9 +296,9 @@ class Combat(private val world: World, private val life: Life, seed: Long = 11L)
             val sdt = dt / steps
             var hit = false
             for (k in 0 until steps) {
-                s.vy -= 9.81f * sdt
                 s.x += s.vx * sdt
-                s.y += s.vy * sdt
+                s.y += (s.vy - 0.5f * G * sdt) * sdt
+                s.vy -= G * sdt
                 s.z += s.vz * sdt
                 val ground = max(world.groundHeight(s.x, s.z), World.SEA_LEVEL)
                 if (s.y <= ground) {

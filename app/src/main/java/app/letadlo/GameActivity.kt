@@ -650,7 +650,7 @@ class GameActivity : Activity(), GameRenderer.Listener {
             AircraftType.AIRLINER -> "Sleduj přistávací koridor. Dvě bílá a dvě červená světla u dráhy značí správný sestup. Za měkké přistání získáš hvězdy."
             AircraftType.HELICOPTER -> "Podrž H pro zastavení a otočení na místě. Nad zeleným kruhem drž výšku kolem 15 m, než naviják vytáhne zraněného."
             AircraftType.BOMBER -> "Zelený kruh značí místo dopadu. Tlačítkem pohledu vpravo dole se podíváš i přímo pod letadlo."
-            AircraftType.AIRSHIP -> "Ozubená kola doplní páru. Podržením tlačítka páry zrychlíš. Dávej pozor na pirátské vzducholodě."
+            AircraftType.AIRSHIP -> "Ozubená kola doplní páru pro zrychlení. Zamiř do rohů před pirátem. Až zezelenají, vystřel z děla."
             AircraftType.DRONE -> "Když brána zezelená, míříš dovnitř. Měří se čas na deset bran. Tlačítkem vlevo uděláš salto."
         }
         findViewById<TextView>(R.id.tutorialText).text =
@@ -1115,7 +1115,7 @@ class GameActivity : Activity(), GameRenderer.Listener {
             hudCombo.visibility = if (s.multiplier > 1) View.VISIBLE else View.INVISIBLE
             hudCombo.progress = (s.comboFraction * 100f).toInt()
             hudObjective.updateText(s.objective)
-            if (aircraft == AircraftType.BOMBER) btnFire.isActivated = s.readyToDrop
+            if (aircraft == AircraftType.BOMBER || aircraft.airship) btnFire.isActivated = s.readyToDrop || s.cannonReady
             hudObjective.visibility = if (s.objective.isEmpty()) View.GONE else View.VISIBLE
             if (!s.lowFlying && hudLow.visibility == View.VISIBLE) hudLow.updateText("▼ NÍZKÝ LET")
             hudLow.visibility = if (s.lowFlying && overlay == Overlay.NONE && !s.pullUp) View.VISIBLE else View.INVISIBLE
@@ -1169,6 +1169,7 @@ class GameActivity : Activity(), GameRenderer.Listener {
             aircraft.helicopter && renderer.flight.hoverInput -> null
             aircraft.helicopter && s.phase == FlightPhase.AIRBORNE && s.airTime < 4f ->
                 "Podržením H zastavíš a můžeš se otočit na místě."
+            s.cannonReady -> "Pal!"
             s.readyToDrop -> "Shoď teď!"
             s.approachCue != null -> when (s.approachCue) {
                 ApproachCue.START -> if (tilt.invertPitch) "Lehce nakloň telefon k sobě a klesej." else "Lehce nakloň telefon od sebe a klesej."
