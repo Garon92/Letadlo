@@ -2240,7 +2240,11 @@ class GameRenderer(
         p.setMatrix("uModel", identity)
         p.set("uCamPos", camX, camY, camZ)
         setLighting(p)
-        shadows.bind(p)
+        val dx = camX - flight.x
+        val dy = camY - flight.y
+        val dz = camZ - flight.z
+        val craftDistance = sqrt(dx * dx + dy * dy + dz * dz)
+        shadows.bind(p, craftDistance)
         p.set("uWeather", tod)
         p.set("uAlpine", if (snowing) 1f else 0f)
         p.set("uIslands", if (world.map == MapType.ISLANDS) 1f else 0f)
@@ -2273,10 +2277,7 @@ class GameRenderer(
         p.set("uMode", Shaders.MODE_CLOUD)
         p.set("uCloudMix", cloudK)
         val cloudDepth = if (vm == 0 && orbit == null && flight.phase != FlightPhase.CRASHED) {
-            val dx = camX - flight.x
-            val dy = camY - flight.y
-            val dz = camZ - flight.z
-            val behind = sqrt(dx * dx + dy * dy + dz * dz) + chase.distance * 0.85f
+            val behind = craftDistance + chase.distance * 0.85f
             // Mez v normalizované hloubce podle stejné projekce jako letadlo.
             -proj[10] + proj[14] / behind
         } else 0f

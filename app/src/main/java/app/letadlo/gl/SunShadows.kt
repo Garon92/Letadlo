@@ -113,7 +113,7 @@ internal class SunShadows(private val span: Float) {
         glViewport(0, 0, width, height)
     }
 
-    fun bind(p: GlProgram) {
+    fun bind(p: GlProgram, craftDistance: Float) {
         land.bind(1)
         craft.bind(2)
         glActiveTexture(GL_TEXTURE0)
@@ -121,6 +121,9 @@ internal class SunShadows(private val span: Float) {
         p.set("uCraftDepth", 2)
         p.setMatrix("uLandVP", land.matrix)
         p.setMatrix("uCraftVP", craft.matrix)
-        p.set("uShadows", if (landOn) 1f else 0f, if (craftOn) 1f else 0f)
+        // Stínový objem má poloosy span, span a 2×span. Celý se vejde do
+        // koule o poloměru √6×span i při pohledu ze strany nebo z dálky.
+        val reach = if (craftOn) craftDistance + 2.45f * span + 1f else 0f
+        p.set("uShadows", if (landOn) 1f else 0f, reach)
     }
 }

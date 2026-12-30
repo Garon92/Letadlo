@@ -110,7 +110,7 @@ object Shaders {
                     sun = mix(sun, 1.0, smoothstep(1200.0, 1550.0, dist));
                 }
             }
-            if (uShadows.y > 0.0) {
+            if (dist < uShadows.y) {
                 vec3 q = (uCraftVP * vec4(vWorld - uCraftOrigin, 1.0)).xyz;
                 if (max(abs(q.x), abs(q.y)) < 1.0 && abs(q.z) < 1.0) {
                     vec3 uv = q * 0.5 + 0.5;
@@ -274,12 +274,10 @@ object Shaders {
             vec2 block = floor((p - uCity.xy) / uCityGrid.x);
             vec2 l = p - uCity.xy - block * uCityGrid.x;
             float road = uCityGrid.y;
-            float isRoad = max(step(l.x, road), step(l.y, road));
-            vec3 asphalt = vec3(0.19, 0.22, 0.27);
-            vec3 walk = vec3(0.60, 0.59, 0.56);
-            vec2 offset = abs(l - 0.5 * (uCityGrid.x + road));
-            float border = 0.5 * (uCityGrid.x - road) - max(offset.x, offset.y);
-            if (border > 0.0) {
+            if (min(l.x, l.y) > road) {
+                vec3 walk = vec3(0.60, 0.59, 0.56);
+                vec2 offset = abs(l - 0.5 * (uCityGrid.x + road));
+                float border = 0.5 * (uCityGrid.x - road) - max(offset.x, offset.y);
                 vec2 center = block * uCityGrid.x + 0.5 * (uCityGrid.x + road);
                 bool suburb = length(center) > uCityGrid.z - 20.0;
                 bool park = !suburb && isPark(block);
@@ -289,12 +287,13 @@ object Shaders {
                     vec3 grass = mix(vec3(0.21, 0.42, 0.19), vec3(0.43, 0.59, 0.25), park ? 0.30 : hash12(lot));
                     walk = mix(walk, grass, smoothstep(1.7, 2.7, path));
                 }
+                return min(l.x, l.y) <= road + 1.2 ? walk * 0.78 : walk;
             }
+            vec3 asphalt = vec3(0.19, 0.22, 0.27);
             float fade = 1.0 - smoothstep(300.0, 1300.0, dist);
             float lineX = step(abs(l.x - road * 0.5), 0.22) * step(fract(p.y / 12.0), 0.5) * step(road, l.y);
             float lineZ = step(abs(l.y - road * 0.5), 0.22) * step(fract(p.x / 12.0), 0.5) * step(road, l.x);
             vec3 roadCol = mix(asphalt, vec3(0.92, 0.9, 0.78), max(lineX, lineZ) * fade);
-            float curb = (1.0 - isRoad) * max(step(l.x, road + 1.2), step(l.y, road + 1.2));
             if (uNight > 0.5) {
                 // pouliční lampy po obou stranách ulic
                 bool horiz = l.y < road;
@@ -307,9 +306,9 @@ object Shaders {
                 float pools = mix(0.16 + 0.62 * glow, 0.42, smoothstep(740.0, 2150.0, dist));
                 vec3 lamp = mix(vec3(0.55, 0.66, 0.88), vec3(1.0, 0.52, 0.19), avenue);
                 float junction = step(l.x, road) * step(l.y, road);
-                emis += isRoad * lamp * (pools * (0.57 + 0.75 * avenue) + 0.19 * junction);
+                emis += lamp * (pools * (0.57 + 0.75 * avenue) + 0.19 * junction);
             }
-            if (isRoad > 0.5 && dist < 700.0) {
+            if (dist < 700.0) {
                 vec2 along = l.x < road ? l.yx : l;
                 float side = abs(along.y - road * 0.5);
                 float crossing = min(abs(along.x - road - 4.0), abs(along.x - uCityGrid.x + 4.0));
@@ -317,8 +316,7 @@ object Shaders {
                 paint = max(paint, step(abs(side - road * 0.425), 0.14) * step(road, along.x));
                 roadCol = mix(roadCol, vec3(0.90, 0.89, 0.78), paint * (1.0 - smoothstep(240.0, 700.0, dist)));
             }
-            vec3 c = mix(walk, roadCol, isRoad);
-            return mix(c, walk * 0.78, curb);
+            return roadCol;
         }
 
         vec3 fieldColor(vec2 p, float dist, vec3 grass) {
