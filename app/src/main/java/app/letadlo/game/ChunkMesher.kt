@@ -147,13 +147,45 @@ object ChunkMesher {
         )
     }
 
+    /** Známé velikosti umožní celý les odeslat bez růstu a zkracování polí.
+     * Při požáru mezi průchody si MeshBuilder případný rozdíl ošetří sám. */
+    internal enum class PropSize(val vertices: Int, val indices: Int) {
+        FIR(32, 132), LEAFY(22, 96), CROWN(14, 72), ANIMAL(144, 216),
+        PALM(IslandPalms.VERTICES, IslandPalms.INDICES),
+        CACTUS_ONE(34, 132), CACTUS_TWO(55, 210), CACTUS_THREE(76, 288),
+        CHARRED_FIR(35, 45), CHARRED_TREE(50, 60), CHARRED_PALM(17, 84),
+        ASH(30, 30), EMPTY(0, 0)
+    }
+
+    internal fun propSize(t: Tree): PropSize = if (t.burnt) when (t.kind) {
+        PropKind.ROCK, PropKind.SANDSTONE -> PropSize.EMPTY
+        PropKind.SAGE, PropKind.BUSH, PropKind.SHEEP, PropKind.COW -> PropSize.ASH
+        PropKind.PALM -> PropSize.CHARRED_PALM
+        PropKind.CONIFER -> PropSize.CHARRED_FIR
+        else -> PropSize.CHARRED_TREE
+    } else when (t.kind) {
+        PropKind.CONIFER -> PropSize.FIR
+        PropKind.BIRCH, PropKind.DECIDUOUS -> PropSize.LEAFY
+        PropKind.ROCK, PropKind.SANDSTONE, PropKind.SAGE, PropKind.BUSH -> PropSize.CROWN
+        PropKind.SHEEP, PropKind.COW -> PropSize.ANIMAL
+        PropKind.PALM -> PropSize.PALM
+        PropKind.CACTUS -> when (LandscapeMeshes.cactusArms(t)) {
+            1 -> PropSize.CACTUS_ONE
+            2 -> PropSize.CACTUS_TWO
+            else -> PropSize.CACTUS_THREE
+        }
+    }
+
     fun trees(list: List<Tree>): MeshData {
-        // Na pobřeží často tvoří celý chunk palmy. Rezervace přesné velikosti
-        // ušetří zvětšování polí při přidávání i jejich následné zkrácení.
-        val palms = list.count { it.kind == PropKind.PALM }
-        val others = list.size - palms
-        val mb = MeshBuilder(maxOf(1, others * 32 + palms * IslandPalms.VERTICES),
-            others * 132 + palms * IslandPalms.INDICES)
+        if (list.isEmpty()) return empty
+        var vertices = 0
+        var indices = 0
+        for (t in list) {
+            val size = propSize(t)
+            vertices += size.vertices
+            indices += size.indices
+        }
+        val mb = MeshBuilder(maxOf(1, vertices), indices)
         for (t in list) addTree(mb, t)
         return mb.build()
     }
@@ -176,16 +208,16 @@ object ChunkMesher {
                 val b = if (brown) 0.2f else 0.86f
                 mb.obox(t.x, t.y + 0.7f, t.z, 1.05f, 0.42f, 0.75f, t.yaw, r, g, b)
                 mb.obox(t.x, t.y + 1.1f, t.z, 0.32f, 0.24f, 0.42f, t.yaw, r * 0.6f, g * 0.6f, b * 0.6f, offAlong = 1.3f)
-                for (fa in floatArrayOf(-0.75f, 0.75f)) for (sd in floatArrayOf(-0.28f, 0.28f)) {
-                    mb.obox(t.x, t.y, t.z, 0.09f, 0.09f, 0.72f, t.yaw, 0.2f, 0.17f, 0.15f, offAlong = fa, offSide = sd)
+                for (fa in -1..1 step 2) for (sd in -1..1 step 2) {
+                    mb.obox(t.x, t.y, t.z, 0.09f, 0.09f, 0.72f, t.yaw, 0.2f, 0.17f, 0.15f, offAlong = fa * .75f, offSide = sd * .28f)
                 }
                 return
             }
             PropKind.SHEEP -> {
                 mb.obox(t.x, t.y + 0.35f, t.z, 0.6f, 0.38f, 0.55f, t.yaw, 0.93f, 0.92f, 0.88f)
                 mb.obox(t.x, t.y + 0.6f, t.z, 0.2f, 0.16f, 0.3f, t.yaw, 0.15f, 0.14f, 0.14f, offAlong = 0.7f)
-                for (fa in floatArrayOf(-0.4f, 0.4f)) for (sd in floatArrayOf(-0.22f, 0.22f)) {
-                    mb.obox(t.x, t.y, t.z, 0.06f, 0.06f, 0.38f, t.yaw, 0.15f, 0.14f, 0.14f, offAlong = fa, offSide = sd)
+                for (fa in -1..1 step 2) for (sd in -1..1 step 2) {
+                    mb.obox(t.x, t.y, t.z, 0.06f, 0.06f, 0.38f, t.yaw, 0.15f, 0.14f, 0.14f, offAlong = fa * .4f, offSide = sd * .22f)
                 }
                 return
             }

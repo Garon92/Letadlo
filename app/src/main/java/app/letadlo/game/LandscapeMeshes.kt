@@ -12,8 +12,12 @@ internal object LandscapeMeshes {
     private val dx = FloatArray(DIRECTIONS) { cos(2 * PI * it / DIRECTIONS).toFloat() }
     private val dz = FloatArray(DIRECTIONS) { sin(2 * PI * it / DIRECTIONS).toFloat() }
 
+    private fun key(t: Tree) = Noise.hash(t.x.toInt(), t.z.toInt(), 392)
+    private fun arms(key: Int) = 1 + ((key and 255) / 255f * 2.9f).toInt()
+    fun cactusArms(t: Tree) = arms(key(t))
+
     fun add(mb: MeshBuilder, t: Tree) {
-        val key = Noise.hash(t.x.toInt(), t.z.toInt(), 392)
+        val key = key(t)
         val start = (key ushr 1) % DIRECTIONS
         val warmth = (key and 255) / 255f
         val s = t.shade
@@ -40,7 +44,7 @@ internal object LandscapeMeshes {
             PropKind.ROCK -> crown(mb, t, start, -0.22f, 0.48f * s, 0.49f * s, 0.50f * s)
             PropKind.SANDSTONE -> crown(mb, t, start, -0.22f, 0.70f * s, 0.41f * s, 0.27f * s)
             PropKind.SAGE -> crown(mb, t, start, 0f, 0.48f * s, 0.52f * s, 0.33f * s)
-            PropKind.CACTUS -> cactus(mb, t, start, warmth)
+            PropKind.CACTUS -> cactus(mb, t, start, arms(key))
             else -> Unit
         }
     }
@@ -66,11 +70,11 @@ internal object LandscapeMeshes {
     }
 
     /** Saguaro: žebrovaný sloup a jedna až tři ramena, každé jinak vysoko. */
-    private fun cactus(mb: MeshBuilder, t: Tree, start: Int, warmth: Float) {
+    private fun cactus(mb: MeshBuilder, t: Tree, start: Int, arms: Int) {
         val r = 0.22f + t.height * 0.035f
         val shade = t.shade * 0.92f
         column(mb, t.x, t.y, t.z, r, t.height, shade)
-        for (i in 0..(warmth * 2.9f).toInt()) {
+        for (i in 0 until arms) {
             val k = (start + i * 9) % DIRECTIONS
             val reach = r * 2.2f + t.height * 0.07f
             val low = t.height * (0.36f + 0.09f * i)
