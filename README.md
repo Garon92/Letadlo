@@ -5,34 +5,35 @@ Všech osm strojů i pět map máš k dispozici hned. Leť volně nebo si zkus �
 
 ## Stažení
 
-Nejnovější APK je vždy tady: **[Letadlo.apk](https://github.com/Garon92/Letadlo/releases/latest/download/Letadlo.apk)**
-(sestavuje se automaticky přes GitHub Actions z větve `main`).
+**[Stáhnout Letadlo.apk](https://github.com/Garon92/Letadlo/releases/latest/download/Letadlo.apk)**
 
-Na telefonu povol instalaci z neznámých zdrojů a APK otevři. Vyžaduje Android 8.0+ a OpenGL ES 3.0.
+Potřebuješ Android 8.0 nebo novější, akcelerometr a OpenGL ES 3.0.
+Otevři stažené APK. Pokud se Android zeptá, povol instalaci aplikací z tohoto zdroje.
 
-## Co je nového ve verzi 1.3
+## Co je nového ve verzi 1.4
 
-- **Volný let** tě rovnou posadí do vzduchu. Zkus průlet skalním obloukem v Kaňonech, let mezi věžemi ve Městě,
-  nad jezerem v Krajině nebo údolím v Horách. Všech sedm strojů i čtyři mapy máš k dispozici hned.
-- **Jemnější řízení a klidnější kamera.** Drobné náklony kolem středu se dávkují přesněji. Vnější kamera
-  se dívá do zatáčky a při výkrutu drží horizont. Při nízkém průletu se výhled mírně rozšíří.
-- **Za jasné noci v Horách** můžeš letět pod polární září. Stíhačka má živější forsáž,
-  vrtulník při visení víří prach a vodu. Krajina má pestřejší pole, břehy a odlesky.
-- Terén se načítá po menších dávkách. Když telefon přestává stíhat, hra postupně sníží detaily
-  a po delší době plynulého letu je zase vrátí.
-- **Nová mapa Kaňony:** pískovcové stěny vysoké stovky metrů, řeka na dně a skalní oblouky, pod kterými se dá proletět.
-  Letiště leží přímo v kaňonu. Kruhy, brány i ozubená kola vedou mezi stěnami.
-- **Stíhačka vidí až 10 km daleko**, dvakrát dál než dřív. Hory, mrakodrapy i kaňony se vynoří z oparu včas.
-- **Přirozenější opar:** vzdálené hory a stěny blednou do modré jako obloha za nimi a mrakodrapy vystupují
-  z přízemní mlhy. Panorama města už nad ní nevisí.
-- **Kruhy vedou údolím i v plné rychlosti.** Stíhačce se dřív další kruh často objevil naslepo 280 m nad zemí,
-  protože krajina tak daleko ještě nebyla spočítaná.
-- **Měkký kouř a výbuchy:** oheň se převalí v tmavý kouř, hořící trosky kouří a rakety za sebou nechávají kouřovou stopu.
-- **Opravené úkoly:** vrtulník doletí až nad zraněného, dopravní letadlo po přistání zastaví ještě na dráze
-  a ve Městě mu v přiblížení nestojí kopec.
-- **Opravené ovládání:** prst položený na obrazovce už neblokuje tlačítka a telefon zkalibrovaný naplocho
-  neposílá letadlo do výkrutu. Vleže s telefonem nad hlavou jde stoupat i klesat.
-- Bombardér má z kabiny volný výhled a zaměřovač je vidět i na sněhu.
+V menu vyber stroj a mapu. Šipkami nahoře přepni místo startu a klepni na **Volný let**.
+Na každé mapě má každý stroj dva starty. Když se pokus nepovede, můžeš se po nehodě
+vrátit o pár sekund zpátky, pokud hra najde bezpečné místo před nárazem.
+
+| Mapa | Stroj a místo startu | Co zkusit |
+| --- | --- | --- |
+| 🌾 Krajina | FPV dron · Mezi lopatkami | Proleť mezi otáčejícími se listy větrné elektrárny. |
+| 🏔️ Hory | Větroň · Za dravci | Kruž s ptáky ve stoupavém proudu. Čím rychleji pípá variometr, tím víc stoupáš. |
+| 🏜️ Kaňony | Stíhačka · V letce | Drž se mezi kouřovými stopami ostatních stíhaček. |
+| 🏙️ Město | Dopravní · Nouzově na řeku | Bez motorů přeleť střed mostu. Těsně nad hladinou jemně přitáhni a drž až do dosednutí. |
+| 🏝️ Ostrovy | Sportovní · Na plovácích | Za majákem najdeš slalom. Proleť nízko mezi prvním pylonem a bójí a spustíš časomíru. |
+
+Na Ostrovech zkus i **Hašení z moře**. Sportovním letadlem naber vodu skluzem po hladině,
+leť ke kouři a klepni na kapku, až zezelená. Se stíhačkou vyber **Na palubu** a zkus přistát
+na letadlové lodi. Po zastavení přitáhni a katapult tě vystřelí zpátky do vzduchu.
+
+V Horách jezdí vlak po viaduktu a kabiny lanovky. V Krajině se vznášejí horkovzdušné balóny.
+S vrtulníkem na Ostrovech můžeš v noci zachránit trosečníka u majáku. Nad ním podrž **H**.
+
+Stroje mají víc pohyblivých částí, v dešti stékají po skle kapky a při těsném míjení
+uslyšíš průlet druhého letadla. Hra načítá nejdřív krajinu před tebou a znovu využívá
+paměť při tvorbě terénu.
 
 ## Jak se hraje
 
@@ -40,7 +41,7 @@ Na telefonu povol instalaci z neznámých zdrojů a APK otevři. Vyžaduje Andro
    Vedle názvu vidíš přibližnou cestovní rychlost, pod ním úkol. Vpravo vyber **mapu**
    (Hory, Kaňony, Město, Krajina nebo Ostrovy). Hra si obě volby zapamatuje.
    Šipkami nahoře přepínáš dvě výchozí pozice pro volný let.
-   **Volný let** začíná ve vzduchu bez úkolů a skóre. **Vzlétnout** spustí na letišti let s úkoly.
+   **Volný let** začíná ve vzduchu bez povinných úkolů a skóre. **Vzlétnout** spustí na letišti let s úkoly.
 2. Drž telefon na šířku v pohodlné poloze. Během odpočtu si hra zapamatuje sklon i náklon pro rovný let.
    Jakmile je poloha uložená, ťuknutím odpočet přeskočíš. Při prvním letu s úkoly se ukáže krátký návod
    a karta s úkolem letadla. Kdykoli je najdeš i pod **?** v menu.
@@ -69,15 +70,17 @@ Na telefonu povol instalaci z neznámých zdrojů a APK otevři. Vyžaduje Andro
    Ve volném letu značka dráhy na okraji mapy ukazuje směr k letišti.
    V pauze se můžeš vrátit **do menu** nebo začít **znovu**. Ve volném letu stačí jedno klepnutí.
    Rozehranou misi s body ukončíš až druhým klepnutím. Doladit můžeš i **citlivost** a **obrácenou výškovku**.
-   Tlačítka hlasitosti ovládají zvuk hry; tlačítka na konci letu reagují až po chvilce, ať je omylem nezmáčkneš.
+   Tlačítka hlasitosti ovládají zvuk hry. Tlačítka na konci letu reagují až po chvilce, ať je omylem nezmáčkneš.
 7. **Sportovní letadlo** má vlevo tlačítko kouře (zapnuté svítí) – za křídly a ocasem táhne červenou, bílou
-   a modrou stopu, takže je na obloze vidět každý looping a výkrut.
+   a modrou stopu, takže je na obloze vidět každý looping a výkrut. Při hašení z moře tlačítko ovládá shoz vody.
    **Stíhačka** má vlevo tlačítko 🚀 – dokud ho držíš, neomezeně pálí rakety přesně do zeleného zaměřovače.
-   **Bombardér** má tlačítko 💣 – shazuje silné bomby, zelený kruh na zemi ukazuje, kam dopadnou.
+   Vpravo má **stíhačka** i **větroň** vzdušnou brzdu pro těsnější zatáčky a strmější sestup.
+   **Bombardér** má tlačítko 💣. Kruh ukazuje místo dopadu a při zaměření cíle zezelená.
    **Vzducholoď** má dělo (koule letí po oblouku do měděného zaměřovače) a tlačítko páry –
    dokud ho držíš, pluje rychleji a píská parní píšťala; páru doplňují sebraná ozubená kola.
    Výbuchy rozházejí auta a lidi, zbortí budovy a domy, spálí stromy a zanechají ohořelou zem a hořící trosky.
-8. Náraz do země, hory, budovy, stromů, elektrárny nebo pád do vody let ukončí.
+8. Náraz do terénu nebo překážky let ukončí. Na vodě můžeš přistát s plováky
+   nebo při nouzovém letu dopravního letadla ve Městě.
    Když míříš do terénu, zabliká **⚠ VYTÁHNI!** a ozve se varovné pípání.
    Měkké dosednutí na dráhu je přistání – můžeš zase vzlétnout. Vrtulník přistane na jakékoli rovině i na střeše,
    ale jen pomalu a zpříma (do ~90 km/h); nad střechou se dá zpomalit stejně jako nad zemí.
@@ -119,7 +122,7 @@ A každé letadlo má vlastní úkol (zářící značky ukazují cíle přes ce
 | 🛩️ Sportovní | zlaté kruhy nízko nad krajinou, mezi stromy a domy (modře je vidět i další kruh) |
 | ⚡ Stíhačka | kruhy v horských údolích a ulicích mezi mrakodrapy, terčové balony a pozemní cíle pro rakety |
 | 💣 Bombardér | továrny, sklady paliva a radary; tlačítko pohledu má navíc **🎯 pohled dolů** |
-| 🚁 Vrtulník | záchrana zraněných ze střech mrakodrapů, horských svahů a luk → přistát u nemocnice na letišti; u cíle sám přibrzdí a stačí nad ním chvíli viset – **naviják** zraněného vytáhne (a u nemocnice spustí) |
+| 🚁 Vrtulník | záchrana zraněných ze střech mrakodrapů, horských svahů a luk → přistát u nemocnice na letišti; u cíle přibrzdí, podrž **H** a nech pracovat naviják |
 | ✈️ Dopravní | trasa přes 4 body, přistávací koridor a hodnocené přistání; pak zastaví a letí znovu |
 | ⚙️ Vzducholoď | řetězy zlatých ozubených kol (doplňují páru), pirátské vzducholodě sestřelované dělem po oblouku |
 | 🎥 FPV dron | závod neonovými branami nízko v ulicích, mezi stromy a v údolích; úseky po 10 branách na čas (s **rekordem úseku** pro každou mapu), salta za body |
@@ -137,7 +140,7 @@ Při první misi s každým letadlem se ukáže krátká karta s jeho ovládán�
 | --- | --- |
 | 🛩️ Sportovní | ~300 km/h, krátký rozjezd, klidné a snadné |
 | ⚡ Stíhačka | ~2 200 km/h, ostré zatáčky, rakety a zaměřovač |
-| ✈️ Dopravní | ~840 km/h, dlouhý rozjezd, pomalé zatáčky |
+| ✈️ Dopravní | ~850 km/h, dlouhý rozjezd, pomalé zatáčky |
 | 🚁 Vrtulník | ~270 km/h, svislý vzlet, přistání kdekoli, náklon k sobě = stoupání |
 | 💣 Bombardér | ~480 km/h, čtyři vrtule, neomezené bomby |
 | 🎥 FPV dron | ~150 km/h (střemhlav ~210 km/h), otočka o 90° za necelou vteřinu, výchozí pohled z FPV kamery, tlačítko salta |
@@ -173,7 +176,7 @@ Výbuch letadla rozhází auta a lidi v okolí.
 - Hledání míst pro cíle i zásahy střel se ptají jen na už spočítané okolí
   (dřív to občas zaseklo obraz); vlastní letadlo se kreslí v souřadnicích kolem kamery, aby se ani stovky
   kilometrů od letiště netřáslo.
-- Letový model je arkádový: náklon telefonu → cílový náklon křídel a sklon nosu, motor táhne pořád.
+- Náklon telefonu řídí náklon křídel a sklon nosu. Větroň využívá stoupavé proudy.
 
 ```
 app/src/main/java/app/letadlo/
