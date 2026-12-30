@@ -30,7 +30,7 @@ class MiniMapView @JvmOverloads constructor(
     private var capX = 0f
     private var capZ = 0f
     private var metersPerPixel = 1f
-    private var mapPixels = 1
+    private var radiusMeters = 3000f
     private var planeX = 0f
     private var planeZ = 0f
     private var headingDeg = 0f
@@ -74,20 +74,21 @@ class MiniMapView @JvmOverloads constructor(
     private val arrow = Path()
     private val dst = RectF()
 
+    /** Značky i dosavadní podklad reagují hned, i když ještě čekáme na jemnější rastr. */
+    fun setRange(meters: Float) {
+        radiusMeters = meters
+        scaleLabel = (meters / 1000f).toString().removeSuffix(".0").replace('.', ',') + " km"
+        contentDescription = "Mapa do $scaleLabel. Klepnutím změníš měřítko."
+        invalidate()
+    }
+
     fun setImage(pixels: IntArray, size: Int, centerX: Float, centerZ: Float, mPerPx: Float) {
         val b = bitmap?.takeIf { it.width == size } ?: Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         b.setPixels(pixels, 0, size, 0, 0, size, size)
         bitmap = b
-        val rangeChanged = scaleLabel.isEmpty() || mapPixels != size || metersPerPixel != mPerPx
-        mapPixels = size
         capX = centerX
         capZ = centerZ
         metersPerPixel = mPerPx
-        if (rangeChanged) {
-            val km = size * mPerPx / 2000f
-            scaleLabel = km.toString().removeSuffix(".0").replace('.', ',') + " km"
-            contentDescription = "Mapa do $scaleLabel. Klepnutím změníš měřítko."
-        }
         invalidate()
     }
 
@@ -127,16 +128,19 @@ class MiniMapView @JvmOverloads constructor(
         val h = Math.toRadians(headingDeg.toDouble())
         val ch = cos(h).toFloat()
         val shh = sin(h).toFloat()
-        if (b != null) {
+        val pxPerM = r / radiusMeters
+        val distance = sqrt(planeX * planeX + planeZ * planeZ)
+        run {
             canvas.save()
             canvas.clipPath(clip)
             canvas.rotate(-headingDeg, cx, cy)
-            // obraz pokrývá průměr mapy; posun o kus, který letadlo uletělo od pořízení
-            val pxPerM = (2f * r) / (mapPixels * metersPerPixel)
-            val dx = (planeX - capX) * pxPerM
-            val dz = (planeZ - capZ) * pxPerM
-            dst.set(cx - r - dx, cy - r - dz, cx + r - dx, cy + r - dz)
-            canvas.drawBitmap(b, null, dst, img)
+            if (b != null) {
+                val half = b.width * metersPerPixel * pxPerM * 0.5f
+                val x = cx + (capX - planeX) * pxPerM
+                val z = cy + (capZ - planeZ) * pxPerM
+                dst.set(x - half, z - half, x + half, z + half)
+                canvas.drawBitmap(b, null, dst, img)
+            }
             // dráha
             val x0 = cx + (0f - planeX) * pxPerM
             canvas.drawLine(
@@ -147,7 +151,6 @@ class MiniMapView @JvmOverloads constructor(
             // Písmeno severu nesmí zakrýt cíl ve stejném směru.
             // Ve volném letu bývá dráha daleko mimo mapu. Při shodě směrů
             // posuneme sever blíž ke středu, aby zůstaly obě značky čitelné.
-            val distance = sqrt(planeX * planeX + planeZ * planeZ)
             val guide = showAirport && distance * pxPerM > r
             val nr = r - (if (guide && planeZ > distance * 0.88f) 21f else 10f) * dp
             val nx = cx - shh * nr
@@ -211,7 +214,7 @@ class MiniMapView @JvmOverloads constructor(
         }
         canvas.restore()
         // Měřítko mimo kruh, aby se ani při letu na jih nekrylo s písmenem severu.
-        if (b != null) {
+        if (scaleLabel.isNotEmpty()) {
             val base = height - 7f * dp
             canvas.drawRoundRect(cx - 21 * dp, base - 7 * dp, cx + 21 * dp, base + 7 * dp, 7 * dp, 7 * dp, bg)
             canvas.drawText(scaleLabel, cx, base + 3.5f * dp, scaleText)

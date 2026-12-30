@@ -236,6 +236,7 @@ class GameActivity : Activity(), GameRenderer.Listener {
         if (freeFlight) findViewById<View>(R.id.scorePanel).visibility = View.GONE
         val alternate = freeFlight && intent.getBooleanExtra(EXTRA_ALTERNATE, false)
         renderer = GameRenderer(map, aircraft, tilt, this, freeFlight, alternate)
+        miniMap.setRange(renderer.mapRange)
         renderer.paused = true
         // dron startuje v FPV pohledu, ostatní podle posledního nastavení
         renderer.viewMode = if (aircraft.drone || Records.cockpit(this)) 1 else 0
@@ -316,6 +317,7 @@ class GameActivity : Activity(), GameRenderer.Listener {
         // ťuknutí na mapu = přiblížit / oddálit (v pauze se obraz překreslí hned)
         miniMap.setOnClickListener {
             renderer.zoomMap()
+            miniMap.setRange(renderer.mapRange)
             refreshFrozenFrame()
             buzz(10, 50)
         }
@@ -1233,7 +1235,7 @@ class GameActivity : Activity(), GameRenderer.Listener {
     }
 
     override fun onMinimap(pixels: IntArray, size: Int, centerX: Float, centerZ: Float, metersPerPixel: Float) {
-        runOnUiThread { miniMap.setImage(pixels, size, centerX, centerZ, metersPerPixel) }
+        miniMap.setImage(pixels, size, centerX, centerZ, metersPerPixel)
     }
 
     override fun onWeapons(launches: Int, booms: Int) {

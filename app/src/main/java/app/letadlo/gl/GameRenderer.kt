@@ -3,6 +3,8 @@ package app.letadlo.gl
 import android.opengl.GLES30
 import android.opengl.GLSurfaceView
 import android.opengl.Matrix
+import android.os.Handler
+import android.os.Looper
 import app.letadlo.game.Agent
 import app.letadlo.game.Touchdown
 import app.letadlo.game.ApproachCue
@@ -39,7 +41,7 @@ import app.letadlo.game.FramePacing
 import app.letadlo.game.Horizon
 import app.letadlo.game.Life
 import app.letadlo.game.LifeMeshes
-import app.letadlo.game.MapRaster
+import app.letadlo.game.MapUpdates
 import app.letadlo.game.MapType
 import app.letadlo.game.MeshBuilder
 import app.letadlo.game.Orbit
@@ -528,6 +530,7 @@ class GameRenderer(
     )
 
     fun release() {
+        mapUpdates.close()
         chunks.shutdown()
         far.shutdown()
     }
@@ -864,13 +867,17 @@ class GameRenderer(
     // ------------------------------------------------------------------ mapa
 
     private var mapTimer = 1f
-    private val mapN = if (world.hasCity) 112 else 84
+    private val mapN = (if (world.hasCity) 112 else 84) + (if (fighter) 8 else 0)
+    // Mezi dvěma aktualizacemi se stíhačka posune až o 288 m. Podklad má
+    // přesah i pro zarovnání na pixel a krátké čekání na pracovní vlákno.
+    private val mapMargin = aircraft.maxSpeed * 0.5f + 36f
     /**
      * Poloměr minimapy (m) – ťuknutím se přepíná 3 ↔ 1,5 km. Dál by byla většina mapy
      * prázdná (terén je spočítaný jen asi 4 km kolem letadla); vzdálené cíle ukazují
      * tečky na okraji mapy.
      */
-    @Volatile private var mapRange = 3000f
+    @Volatile var mapRange = 3000f
+        private set
     @Volatile private var mapDirty = false
 
     /** Přiblíží nebo oddálí minimapu (volá UI vlákno). */
@@ -878,29 +885,11 @@ class GameRenderer(
         mapRange = if (mapRange > 2000f) 1500f else 3000f
         mapDirty = true
     }
-    // dva buffery na střídačku: jeden si právě kopíruje UI vlákno, do druhého se kreslí
-    private val mapBuf = arrayOf(IntArray(mapN * mapN), IntArray(mapN * mapN))
-    private var mapBufIdx = 0
-    private var mapVersion = -1
-    private var mapStep = 0f
-    private var mapX = 0f
-    private var mapZ = 0f
+    private val mapUi = Handler(Looper.getMainLooper())
+    private val mapUpdates = MapUpdates(world, mapN, chunks.worker, { mapUi.post(it) }, listener::onMinimap)
 
-    /** Obraz okolí z už spočítaných chunků (barvy terénu, voda, vesnice, stín svahů). */
     private fun buildMinimap() {
-        val step = mapRange * 2f / mapN
-        // Stejná mřížka světa při každém překreslení. Posun mezi pixely už vyhladí MiniMapView.
-        val cx = kotlin.math.round(flight.x / step) * step
-        val cz = kotlin.math.round(flight.z / step) * step
-        if (mapVersion == chunks.version && step == mapStep && mapX == cx && mapZ == cz) return
-        mapVersion = chunks.version
-        mapStep = step
-        mapX = cx
-        mapZ = cz
-        val px = mapBuf[mapBufIdx]
-        mapBufIdx = 1 - mapBufIdx
-        MapRaster.draw(world, px, mapN, cx, cz, step)
-        listener.onMinimap(px, mapN, cx, cz, step)
+        mapUpdates.request(chunks.version, flight.x, flight.z, mapRange + mapMargin)
     }
 
     /** Pára z mosazných komínků – při zrychlení hustší. */

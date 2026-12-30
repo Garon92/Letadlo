@@ -6,6 +6,7 @@ import app.letadlo.game.ChunkMeshes
 import app.letadlo.game.MeshBounds
 import app.letadlo.game.World
 import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.Executor
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.FutureTask
@@ -52,6 +53,8 @@ class ChunkManager(private val world: World, radius: Int) {
             priority = Thread.NORM_PRIORITY - 1
         }
     }
+    /** Minimapě stačí stejní dva pracovníci jako pro síť krajiny. */
+    internal val worker: Executor get() = executor
     private var frame = 0
     private var centerCx = Int.MIN_VALUE
     private var centerCz = Int.MIN_VALUE
