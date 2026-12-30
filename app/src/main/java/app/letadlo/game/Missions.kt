@@ -68,6 +68,8 @@ object Fx {
     const val WHOOSH = 5
     /** Průběžné body patří do ukazatele nízkého letu. */
     const val LOW = 6
+    /** Jen vibrace. Zvuk průletu se spouští přímo při křížení drah. */
+    const val AIR_PASS = 7
 }
 
 class Popup(val text: String, val points: Int, val fx: Int = Fx.NONE)
@@ -610,10 +612,10 @@ class Missions(
         for (p in traffic.planes) {
             if (!p.active || p === traffic.partner) continue
             val d = traffic.distanceTo(p, f)
-            if (!p.passed && d < AirTraffic.NEAR_PASS) {
+            if (!p.passed && (p.closeThisFrame || d < AirTraffic.NEAR_PASS)) {
                 p.passed = true
                 trafficPasses++
-                award(250, "Těsně kolem letadla!", false, fx = Fx.WHOOSH)
+                award(250, "Těsně kolem letadla!", false, fx = Fx.AIR_PASS)
             } else if (p.passed && d > AirTraffic.NEAR_PASS * 4f) {
                 p.passed = false
             }

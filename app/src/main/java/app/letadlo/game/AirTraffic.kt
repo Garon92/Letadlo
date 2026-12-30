@@ -9,6 +9,9 @@ import kotlin.math.min
 import kotlin.math.sin
 import kotlin.math.sqrt
 
+/** Jeden zvuk průletu. Vteřiny do největšího přiblížení mohou být těsně pod nulou. */
+class TrafficPass(val type: AircraftType, val miss: Float, val speed: Float, val eta: Float)
+
 /** Cizí letadlo na obloze (jen letí, nestřílí). */
 class AiPlane(val type: AircraftType) {
     var active = false
@@ -27,6 +30,7 @@ class AiPlane(val type: AircraftType) {
     var propeller = 0f
     /** Hráč kolem něj už těsně proletěl (body jen jednou za přiblížení). */
     var passed = false
+    internal var closeThisFrame = false
     // poloha na začátku kroku (srážka se hledá na celé uletěné dráze)
     var px = 0f
     var py = 0f
@@ -68,6 +72,8 @@ class AirTraffic(private val world: World, seed: Long = 23L) {
     }
 
     val planes = Array(TYPES.size) { AiPlane(TYPES[it]) }
+    var flyby: TrafficPass? = null
+        private set
     private var formation: Formation? = null
     val partner: AiPlane? get() = formation?.plane
     val formationSeconds: Float get() = formation?.seconds ?: 0f
@@ -78,8 +84,12 @@ class AirTraffic(private val world: World, seed: Long = 23L) {
     private var lastFz = 0f
 
     fun reset() {
+        flyby = null
         formation = null
-        for (p in planes) p.active = false
+        for (p in planes) {
+            p.active = false
+            p.closeThisFrame = false
+        }
         spawnTimer = 1.5f
         lastFx = Float.NaN
     }
@@ -95,6 +105,7 @@ class AirTraffic(private val world: World, seed: Long = 23L) {
     fun activeCount(): Int = planes.count { it.active }
 
     fun update(dt: Float, f: FlightModel) {
+        flyby = null
         if (dt <= 0f) return
         val fx0 = if (lastFx.isNaN()) f.x else lastFx
         val fy0 = if (lastFx.isNaN()) f.y else lastFy
@@ -140,7 +151,31 @@ class AirTraffic(private val world: World, seed: Long = 23L) {
                 val ddx = r1x - r0x
                 val ddy = r1y - r0y
                 val ddz = r1z - r0z
-                val len = sqrt(ddx * ddx + ddy * ddy + ddz * ddz)
+                // Nejkratší vzdálenost na úseku snímku. Letadla mimo tuto kouli
+                // nemohou zasáhnout ani křídlem. Není nutné je po 2,5 m vzorkovat.
+                val length2 = ddx * ddx + ddy * ddy + ddz * ddz
+                val at = if (length2 < .000001f) 0f else -(r0x * ddx + r0y * ddy + r0z * ddz) / length2
+                val closest = at.coerceIn(0f, 1f)
+                val mx = r0x + ddx * closest
+                val my = r0y + ddy * closest
+                val mz = r0z + ddz * closest
+                val miss2 = mx * mx + my * my + mz * mz
+                p.closeThisFrame = miss2 < NEAR_PASS * NEAR_PASS
+                if (!p.closeThisFrame) continue
+
+                val len = sqrt(length2)
+                if (!p.passed && p !== partner && len >= 30f * dt) {
+                    // Pro zvuk použij kolmici k celé trajektorii i při přibližování.
+                    val x = r0x + ddx * at
+                    val y = r0y + ddy * at
+                    val z = r0z + ddz * at
+                    val miss = sqrt(x * x + y * y + z * z)
+                    if (miss < (flyby?.miss ?: NEAR_PASS)) {
+                        flyby = TrafficPass(p.type, miss, len / dt, (at - 1f) * dt)
+                    }
+                }
+                val limit = f.type.radius + 22f // největší obálka dopravního stroje
+                if (miss2 > limit * limit) continue
                 val n = (len / 2.5f).toInt().coerceIn(1, 24)
                 var hit = false
                 for (k in 0..n) {
@@ -154,6 +189,7 @@ class AirTraffic(private val world: World, seed: Long = 23L) {
                     // obě letadla jsou v jednom výbuchu
                     if (p === partner) formation = null
                     p.active = false
+                    flyby = null
                     f.collideMidAir()
                     break
                 }
@@ -220,6 +256,11 @@ class AirTraffic(private val world: World, seed: Long = 23L) {
         p.bank = 0f
         p.pitch = 0f
         p.y = safeHeight(p)
+        // Dosud skrytý stroj se nepřesunul od místa svého posledního letu.
+        p.px = p.x
+        p.py = p.y
+        p.pz = p.z
+        p.closeThisFrame = false
         p.passed = false
         p.active = true
     }

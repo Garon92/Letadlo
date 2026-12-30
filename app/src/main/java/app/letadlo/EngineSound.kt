@@ -6,12 +6,15 @@ import android.media.AudioTrack
 import app.letadlo.game.AircraftType
 import app.letadlo.game.AlpineRail
 import app.letadlo.game.GliderSound
+import app.letadlo.game.PassSound
+import app.letadlo.game.TrafficPass
 import app.letadlo.game.TrainSound
 import app.letadlo.game.RunwaySound
 import app.letadlo.game.DeckSound
 import app.letadlo.game.ScoopSound
 import app.letadlo.game.SurfaceRush
 import java.util.Random
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.PI
 import kotlin.math.min
 import kotlin.math.sin
@@ -94,6 +97,7 @@ class EngineSound(private val type: AircraftType = AircraftType.SPORT) {
         whooshRequested = false
         runwayState = 0
         waterEvent = 0
+        encounter.set(null)
         touchdownRequested = Float.NaN
         alive = true
         val id = ++runId
@@ -146,6 +150,11 @@ class EngineSound(private val type: AircraftType = AircraftType.SPORT) {
     @Volatile private var chimeRequested = 0
     @Volatile private var warnRequested = false
     @Volatile private var sonicRequested = false
+    private val encounter = AtomicReference<TrafficPass?>()
+    fun trafficPass(pass: TrafficPass) {
+        if (alive) encounter.set(pass)
+    }
+
     @Volatile private var whooshRequested = false
 
     /** Zasvištění při těsném průletu. */
@@ -221,6 +230,7 @@ class EngineSound(private val type: AircraftType = AircraftType.SPORT) {
         val glider = if (type == AircraftType.GLIDER) GliderSound(rate) else null
         val wheels = if (jet) RunwaySound() else null
         val cable = if (type == AircraftType.FIGHTER) DeckSound() else null
+        var passing: PassSound? = null
         var scoop: ScoopSound? = null
         val twoPi = 2.0 * PI
         var phase = 0.0
@@ -318,6 +328,11 @@ class EngineSound(private val type: AircraftType = AircraftType.SPORT) {
                     if (event == 1) effect.drop() else effect.putOut()
                 }
                 val water = scoop?.takeIf { it.active }
+                if (encounter.get() != null) encounter.getAndSet(null)?.let { pass ->
+                    val effect = passing ?: PassSound(rate).also { passing = it }
+                    effect.start(pass.type, pass.miss, pass.speed, pass.eta)
+                }
+                val crossing = passing?.takeIf { it.active }
                 val runway = wheels?.takeIf {
                     val hit = touchdownRequested
                     if (!hit.isNaN()) touchdownRequested = Float.NaN
@@ -384,6 +399,7 @@ class EngineSound(private val type: AircraftType = AircraftType.SPORT) {
                     out = out * engineGain + wind * windVol * 0.8
                     if (nearSurface) out += surface.sample(noise)
                     if (rail) out += train.sample(noise)
+                    if (crossing != null) out += crossing.sample(noise)
                     if (runway != null) out += runway.sample(noise)
                     if (deck != null) out += deck.sample(noise)
                     if (water != null) out += water.sample()

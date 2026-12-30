@@ -28,6 +28,7 @@ import android.widget.Toast
 import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
 import app.letadlo.game.AircraftType
+import app.letadlo.game.TrafficPass
 import app.letadlo.game.ApproachCue
 import app.letadlo.game.DeckCue
 import app.letadlo.game.ScoopCue
@@ -1327,7 +1328,7 @@ class GameActivity : Activity(), GameRenderer.Listener {
                 p.fx == Fx.COMBO || fx == Fx.COMBO -> Fx.COMBO
                 p.fx == Fx.BIG || fx == Fx.BIG -> Fx.BIG
                 p.fx == Fx.SMALL || fx == Fx.SMALL -> Fx.SMALL
-                p.fx == Fx.WHOOSH || fx == Fx.WHOOSH -> Fx.WHOOSH
+                p.fx == Fx.WHOOSH || p.fx == Fx.AIR_PASS || fx == Fx.WHOOSH -> Fx.WHOOSH
                 p.fx == Fx.BAD || fx == Fx.BAD -> Fx.BAD
                 else -> fx
             }
@@ -1372,6 +1373,10 @@ class GameActivity : Activity(), GameRenderer.Listener {
 
     override fun onMinimap(pixels: IntArray, size: Int, centerX: Float, centerZ: Float, metersPerPixel: Float) {
         miniMap.setImage(pixels, size, centerX, centerZ, metersPerPixel)
+    }
+
+    override fun onTrafficPass(pass: TrafficPass) {
+        sound?.trafficPass(pass)
     }
 
     override fun onWaterDrop(extinguished: Boolean) {

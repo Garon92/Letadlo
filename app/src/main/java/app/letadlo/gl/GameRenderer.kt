@@ -11,6 +11,7 @@ import app.letadlo.game.Touchdown
 import app.letadlo.game.ApproachCue
 import app.letadlo.game.Avenues
 import app.letadlo.game.AirTraffic
+import app.letadlo.game.TrafficPass
 import app.letadlo.game.AircraftMeshes
 import app.letadlo.game.ChaseCamera
 import app.letadlo.game.CockpitMeshes
@@ -170,6 +171,7 @@ class GameRenderer(
         fun onImpact()
         fun onWeapons(launches: Int, booms: Int)
         fun onWaterDrop(extinguished: Boolean)
+        fun onTrafficPass(pass: TrafficPass)
         fun onMinimap(pixels: IntArray, size: Int, centerX: Float, centerZ: Float, metersPerPixel: Float)
         /** Stíhačka prorazila zvukovou bariéru. */
         fun onSonicBoom()
@@ -806,6 +808,7 @@ class GameRenderer(
             for (boat in life.boats) boat.wake.sail(dt, boat)
             combat.update(dt, flight, weapon)
             traffic.update(dt, flight)
+            traffic.flyby?.let { listener.onTrafficPass(it) }
             missions.update(dt, flight, combat, traffic)
             retry?.record(flight)
             wingPose?.update(flight, dt)

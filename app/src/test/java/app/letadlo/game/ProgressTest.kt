@@ -146,14 +146,21 @@ class ProgressTest {
         val p = t.planes[0]
         t.spawn(p, f)
         p.x = f.x + 40f; p.z = f.z - 600f; p.y = f.y; p.heading = 3.14159f; p.speed = 160f; p.agl = 5000f
+        var sounds = 0
         var time = 0f
         while (time < 5f && f.phase != FlightPhase.CRASHED) {
             f.update(dt, 0f, 0f)
             p.x = f.x + 40f
             t.update(dt, f)
+            t.flyby?.let {
+                assertEquals(p.type, it.type)
+                assertTrue(it.speed > 300f && it.eta > 0f)
+                sounds++
+            }
             m.update(dt, f, null, t)
             time += dt
         }
-        assertEquals(Fx.WHOOSH, m.popups.first { it.text.startsWith("Těsně kolem letadla") }.fx)
+        assertEquals(1, sounds)
+        assertEquals(Fx.AIR_PASS, m.popups.first { it.text.startsWith("Těsně kolem letadla") }.fx)
     }
 }
