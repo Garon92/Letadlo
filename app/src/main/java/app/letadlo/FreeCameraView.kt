@@ -17,16 +17,25 @@ class FreeCameraView(context: Context, attrs: AttributeSet) : FrameLayout(contex
 
     fun open() {
         visibility = VISIBLE
-        label.animate().cancel()
+        hideLabel()
         label.alpha = 1f
-        label.animate().alpha(0f).setStartDelay(2900).setDuration(350).start()
+        postDelayed(fadeLabel, 2900)
         move(Orbit())
     }
 
     fun close() {
         visibility = GONE
-        label.animate().cancel()
+        hideLabel()
         onPosition(null)
+    }
+
+    /** Časovač místo odložené animace, tu Android při vypnutých animacích přeskočí. */
+    private val fadeLabel = Runnable { label.animate().alpha(0f).setDuration(350).start() }
+
+    private fun hideLabel() {
+        removeCallbacks(fadeLabel)
+        label.animate().cancel()
+        label.alpha = 0f
     }
 
     private fun move(next: Orbit) {
@@ -49,15 +58,15 @@ class FreeCameraView(context: Context, attrs: AttributeSet) : FrameLayout(contex
             }
             return true
         }
-    })
+    }).apply {
+        // po podržení prstu by jinak tažení kamerou nehnulo
+        setIsLongpressEnabled(false)
+    }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
         zoom.onTouchEvent(event)
         rotate.onTouchEvent(event)
-        if (event.actionMasked == MotionEvent.ACTION_MOVE) {
-            label.animate().cancel()
-            label.alpha = 0f
-        }
+        if (event.actionMasked == MotionEvent.ACTION_MOVE) hideLabel()
         return true
     }
 

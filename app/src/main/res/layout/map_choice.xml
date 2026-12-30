@@ -6,7 +6,6 @@
     android:layout_marginTop="@dimen/menu_gap"
     android:clickable="true"
     android:focusable="true"
-    android:clipToOutline="true"
     android:foreground="@drawable/choice_ring"
     android:background="@drawable/aircraft_tile">
 

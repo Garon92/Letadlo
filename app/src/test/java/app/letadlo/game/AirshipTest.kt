@@ -38,7 +38,13 @@ class AirshipTest {
         repeat(60 * 6) { f.update(dt, 0f, 0f) }
         assertTrue("páry ubývá (${f.steam})", f.steam < 0.1f)
         assertTrue(!f.boosting)
+        repeat(60) {
+            f.update(dt, 0f, 0f)
+            assertTrue("prázdný kotel při držení tlačítka nepulzuje", !f.boosting)
+        }
         f.boostInput = false
+        repeat(60) { f.update(dt, 0f, 0f) }
+        assertTrue(f.steam > 0f)
         f.addSteam(0.5f)
         assertEquals(0.5f, f.steam, 0.05f)
     }

@@ -11,6 +11,7 @@ object DistantRidges {
 
     fun build(map: MapType): MeshData {
         val alpine = map == MapType.MOUNTAINS
+        val mesas = map == MapType.CANYONS
         val mesh = MeshBuilder(SEGMENTS * ROWS * 12)
         // Vzdálenější hřeben kreslíme první. Oba se promítají na nebeskou sféru.
         for (layer in 0..1) {
@@ -23,7 +24,14 @@ object DistantRidges {
                 val z = -cos(angle)
                 val broad = Noise.ridged(x * 3f, z * 3f, 4, seed)
                 val ridge = Noise.fbm(x * 7f, z * 7f, 4, seed + 17)
-                val peak = (0.036f + 0.115f * broad + 0.054f * ridge) * scale * if (layer == 0) 1f else 0.62f
+                val peak = if (mesas) {
+                    // stolové hory: ploché vršky ve dvou výškách se strmými boky
+                    val m = Noise.fbm(x * 6f, z * 6f, 2, seed + 5)
+                    (0.020f + 0.030f * World.smoothstep(-0.10f, -0.03f, m) + 0.026f * World.smoothstep(0.17f, 0.22f, m) + 0.004f * ridge) *
+                        if (layer == 0) 1f else 0.70f
+                } else {
+                    (0.036f + 0.115f * broad + 0.054f * ridge) * scale * if (layer == 0) 1f else 0.62f
+                }
                 Array(ROWS + 1) { j ->
                     val t = j.toFloat() / ROWS
                     val f = Noise.hash01(i, j, seed) - 0.5f

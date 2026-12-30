@@ -18,6 +18,8 @@ class CockpitMeshes(private val type: AircraftType) {
         AircraftType.AIRSHIP -> -0.423f
         else -> -0.450f
     }
+    /** Horní hrana desky (poměr k vzdálenosti od oka) – co je pod ní, pilot nevidí. */
+    val top = if (type.airship) -0.30f else y + 0.15f
     private val spacing = if (type.airship) 0.365f else 0.246f
     private val speedLimit = if (type.airship) FlightModel.AIRSHIP_BOOST else type.maxSpeed
     private val main = when (type) {

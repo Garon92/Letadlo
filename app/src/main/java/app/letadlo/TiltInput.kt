@@ -9,14 +9,10 @@ import android.hardware.SensorManager
 import android.os.Build
 import android.view.Surface
 import app.letadlo.game.Controls
-import kotlin.math.abs
-import kotlin.math.asin
-import kotlin.math.atan2
-import kotlin.math.sign
-import kotlin.math.sqrt
+import app.letadlo.game.TiltMath
 
 /**
- * Čte gravitaci z telefonu držného na šířku.
+ * Čte gravitaci z telefonu drženého na šířku.
  *  - natočení jako volantem (nebo náklon do strany) = zatáčení
  *  - horní hrana k sobě = stoupání, od sebe = klesání
  * Obojí vůči poloze uložené při kalibraci (jak hráč telefon pohodlně drží).
@@ -56,17 +52,11 @@ class TiltInput(private val activity: Activity) : SensorEventListener, Controls 
     private var gx = 0f
     private var gy = 9.81f
     private var gz = 0f
-    private var hasSample = false
-    private var neutralPitch = 0f
-    /**
-     * Natočení „volantu", ve kterém hráč drží telefon rovně (ať letadlo samo nezatáčí).
-     * Odečítá se otočením gravitace v rovině displeje ještě před výpočtem úhlu, takže
-     * sedí i při velkém zaklonění telefonu.
-     */
-    private var neutralRollCos = 1f
-    private var neutralRollSin = 0f
+    private var lastSample = 0L
+    private val tilt = TiltMath()
     private var calibGx = 0f
     private var calibGy = 0f
+    private var calibGz = 0f
     private var rollMin = 0f
     private var rollMax = 0f
     private var calibSum = 0f
@@ -80,7 +70,7 @@ class TiltInput(private val activity: Activity) : SensorEventListener, Controls 
 
     fun start() {
         // po návratu do hry nesmí filtr ani otočení vycházet ze starých hodnot
-        hasSample = false
+        lastSample = 0L
         events = 0
         rotation = displayRotation()
         sensor?.let { sensorManager.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME) }
@@ -94,9 +84,13 @@ class TiltInput(private val activity: Activity) : SensorEventListener, Controls 
     /** Aktuální poloha telefonu se bere jako „rovný let". */
     fun calibrate() {
         calibrating = true
+        // Při dvojklepnutí během letu nesmí přehmátnutí spustit výkrut.
+        roll = 0f
+        pitch = 0f
         calibSum = 0f
         calibGx = 0f
         calibGy = 0f
+        calibGz = 0f
         calibCount = 0
         calibStart = 0L
         calibFirst = 0L
@@ -113,7 +107,7 @@ class TiltInput(private val activity: Activity) : SensorEventListener, Controls 
             if (rot != rotation) {
                 // telefon se otočil na druhou stranu – začít filtr znovu, ať neškubne
                 rotation = rot
-                hasSample = false
+                lastSample = 0L
             }
         }
         val vx = event.values[0]
@@ -129,33 +123,21 @@ class TiltInput(private val activity: Activity) : SensorEventListener, Controls 
             else -> { sx = vx; sy = vy }
         }
         val sz = vz
-        if (!hasSample) {
+        if (lastSample == 0L) {
             gx = sx; gy = sy; gz = sz
-            hasSample = true
+            tilt.restart()
         } else {
-            val a = if (rawAccelerometer) 0.12f else 0.4f
+            val a = TiltMath.filterAlpha(event.timestamp - lastSample, rawAccelerometer)
             gx += (sx - gx) * a
             gy += (sy - gy) * a
             gz += (sz - gz) * a
         }
-        val g = sqrt(gx * gx + gy * gy + gz * gz).coerceAtLeast(0.1f)
-        // gravitace v rovině displeje otočená o uložené „rovně" (kalibrace)
-        val rx = gx * neutralRollCos + gy * neutralRollSin
-        val ry = gy * neutralRollCos - gx * neutralRollSin
-        // úhel „volantu" v rovině displeje – nezávisí na tom, jak moc je telefon zakloněný
-        // (dřív asin(gx/g): při zaklonění o 45° dávala zatáčka jen 63 % a sklon přidával zatáčení)
-        val inPlane = sqrt(rx * rx + ry * ry)
-        val wheelDeg = Math.toDegrees(atan2(-rx, ry).toDouble()).toFloat()
-        val edgeDeg = Math.toDegrees(asin((-rx / g).coerceIn(-1f, 1f)).toDouble()).toFloat()
-        // telefon skoro naplocho (nebo horní hranou dolů): úhel volantu je nestabilní,
-        // plynule přejít na náklon hrany
-        val k = if (ry <= 0f) 0f else ((inPlane / g - 0.25f) / 0.2f).coerceIn(0f, 1f)
-        val rollDeg = edgeDeg + (wheelDeg - edgeDeg) * k
-        val pitchDeg = Math.toDegrees(atan2(gz, sqrt(gx * gx + gy * gy)).toDouble()).toFloat()
+        lastSample = event.timestamp
+        tilt.update(gx, gy, gz)
 
-        val s = sensitivity
-        roll = shape(rollDeg, fullRollDeg(s))
         if (calibrating) {
+            val rollDeg = tilt.roll
+            val pitchDeg = tilt.rawPitch
             // poloha se bere, až telefon ~0,8 s drží v klidu; když se hýbe, začne se znovu
             // (nejdéle po 3 s se přijme i tak, aby se nečekalo věčně)
             if (calibFirst == 0L) calibFirst = event.timestamp
@@ -173,46 +155,29 @@ class TiltInput(private val activity: Activity) : SensorEventListener, Controls 
             calibSum += pitchDeg
             calibGx += gx
             calibGy += gy
+            calibGz += gz
             calibCount++
-            pitch = 0f
             val forced = event.timestamp - calibFirst > 3_000_000_000L
             if ((calibMax - calibMin > 6f || rollMax - rollMin > 6f) && !forced) {
                 calibStart = 0L
                 calibSum = 0f
                 calibGx = 0f
                 calibGy = 0f
+                calibGz = 0f
                 calibCount = 0
                 return
             }
             if ((event.timestamp - calibStart > 800_000_000L || forced) && calibCount >= 5) {
-                neutralPitch = calibSum / calibCount
-                // rovně = jak hráč telefon drží (úhel volantu z průměrné gravitace,
-                // nejvýš ±25°, ať se nedá zkalibrovat do zatáčky)
-                val nr = if (calibGx == 0f && calibGy == 0f) 0.0
-                else atan2(-calibGx, calibGy).toDouble().coerceIn(-Math.toRadians(25.0), Math.toRadians(25.0))
-                neutralRollCos = kotlin.math.cos(nr).toFloat()
-                neutralRollSin = kotlin.math.sin(nr).toFloat()
+                tilt.calibrate(calibGx / calibCount, calibGy / calibCount, calibGz / calibCount, calibSum / calibCount)
                 calibrating = false
             }
             return
         }
+        val s = sensitivity
+        roll = TiltMath.shape(tilt.roll, fullRollDeg(s))
         // telefon víc „naležato" než při kalibraci = nos dolů
-        val p = -shape(pitchDeg - neutralPitch, fullPitchDeg(s))
+        val p = -TiltMath.shape(tilt.pitch, fullPitchDeg(s))
         pitch = if (invertPitch) -p else p
-    }
-
-    /**
-     * Malá mrtvá zóna a téměř lineární odezva – už malý náklon něco udělá.
-     * Za plnou výchylkou (až do 1,6× plného úhlu) roste výstup dál až na ±1,6:
-     * tam letadlo přejde do volné rotace (výkrut, looping).
-     */
-    private fun shape(deg: Float, full: Float): Float {
-        val dead = 1.2f
-        val a = abs(deg)
-        if (a < dead) return 0f
-        val v = ((a - dead) / (full - dead)).coerceIn(0f, 1f)
-        val extra = ((a - full) / (full * 0.6f)).coerceIn(0f, 1f)
-        return sign(deg) * (v * (0.8f + 0.2f * v) + extra * 0.6f)
     }
 
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit

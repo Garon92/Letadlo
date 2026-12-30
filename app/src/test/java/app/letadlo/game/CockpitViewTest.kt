@@ -97,11 +97,16 @@ class CockpitViewTest {
             val tris = projected(type)
             // pruh kolem horizontu: ±22° do stran, od ~8° pod do ~12° nad osu pohledu
             val horizon = covered(tris, -0.35f, 0.35f, -0.24f, 0.35f)
+            // všechno od palubní desky nahoru před pilotem (vlastní nos nesmí stát v cestě)
+            val panel = CockpitMeshes(type).top / tanV
+            val ahead = covered(tris, -0.35f, 0.35f, panel + 0.03f, 0.35f)
             // celá horní polovina obrazovky
             val upper = covered(tris, -1f, 1f, 0f, 1f)
             val whole = covered(tris, -1f, 1f, -1f, 1f)
-            println("$type: horizont ${(horizon * 100).toInt()} %, horní půlka ${(upper * 100).toInt()} %, celkem ${(whole * 100).toInt()} %")
+            println("$type: horizont ${(horizon * 100).toInt()} %, nad deskou ${(ahead * 100).toInt()} %, horní půlka ${(upper * 100).toInt()} %, celkem ${(whole * 100).toInt()} %")
             if (horizon >= 0.1f) problems += "$type: výhled dopředu zakrytý z ${(horizon * 100).toInt()} %"
+            // sportovní letadlo má nad deskou vidět kryt motoru (12 %)
+            if (!type.drone && ahead >= 0.15f) problems += "$type: nad palubní deskou zakryto ${(ahead * 100).toInt()} %"
             if (upper >= 0.45f) problems += "$type: horní polovina zakrytá z ${(upper * 100).toInt()} %"
             if (whole >= 0.6f) problems += "$type: obrazovka zakrytá z ${(whole * 100).toInt()} %"
         }

@@ -1,0 +1,256 @@
+package app.letadlo.gl
+
+import app.letadlo.game.FarMesher
+import app.letadlo.game.FarTile
+import app.letadlo.game.World
+import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.sqrt
+
+/**
+ * Hrubá krajina za podrobně načtenými chunky. Stíhačka uletí celé jejich okolí za pár sekund,
+ * bez ní by se před ní hory vynořovaly z mlhy na poslední chvíli. Místa, kde už je podrobný
+ * chunk, se nekreslí – obě podoby se tak nikdy nepřekrývají.
+ */
+internal class FarTerrain(private val world: World) {
+
+    /** Jak daleko má být vidět (m); 0 = vypnuto. */
+    var range = 0f
+
+    /** Až kam je krajina kolem kamery opravdu hotová – podle toho se rozestupuje mlha. */
+    var reach = 0f
+        private set
+
+    private class Tile(t: FarTile, grid: GpuMesh.GridIndices) {
+        val x = t.tx * FarMesher.SIZE
+        val z = t.tz * FarMesher.SIZE
+        val cx = t.tx * FarMesher.TILE
+        val cz = t.tz * FarMesher.TILE
+        val yMin = t.yMin
+        val yMax = t.yMax
+        val terrain = GpuMesh(t.terrain, grid)
+        val towers = GpuMesh(t.towers)
+        val clouds = GpuMesh(t.clouds)
+        val towerStart = t.towerStart
+        val cloudStart = t.cloudStart
+
+        /** Bity chunků, které podrobnou podobu nemají, a těch z nich, které s podrobným sousedí. */
+        var open = 0
+        var edge = 0
+
+        fun release() {
+            terrain.release(); towers.release(); clouds.release()
+        }
+    }
+
+    private class Built(val key: Long, val tile: FarTile?, val gen: Int)
+
+    private var grid: GpuMesh.GridIndices? = null
+    private val loaded = HashMap<Long, Tile>()
+    private val pending = HashMap<Long, Int>()
+    private val ready = ConcurrentLinkedQueue<Built>()
+    private val executor = Executors.newSingleThreadExecutor { r ->
+        Thread(r, "letadlo-dalky").apply {
+            isDaemon = true
+            priority = Thread.NORM_PRIORITY - 2
+        }
+    }
+    private var sequence = 0
+    private var coveredVersion = -1
+    private var scannedRange = -1f
+    private var scanX = 0f
+    private var scanZ = 0f
+
+    val busy: Boolean get() = range > 0f && (pending.isNotEmpty() || !ready.isEmpty())
+
+    /** Po ztrátě GL kontextu jsou všechny buffery neplatné – jen je zapomeneme. */
+    fun onContextCreated() {
+        grid = null
+        loaded.clear()
+        pending.clear()
+        ready.clear()
+        reach = 0f
+        coveredVersion = -1
+        scannedRange = -1f
+    }
+
+    /** Vzdálenost bodu od nejbližšího místa dlaždice. */
+    private fun distance(tx: Int, tz: Int, x: Float, z: Float): Float {
+        val x0 = tx * FarMesher.SIZE
+        val z0 = tz * FarMesher.SIZE
+        val dx = max(0f, max(x0 - x, x - x0 - FarMesher.SIZE))
+        val dz = max(0f, max(z0 - z, z - z0 - FarMesher.SIZE))
+        return sqrt(dx * dx + dz * dz)
+    }
+
+    fun update(camX: Float, camZ: Float, chunks: ChunkManager) {
+        // 1) nahrát hotové dlaždice
+        var changed = false
+        for (k in 0 until 2) {
+            val b = ready.poll() ?: break
+            if (pending[b.key] != b.gen) continue
+            pending.remove(b.key)
+            val t = b.tile ?: continue
+            loaded.remove(b.key)?.release()
+            val indices = grid ?: GpuMesh.GridIndices(t.terrain).also { grid = it }
+            loaded[b.key] = Tile(t, indices)
+            changed = true
+        }
+
+        // Až je vše hotovo, 700 m předstihu stačí na mnoho snímků letu.
+        // Vyhneme se desítkám dotazů do mapy a balení Long na každý snímek.
+        val dx = camX - scanX
+        val dz = camZ - scanZ
+        if (range != scannedRange || dx * dx + dz * dz >= 120f * 120f) {
+            scan(camX, camZ)
+        }
+
+        if (changed || coveredVersion != chunks.version) {
+            coveredVersion = chunks.version
+            cover(chunks)
+        }
+    }
+
+    private fun scan(camX: Float, camZ: Float) {
+        scanX = camX
+        scanZ = camZ
+        val tx = Math.floorDiv(World.chunkOf(camX), FarMesher.TILE)
+        val tz = Math.floorDiv(World.chunkOf(camZ), FarMesher.TILE)
+        val want = range + 700f
+        reach = range
+        if (range > 0f) {
+            val r = (want / FarMesher.SIZE).toInt() + 1
+            var best = Float.MAX_VALUE
+            var bestX = 0
+            var bestZ = 0
+            for (dz in -r..r) for (dx in -r..r) {
+                val d = distance(tx + dx, tz + dz, camX, camZ)
+                if (d > want) continue
+                val key = World.key(tx + dx, tz + dz)
+                if (loaded.containsKey(key)) continue
+                reach = min(reach, d)
+                if (d < best && !pending.containsKey(key)) {
+                    best = d
+                    bestX = tx + dx
+                    bestZ = tz + dz
+                }
+            }
+            if (best < Float.MAX_VALUE && pending.size < 3) order(bestX, bestZ)
+        }
+
+        // Dokud se načítá, každým snímkem doplňujeme frontu a aktualizujeme mlhu.
+        scannedRange = if (pending.isEmpty()) range else -1f
+
+        val it = loaded.entries.iterator()
+        while (it.hasNext()) {
+            val t = it.next().value
+            val d = distance(t.cx / FarMesher.TILE, t.cz / FarMesher.TILE, camX, camZ)
+            if (range <= 0f || d > want + FarMesher.SIZE * 0.6f) {
+                t.release()
+                it.remove()
+            }
+        }
+    }
+
+    /**
+     * Vyznačujeme jen skutečně načtené podrobné chunky a jejich sousedy.
+     * Je jich několikrát méně než míst v celé vzdálené krajině.
+     */
+    private fun cover(chunks: ChunkManager) {
+        for (t in loaded.values) {
+            t.open = 0xffff
+            t.edge = 0
+        }
+        chunks.forEachLoaded { cx, cz ->
+            mark(cx, cz, true)
+            mark(cx - 1, cz, false)
+            mark(cx + 1, cz, false)
+            mark(cx, cz - 1, false)
+            mark(cx, cz + 1, false)
+        }
+        for (t in loaded.values) t.edge = t.edge and t.open
+    }
+
+    private fun mark(cx: Int, cz: Int, covered: Boolean) {
+        val tx = Math.floorDiv(cx, FarMesher.TILE)
+        val tz = Math.floorDiv(cz, FarMesher.TILE)
+        val t = loaded[World.key(tx, tz)] ?: return
+        val bit = 1 shl ((cz - t.cz) * FarMesher.TILE + cx - t.cx)
+        if (covered) t.open = t.open and bit.inv()
+        else t.edge = t.edge or bit
+    }
+
+    private fun order(tx: Int, tz: Int) {
+        val key = World.key(tx, tz)
+        scannedRange = -1f
+        val gen = ++sequence
+        pending[key] = gen
+        try {
+            executor.execute {
+                val tile = try {
+                    FarMesher.build(world, tx, tz)
+                } catch (t: Throwable) {
+                    null // zkusí se to znovu
+                }
+                ready.add(Built(key, tile, gen))
+            }
+        } catch (e: RejectedExecutionException) {
+            pending.remove(key)
+        }
+    }
+
+    /** Po zničení budovy v chunku: i zdálky už stát nemá. */
+    fun rebuild(cx: Int, cz: Int) {
+        val tx = Math.floorDiv(cx, FarMesher.TILE)
+        val tz = Math.floorDiv(cz, FarMesher.TILE)
+        if (world.hasCity && loaded.containsKey(World.key(tx, tz)) && !executor.isShutdown) order(tx, tz)
+    }
+
+    private inline fun visibleTiles(camX: Float, camZ: Float, frustum: FloatArray, maxDist: Float, action: (Tile) -> Unit) {
+        for (t in loaded.values) {
+            if (t.open == 0) continue
+            if (distance(t.cx / FarMesher.TILE, t.cz / FarMesher.TILE, camX, camZ) > min(range, maxDist)) continue
+            if (boxVisible(frustum, t.x, t.yMin, t.z, t.x + FarMesher.SIZE, t.yMax, t.z + FarMesher.SIZE)) action(t)
+        }
+    }
+
+    /** Zavolá [draw] (první, za posledním) pro každou souvislou řadu nastavených bitů. */
+    private inline fun runs(bits: Int, draw: (Int, Int) -> Unit) {
+        var k = 0
+        while (k < 16) {
+            if (bits shr k and 1 == 0) {
+                k++
+                continue
+            }
+            val from = k
+            while (k < 16 && bits shr k and 1 == 1) k++
+            draw(from, k)
+        }
+    }
+
+    /** Za [maxDist] (konec mlhy, v dešti mnohem blíž) už není co kreslit. */
+    fun drawTerrain(camX: Float, camZ: Float, frustum: FloatArray, maxDist: Float) = visibleTiles(camX, camZ, frustum, maxDist) { t ->
+        runs(t.open) { from, to -> t.terrain.draw(from * FarMesher.SURFACE, (to - from) * FarMesher.SURFACE) }
+        val skirts = 16 * FarMesher.SURFACE
+        runs(t.edge) { from, to -> t.terrain.draw(skirts + from * FarMesher.SKIRT, (to - from) * FarMesher.SKIRT) }
+    }
+
+    fun drawTowers(camX: Float, camZ: Float, frustum: FloatArray, maxDist: Float) = visibleTiles(camX, camZ, frustum, maxDist) { t ->
+        if (t.towers.indexCount > 0) runs(t.open) { from, to ->
+            t.towers.draw(t.towerStart[from], t.towerStart[to] - t.towerStart[from])
+        }
+    }
+
+    fun drawClouds(camX: Float, camZ: Float, frustum: FloatArray, maxDist: Float) = visibleTiles(camX, camZ, frustum, maxDist) { t ->
+        if (t.clouds.indexCount > 0) runs(t.open) { from, to ->
+            t.clouds.draw(t.cloudStart[from], t.cloudStart[to] - t.cloudStart[from])
+        }
+    }
+
+    fun shutdown() {
+        executor.shutdownNow()
+    }
+}

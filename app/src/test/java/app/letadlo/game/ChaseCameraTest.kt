@@ -6,6 +6,59 @@ import org.junit.Test
 
 class ChaseCameraTest {
     @Test
+    fun turnLeadIsSymmetricAndFadesOutDuringAerobatics() {
+        for (type in AircraftType.entries) {
+            val camera = ChaseCamera(type)
+            val bank = FlightModel.rad(type.maxBankDeg)
+            val lead = camera.turnLead(bank, 0f)
+            assertEquals(0f, camera.turnLead(0f, 0f), 0f)
+            assertTrue(type.name, lead > 0f && lead <= 0.29f)
+            assertTrue(type.name, camera.turnLead(bank * 0.5f, 0f) in 0f..lead)
+            assertEquals(-lead, camera.turnLead(-bank, 0f), 0.0001f)
+            for (sign in listOf(-1f, 1f)) {
+                val fading = abs(camera.turnLead(sign * bank, sign * 0.8f))
+                assertTrue(type.name, fading > 0f && fading < lead)
+                assertEquals(0f, camera.turnLead(sign * bank, sign * 1.2f), 0f)
+                assertEquals(0f, camera.turnLead(sign * PI.toFloat(), 0f), 0f)
+            }
+        }
+    }
+
+    @Test
+    fun fieldOfViewRespondsToSpeedAndHeightAndLetsThePlayerLookAround() {
+        val world = World(MapType.COUNTRYSIDE)
+        for (type in AircraftType.entries) {
+            val camera = ChaseCamera(type)
+            val f = FlightModel(world, type)
+            fun fly(speed: Float, height: Float): Float {
+                f.placeInAir(0f, world.airportHeight + type.gearHeight + height, 0f, 0f, speed)
+                return camera.extraFov(f)
+            }
+            assertEquals(0f, camera.extraFov(f), 0f)
+            assertEquals(0f, fly(0.5f * type.cruise, 5f), 0.0001f)
+            val slow = fly(0.75f * type.cruise, 5f)
+            val high = fly(type.cruise, 150f)
+            val low = fly(type.cruise, 5f)
+            assertTrue(type.name, slow > 0f && slow < low)
+            assertTrue(type.name, high >= 0f && low > high && low <= 8f)
+            if (type.airship) {
+                f.boostInput = true
+                assertTrue(camera.extraFov(f) > low)
+            }
+            val bank = FlightModel.rad(type.maxBankDeg)
+            camera.drag(0.25f, 0f)
+            camera.update(0.2f, 0f, 0f)
+            assertEquals(0f, camera.turnLead(bank, 0f), 0f)
+            assertEquals(0f, camera.extraFov(f), 0f)
+            camera.release()
+            camera.update(2f, 0f, 0f)
+            assertTrue(type.name, camera.turnLead(bank, 0f) > 0f && camera.extraFov(f) > 0f)
+            f.collideMidAir()
+            assertEquals(0f, camera.extraFov(f), 0f)
+        }
+    }
+
+    @Test
     fun orbitIsBoundedAndRecentersWithDifferentFrameRates() {
         for (rate in listOf(20, 60, 120)) {
             val camera = ChaseCamera(AircraftType.SPORT)

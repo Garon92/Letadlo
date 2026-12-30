@@ -163,34 +163,26 @@
                     android:orientation="vertical" />
 
                 <LinearLayout
-                    android:id="@+id/btnLaunch"
                     android:layout_width="match_parent"
                     android:layout_height="@dimen/menu_launch"
                     android:layout_marginTop="@dimen/menu_block"
-                    android:background="@drawable/button_primary"
-                    android:clickable="true"
-                    android:focusable="true"
-                    android:gravity="center"
-                    android:orientation="horizontal"
-                    android:paddingHorizontal="10dp">
+                    android:baselineAligned="false"
+                    android:orientation="horizontal">
 
-                    <ImageView
-                        android:layout_width="26dp"
-                        android:layout_height="26dp"
-                        android:importantForAccessibility="no"
-                        android:src="@drawable/ic_takeoff" />
+                    <Button
+                        android:id="@+id/btnFreeFlight"
+                        style="@style/MenuText.Launch"
+                        android:background="@drawable/button_secondary"
+                        android:drawableStart="@drawable/ic_free_flight"
+                        android:text="@string/free_flight" />
 
-                    <TextView
-                        style="@style/MenuText"
-                        android:layout_width="wrap_content"
-                        android:layout_height="match_parent"
-                        android:layout_marginStart="8dp"
-                        android:autoSizeMaxTextSize="20dp"
-                        android:textSize="20dp"
-                        android:fontFamily="sans-serif-black"
-                        android:letterSpacing=".04"
+                    <Button
+                        android:id="@+id/btnLaunch"
+                        style="@style/MenuText.Launch"
+                        android:layout_marginStart="@dimen/menu_gap"
+                        android:background="@drawable/button_primary"
+                        android:drawableStart="@drawable/ic_takeoff"
                         android:text="@string/launch"
-                        android:textAllCaps="true"
                         android:textColor="@color/ink" />
                 </LinearLayout>
             </LinearLayout>

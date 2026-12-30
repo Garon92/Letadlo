@@ -327,7 +327,7 @@ class Life(private val world: World, seed: Long = 7L) {
                 offs[i * 3 + 2] = (rnd.nextFloat() - 0.5f) * 30f
                 ph[i] = rnd.nextFloat() * 6.28f
             }
-            val gull = world.map != MapType.MOUNTAINS && rnd.nextFloat() < 0.4f
+            val gull = (world.map == MapType.CITY || world.map == MapType.COUNTRYSIDE) && rnd.nextFloat() < 0.4f
             flocks.add(
                 Flock(
                     tmp[0], tmp[1], gh + 35f + rnd.nextFloat() * 220f,
@@ -378,7 +378,7 @@ class Life(private val world: World, seed: Long = 7L) {
             for (attempt in 0 until 3) {
                 randomNear(camX, camZ, 200f, 1800f, tmp)
                 if (world.groundHeight(tmp[0], tmp[1]) < -3f) {
-                    boats.add(Boat(tmp[0], tmp[1], rnd.nextFloat() * 6.28f, 3f + rnd.nextFloat() * 4f, rnd.nextFloat() < 0.5f))
+                    boats.add(Boat(tmp[0], tmp[1], rnd.nextFloat() * 6.28f, 3f + rnd.nextFloat() * 4f, world.map != MapType.CANYONS && rnd.nextFloat() < 0.5f))
                     break
                 }
             }

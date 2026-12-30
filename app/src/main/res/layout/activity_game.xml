@@ -9,6 +9,14 @@
         android:layout_width="match_parent"
         android:layout_height="match_parent" />
 
+    <ImageView
+        android:id="@+id/loadingCover"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:scaleType="centerCrop"
+        android:foreground="#44041A31"
+        android:importantForAccessibility="no" />
+
     <app.letadlo.FpvOverlayView
         android:id="@+id/fpvOverlay"
         android:layout_width="match_parent"
@@ -27,6 +35,13 @@
         android:id="@+id/hudLayer"
         android:layout_width="match_parent"
         android:layout_height="match_parent">
+
+    <!-- Přebírá dotyky mimo tlačítka, aby prst na scéně tlačítka nezablokoval. -->
+    <View
+        android:id="@+id/touchField"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:importantForAccessibility="no" />
 
     <!-- Přístroje v pevných sloupcích. Při rozjezdu se čára pod rychlostí plní až do vzletu. -->
     <LinearLayout
@@ -132,7 +147,7 @@
     <!-- Skóre a cíl mise. Po obou stranách zůstává místo pro mapu, pauzu a přístroje. -->
     <LinearLayout
         android:id="@+id/hudScoring"
-        android:layout_width="wrap_content"
+        android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_gravity="top|center_horizontal"
         android:layout_marginHorizontal="@dimen/hud_score_clearance"
@@ -141,6 +156,7 @@
         android:orientation="vertical">
 
         <LinearLayout
+            android:id="@+id/scorePanel"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:background="@drawable/hud_pill"
@@ -196,9 +212,8 @@
                 android:layout_height="wrap_content"
                 android:layout_marginVertical="2dp"
                 android:maxWidth="250dp"
-                android:maxHeight="32dp"
                 android:textSize="13sp"
-                android:autoSizeMaxTextSize="13sp"
+                android:autoSizeTextType="none"
                 android:gravity="center"
                 android:maxLines="2"
                 android:visibility="gone"
@@ -254,14 +269,12 @@
             style="@style/HudLabel"
             android:textSize="17sp"
             android:autoSizeMaxTextSize="17sp"
-            android:maxHeight="42dp"
             android:maxLines="2"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
+            android:layout_width="match_parent"
+            android:layout_height="42dp"
             android:layout_marginTop="2dp"
             android:fontFamily="sans-serif-black"
-            android:gravity="center"
-            android:maxWidth="250dp"
+            android:gravity="top|center_horizontal"
             android:shadowColor="#CC000000"
             android:shadowDy="2"
             android:shadowRadius="6"
@@ -388,11 +401,10 @@
         android:layout_marginHorizontal="130dp"
         android:layout_marginBottom="14dp"
         android:textSize="15sp"
-        android:autoSizeMaxTextSize="15sp"
+        android:autoSizeTextType="none"
         android:background="@drawable/hud_takeoff"
         android:gravity="center"
         android:maxWidth="380dp"
-        android:maxHeight="58dp"
         android:maxLines="2"
         android:paddingHorizontal="16dp"
         android:paddingVertical="9dp"
@@ -428,8 +440,7 @@
             android:id="@+id/countdownSub"
             style="@style/HudLabel"
             android:layout_marginTop="6dp"
-            android:autoSizeMaxTextSize="14sp"
-            android:maxHeight="54dp"
+            android:autoSizeTextType="none"
             android:maxLines="2"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
@@ -442,7 +453,7 @@
             android:paddingBottom="6dp"
             android:text="@string/hold_still"
             android:textColor="@color/white"
-            android:textSize="15sp" />
+            android:textSize="14sp" />
     </LinearLayout>
 
     <LinearLayout

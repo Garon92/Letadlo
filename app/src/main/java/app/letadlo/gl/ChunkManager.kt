@@ -20,8 +20,7 @@ class ChunkManager(private val world: World, radius: Int) {
     private class GpuChunk(
         val cx: Int,
         val cz: Int,
-        val near: GpuMesh,
-        val far: GpuMesh,
+        val terrain: GpuMesh,
         val trees: GpuMesh,
         val buildings: GpuMesh,
         val clouds: GpuMesh,
@@ -32,10 +31,11 @@ class ChunkManager(private val world: World, radius: Int) {
         val cloudMax: Float,
     ) {
         fun release() {
-            near.release(); far.release(); trees.release(); buildings.release(); clouds.release()
+            terrain.release(); trees.release(); buildings.release(); clouds.release()
         }
     }
 
+    private var grid: GpuMesh.GridIndices? = null
     private val loaded = HashMap<Long, GpuChunk>()
     /** Nejnovější zakázka pro každé právě načítané místo. */
     private val pending = HashMap<Long, Int>()
@@ -64,6 +64,7 @@ class ChunkManager(private val world: World, radius: Int) {
 
     /** Po ztrátě GL kontextu jsou všechny staré buffery neplatné – jen je zapomeneme. */
     fun onContextCreated() {
+        grid = null
         loaded.clear()
         pending.clear()
         ready.clear()
@@ -126,9 +127,10 @@ class ChunkManager(private val world: World, radius: Int) {
                 cHi = maxOf(cHi, cl.y + cl.ry)
             }
         }
+        val indices = grid ?: GpuMesh.GridIndices(m.terrainNear, m.terrainFar).also { grid = it }
         return GpuChunk(
             m.cx, m.cz,
-            GpuMesh(m.terrainNear), GpuMesh(m.terrainFar), GpuMesh(m.trees), GpuMesh(m.buildings), GpuMesh(m.clouds),
+            GpuMesh(m.terrainNear, indices), GpuMesh(m.trees), GpuMesh(m.buildings), GpuMesh(m.clouds),
             lo, hi, cLo, cHi,
         )
     }
@@ -142,6 +144,9 @@ class ChunkManager(private val world: World, radius: Int) {
         val ccz = World.chunkOf(camZ)
 
         // 1) nahrát hotové sítě
+        // Po průletu do husté zástavby nenechat čtyři drahé uploady
+        // spolknout celý snímek. I na pomalém zařízení postoupit o jeden.
+        val start = System.nanoTime()
         var uploads = 0
         while (uploads < 4) {
             val b = ready.poll() ?: break
@@ -159,6 +164,7 @@ class ChunkManager(private val world: World, radius: Int) {
             loaded[k] = upload(m)
             version++
             uploads++
+            if (System.nanoTime() - start >= 1_500_000L) break
         }
 
         // 2) objednat chybějící (nejbližší první)
@@ -221,25 +227,15 @@ class ChunkManager(private val world: World, radius: Int) {
         // budovy a mraky můžou kus přesahovat přes okraj svého chunku
         val x0 = c.cx * World.CHUNK - margin
         val z0 = c.cz * World.CHUNK - margin
-        val x1 = c.cx * World.CHUNK + World.CHUNK + margin
-        val z1 = c.cz * World.CHUNK + World.CHUNK + margin
-        for (i in 0 until 4) {
-            val a = frustum[i * 4]
-            val b = frustum[i * 4 + 1]
-            val cc = frustum[i * 4 + 2]
-            val px = if (a >= 0f) x1 else x0
-            val py = if (b >= 0f) y1 else y0
-            val pz = if (cc >= 0f) z1 else z0
-            if (a * px + b * py + cc * pz + frustum[i * 4 + 3] < 0f) return -1f
-        }
-        return d
+        val size = World.CHUNK + 2f * margin
+        return if (boxVisible(frustum, x0, y0, z0, x0 + size, y1, z0 + size)) d else -1f
     }
 
     fun drawTerrain(camX: Float, camZ: Float, frustum: FloatArray, lodDist: Float, maxDist: Float) {
         for (c in loaded.values) {
             val d = visible(c, camX, camZ, frustum, maxDist, c.yMin, c.yMin + (c.yMax - c.yMin - 410f).coerceAtLeast(20f), 2f)
             if (d < 0f) continue
-            if (d < lodDist) c.near.draw() else c.far.draw()
+            if (d < lodDist) c.terrain.draw() else c.terrain.drawCoarse()
         }
     }
 
@@ -279,4 +275,18 @@ class ChunkManager(private val world: World, radius: Int) {
     companion object {
         private val EMPTY = app.letadlo.game.MeshData(FloatArray(0), 0, IntArray(0), 0)
     }
+}
+
+/** Zasahuje kvádr do zorného pole? [frustum] = čtyři boční roviny (a, b, c, d). */
+internal fun boxVisible(frustum: FloatArray, x0: Float, y0: Float, z0: Float, x1: Float, y1: Float, z1: Float): Boolean {
+    for (i in 0 until 4) {
+        val a = frustum[i * 4]
+        val b = frustum[i * 4 + 1]
+        val c = frustum[i * 4 + 2]
+        val x = if (a >= 0f) x1 else x0
+        val y = if (b >= 0f) y1 else y0
+        val z = if (c >= 0f) z1 else z0
+        if (a * x + b * y + c * z + frustum[i * 4 + 3] < 0f) return false
+    }
+    return true
 }

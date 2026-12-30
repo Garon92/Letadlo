@@ -98,7 +98,12 @@ object TargetStyle {
  *  - dopravní: trasa přes body, přistávací koridor a hodnocené přistání
  * Všichni sbírají body za nízký let a těsné průlety, kombo násobí body.
  */
-class Missions(private val world: World, val type: AircraftType, seed: Long = 5L) {
+class Missions(
+    private val world: World,
+    val type: AircraftType,
+    seed: Long = 5L,
+    private val freeFlight: Boolean = false,
+) {
 
     companion object {
         const val MAX_MULT = 8
@@ -183,6 +188,8 @@ class Missions(private val world: World, val type: AircraftType, seed: Long = 5L
     var winchGoal: Goal? = null; private set
     /** Těsné průlety kolem cizích letadel. */
     var trafficPasses = 0; private set
+    /** Průlety pod skalními oblouky. */
+    var arches = 0; private set
     private var seenMach = 0
 
     /** Herní čas misí (pro opakování manévrů). */
@@ -197,6 +204,10 @@ class Missions(private val world: World, val type: AircraftType, seed: Long = 5L
     private val flipStreak = Streak(20f)
     private val nearStreak = Streak(8f)
     private val machStreak = Streak(30f)
+    private val archStreak = Streak(40f)
+    /** Oblouk, ke kterému se letí, a strana, na které letadlo je. */
+    private var arch: Arch? = null
+    private var archSide = 0f
     /** Od posledního dosednutí: čas ve vzduchu a největší výška – proti bodům za „poskakování" po dráze. */
     private var airSinceTouch = 0f
     private var aglSinceTouch = 0f
@@ -220,8 +231,8 @@ class Missions(private val world: World, val type: AircraftType, seed: Long = 5L
         stage = Stage.ROUTE; routeDone = 0; stageTimer = 0f
         objective = ""
         clock = 0f
-        for (st in arrayOf(loopStreak, rollStreak, flipStreak, nearStreak, machStreak)) { st.last = -1000f; st.n = 0 }
-        bestMultiplier = 1; trafficPasses = 0; seenMach = 0
+        for (st in arrayOf(loopStreak, rollStreak, flipStreak, nearStreak, machStreak, archStreak)) { st.last = -1000f; st.n = 0 }
+        bestMultiplier = 1; trafficPasses = 0; seenMach = 0; arches = 0; arch = null
         bestLandingStars = 0; laps = 0; airlinerFlights = 0; bestLap = 0f; winch = 0f; winchGoal = null
         airSinceTouch = 0f; aglSinceTouch = 0f; landingsJudged = 0; hudTimer = 1f
     }
@@ -239,7 +250,7 @@ class Missions(private val world: World, val type: AircraftType, seed: Long = 5L
             airSinceTouch += dt
             aglSinceTouch = max(aglSinceTouch, f.altitudeAgl)
         }
-        if (!started && (f.hasTakenOff || type.vertical)) {
+        if (!freeFlight && !started && (f.hasTakenOff || type.vertical)) {
             started = true
             seenLandings = f.landings
             start(f)
@@ -252,12 +263,19 @@ class Missions(private val world: World, val type: AircraftType, seed: Long = 5L
             }
         }
         nearCooldown -= dt
-        updateLowFlying(dt, f)
+        if (!freeFlight) updateLowFlying(dt, f)
         updateNearMiss(f)
         updateLandings(f)
         updateAerobatics(f)
         updateSonic(f)
         if (traffic != null) updateTraffic(f, traffic)
+        if (world.map == MapType.CANYONS) updateArches(f)
+        if (freeFlight) {
+            // Ve volném letu zůstane zvuk průletu a zpětná vazba na triky. Bez generování úkolů.
+            if (type.drone) updateFlips(f)
+            combat?.recentExplosions?.clear()
+            return
+        }
 
         for (g in goals) {
             g.age += dt
@@ -305,7 +323,7 @@ class Missions(private val world: World, val type: AircraftType, seed: Long = 5L
 
     /** Okamžitě přepočítá text úkolu (jinak se obnovuje 10× za sekundu). */
     fun refreshObjective(f: FlightModel) {
-        objective = describe(f)
+        objective = if (freeFlight) "" else describe(f)
     }
 
     /** Místo pro cíl: nic negeneruje; nespočítané okolí bere jako obsazené. */
@@ -333,14 +351,19 @@ class Missions(private val world: World, val type: AircraftType, seed: Long = 5L
      * (akrobacie ve výšce ho prodlužovat nesmí – šlo by ho držet donekonečna bez rizika).
      */
     private fun award(base: Int, label: String, comboUp: Boolean, extend: Boolean = true, fx: Int = Fx.SMALL) {
+        if (freeFlight) {
+            popups.add(Popup(label, 0, fx))
+            return
+        }
         val pts = base * multiplier
         score += pts
         popups.add(Popup("$label +$pts", pts, fx))
         if (comboUp) {
-            if (multiplier < MAX_MULT) multiplier++
+            val raised = multiplier < MAX_MULT
+            if (raised) multiplier++
             bestMultiplier = max(bestMultiplier, multiplier)
             comboLeft = COMBO_TIME
-            when {
+            if (raised) when {
                 multiplier == MAX_MULT -> popups.add(Popup("Kombo ×$multiplier – maximum!", 0, Fx.COMBO))
                 multiplier == 4 -> popups.add(Popup("Kombo ×4!", 0, Fx.COMBO))
                 multiplier >= 3 -> popups.add(Popup("Kombo ×$multiplier", 0))
@@ -390,9 +413,11 @@ class Missions(private val world: World, val type: AircraftType, seed: Long = 5L
         }
         if (probe != null) {
             nearCooldown = if (type.drone) 1.1f else 1.6f
-            nearMisses++
             val pts = (150 * repeatFactor(nearStreak)).toInt()
-            if (pts >= 20) award(pts, "Těsně!", false, fx = Fx.WHOOSH)
+            if (pts >= 20) {
+                nearMisses++
+                award(pts, "Těsně!", false, fx = Fx.WHOOSH)
+            }
         }
     }
 
@@ -404,6 +429,31 @@ class Missions(private val world: World, val type: AircraftType, seed: Long = 5L
             val pts = (300 * repeatFactor(machStreak)).toInt()
             if (pts >= 20) award(pts, "Zvuková bariéra!", false, extend = false, fx = Fx.NONE)
         }
+    }
+
+    /** Nejbližší skalní oblouk v okolí. */
+    private fun archNear(x: Float, z: Float, range: Float): Arch? {
+        var best: Arch? = null
+        var bestD = range * range
+        for (cz in World.chunkOf(z - range)..World.chunkOf(z + range)) for (cx in World.chunkOf(x - range)..World.chunkOf(x + range)) {
+            for (a in world.arches(cx, cz)) {
+                val d = (a.x - x) * (a.x - x) + (a.z - z) * (a.z - z)
+                if (d < bestD) { bestD = d; best = a }
+            }
+        }
+        return best
+    }
+
+    /** Body za průlet pod skalním obloukem. */
+    private fun updateArches(f: FlightModel) {
+        val a = archNear(f.x, f.z, 350f)
+        val side = a?.along(f.x, f.z) ?: 0f
+        if (a != null && a === arch && (side < 0f) != (archSide < 0f) && f.phase == FlightPhase.AIRBORNE && a.inOpening(f.x, f.y, f.z)) {
+            arches++
+            award((400 * repeatFactor(archStreak)).toInt(), "Průlet obloukem!", true, fx = Fx.WHOOSH)
+        }
+        arch = a
+        archSide = side
     }
 
     /** Těsný průlet kolem cizího letadla – jednou za každé přiblížení. */
@@ -460,7 +510,7 @@ class Missions(private val world: World, val type: AircraftType, seed: Long = 5L
             bestLandingStars = max(bestLandingStars, stars.length)
             landingsScored++
             award(base, "Přistání $stars", true, fx = Fx.BIG)
-        } else if (type != AircraftType.AIRLINER) {
+        } else if (!freeFlight && type != AircraftType.AIRLINER) {
             popups.add(Popup("Přistání – body až po dalším okruhu", 0))
         }
         if (type == AircraftType.AIRLINER && stage == Stage.LAND) {
@@ -513,6 +563,9 @@ class Missions(private val world: World, val type: AircraftType, seed: Long = 5L
     /** Najde průchozí místo pro kruh před daným bodem; v horách dává přednost údolím, ve městě ulicím. */
     fun spawnRing(fromX: Float, fromY: Float, fromZ: Float, heading: Float, speed: Float): Goal? {
         val dist = ringDistance(speed)
+        val canyon = world.map == MapType.CANYONS && type != AircraftType.AIRLINER
+        val valley = canyon || world.map == MapType.MOUNTAINS && type != AircraftType.AIRLINER
+        if (canyon && rnd.nextFloat() < 0.5f) archRing(fromX, fromY, fromZ, heading, dist)?.let { return it }
         var best: Goal? = null
         var bestScore = Float.MAX_VALUE
         for (k in 0 until 18) {
@@ -538,12 +591,21 @@ class Missions(private val world: World, val type: AircraftType, seed: Long = 5L
             val nl = sqrt(nx * nx + nz * nz)
             if (nl < 1e-3f) continue
             nx /= nl; nz /= nl
-            val gh = max(world.groundHeight(px, pz), World.SEA_LEVEL)
+            var gh = max(world.groundHeight(px, pz), World.SEA_LEVEL)
+            // dopravní letadlo letí nad krajinou, ne po dně kaňonu
+            if (type == AircraftType.AIRLINER) gh = max(gh, world.openSky - 150f)
             val (lo, hi) = ringHeights(city)
             val py = gh + r + lo + rnd.nextFloat() * (hi - lo)
             if (py > type.ceiling - 50f) continue
+            // v údolích vyhrává nejnižší místo; vyšší už nemá smysl zkoumat
+            if (valley && gh >= bestScore) continue
             if (!ringClear(px, py, pz, r, nx, nz)) continue
-            val sc = if (world.map == MapType.MOUNTAINS && type != AircraftType.AIRLINER) gh else rnd.nextFloat()
+            val sc = when {
+                // kaňonem: na dně a pokud možno na dohled, ať se letí zatáčkami a ne přes plošinu
+                canyon -> gh + 1.5f * wallBetween(fromX, fromY, fromZ, px, py, pz)
+                valley -> gh
+                else -> rnd.nextFloat()
+            }
             if (sc < bestScore) {
                 bestScore = sc
                 best = Goal(GoalKind.RING, px, py, pz, r).also {
@@ -556,7 +618,10 @@ class Missions(private val world: World, val type: AircraftType, seed: Long = 5L
             // nouzově vysoko nad terénem
             val px = fromX + sin(heading) * dist
             val pz = fromZ - cos(heading) * dist
-            val py = max(world.groundHeight(px, pz), World.SEA_LEVEL) + 280f
+            var py = max(world.groundHeight(px, pz), World.SEA_LEVEL) + 280f
+            if (type == AircraftType.AIRLINER) py = max(py, world.openSky + 130f)
+            var lift = 0
+            while (lift++ < 6 && world.towerBeyond(px, py, pz, ringRadius)) py += 40f
             best = Goal(GoalKind.RING, px, min(py, type.ceiling - 60f), pz, ringRadius).also {
                 it.nx = sin(heading); it.nz = -cos(heading); it.spawnDist = dist
             }
@@ -564,11 +629,56 @@ class Missions(private val world: World, val type: AircraftType, seed: Long = 5L
         return best
     }
 
+    /** O kolik nejvýš přesahuje terén spojnici dvou bodů (0 = je na ni vidět). */
+    private fun wallBetween(ax: Float, ay: Float, az: Float, bx: Float, by: Float, bz: Float): Float {
+        var over = 0f
+        for (s in 1..7) {
+            val t = s / 8f
+            over = max(over, world.groundHeight(ax + (bx - ax) * t, az + (bz - az) * t) - (ay + (by - ay) * t))
+        }
+        return over
+    }
+
+    /** Kruh přímo v otvoru skalního oblouku, pokud nějaký leží zhruba ve směru letu. */
+    private fun archRing(fromX: Float, fromY: Float, fromZ: Float, heading: Float, dist: Float): Goal? {
+        val a = archNear(fromX + sin(heading) * dist, fromZ - cos(heading) * dist, dist * 0.7f) ?: return null
+        val dx = a.x - fromX
+        val dz = a.z - fromZ
+        val d = sqrt(dx * dx + dz * dz)
+        if (d < dist * 0.45f || abs(FlightModel.wrapPi(kotlin.math.atan2(dx, -dz) - heading)) > 0.8f) return null
+        val r = min(ringRadius, min(a.rise * 0.38f, a.halfSpan * 0.55f))
+        val y = a.ground + a.rise * 0.48f
+        // otočit ve směru, ze kterého se přilétá
+        val s = if (a.along(fromX, fromZ) < 0f) 1f else -1f
+        val nx = -a.uz * s
+        val nz = a.ux * s
+        if (wallBetween(fromX, fromY, fromZ, a.x, y, a.z) > 0f || !ringClear(a.x, y, a.z, r, nx, nz)) return null
+        return Goal(GoalKind.RING, a.x, y, a.z, r).also { it.nx = nx; it.nz = nz; it.spawnDist = d }
+    }
+
     /** Kruh nesmí zasahovat do terénu ani do budov a stromů. */
     fun ringClear(px: Float, py: Float, pz: Float, r: Float, nx: Float, nz: Float): Boolean {
-        if (blocked(px, py, pz, r * 0.95f)) return false
         val sx = -nz
         val sz = nx
+        val ex = abs(sx) * r + 2f
+        val ez = abs(sz) * r + 2f
+        val known = world.hasContent(World.chunkOf(px - ex), World.chunkOf(pz - ez)) &&
+            world.hasContent(World.chunkOf(px + ex), World.chunkOf(pz + ez))
+        // rychlému letadlu leží další kruh tak daleko, že tam krajina ještě není spočítaná
+        if (!known && !world.generateForQueries) {
+            for (k in 0 until 10) {
+                val a = (2.0 * PI * k / 10).toFloat()
+                val side = cos(a) * r
+                val qy = py + sin(a) * r
+                val ground = max(world.groundHeight(px + sx * side, pz + sz * side), World.SEA_LEVEL)
+                if (qy < ground + 12f) return false
+                // koruny stromů přesahují o pár metrů i vedle kruhu
+                val wide = side + if (side < 0f) -8f else 8f
+                if (qy < ground + max(world.reserveBeyond(px + sx * side, pz + sz * side), world.reserveBeyond(px + sx * wide, pz + sz * wide))) return false
+            }
+            return !world.towerBeyond(px, py, pz, r)
+        }
+        if (blocked(px, py, pz, r * 0.95f)) return false
         for (k in 0 until 10) {
             val a = (2.0 * PI * k / 10).toFloat()
             val qx = px + sx * cos(a) * r
@@ -771,6 +881,8 @@ class Missions(private val world: World, val type: AircraftType, seed: Long = 5L
 
     fun spawnGroundTarget(f: FlightModel, style: Int): Goal? {
         val r = TargetStyle.radius(style)
+        var best: Goal? = null
+        var choices = if (world.map == MapType.CANYONS) 3 else 1 // v kaňonech radši na dně než na plošině
         for (k in 0 until 24) {
             val ang = f.travelHeading + (rnd.nextFloat() - 0.5f) * 1.8f
             val d = 1400f + rnd.nextFloat() * 2600f
@@ -789,13 +901,16 @@ class Missions(private val world: World, val type: AircraftType, seed: Long = 5L
                 g.vx = cos(a) * 5f
                 g.vz = sin(a) * 5f
             }
-            return g
+            if (best == null || g.y < best.y) best = g
+            if (--choices == 0) break
         }
-        return null
+        return best
     }
 
     private fun spawnAirTarget(f: FlightModel): Goal? {
         if (type.airship) return spawnPirate(f)
+        var best: Goal? = null
+        var choices = if (world.map == MapType.CANYONS) 3 else 1
         for (k in 0 until 10) {
             val ang = f.travelHeading + (rnd.nextFloat() - 0.5f) * 2.2f
             val d = 1200f + rnd.nextFloat() * 1800f
@@ -805,13 +920,15 @@ class Missions(private val world: World, val type: AircraftType, seed: Long = 5L
             val py = min(gh + 120f + rnd.nextFloat() * 330f, type.ceiling - 150f)
             if (py < gh + 60f) continue
             if (blocked(px, py, pz, 15f)) continue
-            return Goal(GoalKind.AIR_TARGET, px, py, pz, 8f, TargetStyle.BALLOON).also {
+            val g = Goal(GoalKind.AIR_TARGET, px, py, pz, 8f, TargetStyle.BALLOON).also {
                 val a = rnd.nextFloat() * 2f * PI.toFloat()
                 it.vx = cos(a) * 3f
                 it.vz = sin(a) * 3f
             }
+            if (best == null || g.y < best.y) best = g
+            if (--choices == 0) break
         }
-        return null
+        return best
     }
 
     private fun updateTargets(f: FlightModel, combat: Combat) {
@@ -906,7 +1023,7 @@ class Missions(private val world: World, val type: AircraftType, seed: Long = 5L
             if (nl < 1e-3f) continue
             nx /= nl; nz /= nl
             val gh = world.surfaceHeight(px, pz)
-            val extra = if (world.map == MapType.MOUNTAINS) 18f else 9f
+            val extra = if (world.map == MapType.MOUNTAINS || world.map == MapType.CANYONS) 18f else 9f
             val py = gh + half + 1.5f + rnd.nextFloat() * extra
             if (!gateClear(px, py, pz, half, nx, nz)) continue
             // čím víc překážek kolem, tím zábavnější průlet
@@ -1025,6 +1142,7 @@ class Missions(private val world: World, val type: AircraftType, seed: Long = 5L
 
     /** Pirátská vzducholoď kroužící nad krajinou před hráčem. */
     private fun spawnPirate(f: FlightModel): Goal? {
+        var best: Goal? = null
         for (k in 0 until 12) {
             val ang = f.travelHeading + (rnd.nextFloat() - 0.5f) * 2.4f
             val d = 900f + rnd.nextFloat() * 1600f
@@ -1040,12 +1158,21 @@ class Missions(private val world: World, val type: AircraftType, seed: Long = 5L
             val y = min(top + 110f + rnd.nextFloat() * 200f, type.ceiling - 100f)
             if (y < top + 80f) continue
             val a0 = rnd.nextFloat() * 2f * PI.toFloat()
-            return Goal(GoalKind.AIR_TARGET, cx + cos(a0) * orbit, y, cz + sin(a0) * orbit, TargetStyle.radius(TargetStyle.PIRATE), TargetStyle.PIRATE).also {
+            val g = Goal(GoalKind.AIR_TARGET, cx + cos(a0) * orbit, y, cz + sin(a0) * orbit, TargetStyle.radius(TargetStyle.PIRATE), TargetStyle.PIRATE).also {
                 it.cx = cx; it.cz = cz; it.orbit = orbit; it.angle = a0
             }
+            // v kaňonech vybrat piráta, ke kterému se nemusí stoupat přes stěnu
+            if (best == null || g.y < best.y) best = g
+            if (world.map != MapType.CANYONS) break
         }
-        return null
+        return best
     }
+
+    private val steer = floatArrayOf(-0.35f, 0.35f, -0.7f, 0.7f, -1.05f, 1.05f, -1.4f, 1.4f)
+
+    /** O kolik by se muselo stoupat na nejbližších 230 m daným směrem. */
+    private fun climbAhead(x: Float, z: Float, h: Float, y: Float): Float =
+        max(world.surfaceHeight(x + sin(h) * 115f, z - cos(h) * 115f), world.surfaceHeight(x + sin(h) * 230f, z - cos(h) * 230f)) + 45f - y
 
     /** Řetěz zlatých ozubených kol po plynulé křivce údolími a mezi domy. */
     fun spawnGearChain(f: FlightModel) {
@@ -1059,6 +1186,16 @@ class Missions(private val world: World, val type: AircraftType, seed: Long = 5L
         for (i in 0 until count) {
             turn = (turn + (rnd.nextFloat() - 0.5f) * 0.35f).coerceIn(-0.45f, 0.45f)
             h += turn * 0.5f
+            // před strmou stěnou řetěz uhne podél ní, vzducholoď by ji nestihla přelétnout
+            var climb = climbAhead(x, z, h, y)
+            if (climb > 40f) {
+                val straight = h
+                for (side in steer) {
+                    val c = climbAhead(x, z, straight + side, y)
+                    if (c < climb - 8f) { climb = c; h = straight + side }
+                }
+                turn = 0f
+            }
             x += sin(h) * 115f
             z -= cos(h) * 115f
             val gh = world.surfaceHeight(x, z)
@@ -1125,13 +1262,23 @@ class Missions(private val world: World, val type: AircraftType, seed: Long = 5L
         return dx * dx + dz * dz < (g.radius + 8f) * (g.radius + 8f) && h > 1.5f && h < 30f && f.speed < 8f
     }
 
+    /**
+     * Jak moc vrtulník u cíle sám brzdí: přímo nad ním zastaví, cestou jen zpomalí, aby k němu
+     * doletěl. Vysoko nad cílem nebrzdí, takže stoupáním se od něj dá kdykoli odletět.
+     */
+    private fun hoverAssist(g: Goal, f: FlightModel): Float {
+        val d = sqrt(dist2(g, f))
+        val near = if (d < g.radius + 4f) 1f else 0.92f * World.smoothstep(150f, 30f, d)
+        return near * World.smoothstep(150f, 80f, f.y - f.gearHeight - g.y)
+    }
+
     private fun updateRescue(dt: Float, f: FlightModel) {
         rescueTimer += dt
         val pickup = goals.firstOrNull { it.kind == GoalKind.PICKUP }
         val drop = goals.firstOrNull { it.kind == GoalKind.DROPOFF }
         // u cíle vrtulník sám zpomalí, ať jde nad ním viset (naviják) i přistát
         val target = drop ?: pickup
-        f.hoverAssist = if (target != null) World.smoothstep(150f, 30f, sqrt(dist2(target, f))) else 0f
+        f.hoverAssist = if (target != null) hoverAssist(target, f) else 0f
         if (target != null && hoveringOver(target, f)) {
             winch = min(1f, winch + dt / WINCH_TIME)
             winchGoal = target
@@ -1199,6 +1346,7 @@ class Missions(private val world: World, val type: AircraftType, seed: Long = 5L
         }
         var best: Goal? = null
         var bestH = -Float.MAX_VALUE
+        val high = rnd.nextBoolean()
         for (k in 0 until 30) {
             val ang = rnd.nextFloat() * 2f * PI.toFloat()
             val d = 700f + rnd.nextFloat() * 1900f
@@ -1210,8 +1358,12 @@ class Missions(private val world: World, val type: AircraftType, seed: Long = 5L
                 abs(world.groundHeight(px, pz + 12f) - world.groundHeight(px, pz - 12f))
             if (slope > 4f) continue
             if (world.forestMask(px, pz) > 0.15f || blocked(px, gh + 3f, pz, 14f)) continue
-            // v horách co nejvýš na svahu, jinde kdekoli
-            val score = if (world.map == MapType.MOUNTAINS) gh else rnd.nextFloat()
+            // v horách co nejvýš na svahu, v kaňonech na plošině i na dně, jinde kdekoli
+            val score = when (world.map) {
+                MapType.MOUNTAINS -> gh
+                MapType.CANYONS -> if (high) gh else -gh
+                else -> rnd.nextFloat()
+            }
             if (score > bestH) {
                 bestH = score
                 best = Goal(GoalKind.PICKUP, px, gh, pz, 10f, 0)

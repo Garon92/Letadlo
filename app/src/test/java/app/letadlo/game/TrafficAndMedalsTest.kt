@@ -17,7 +17,8 @@ class TrafficAndMedalsTest {
         for (map in MapType.entries) {
             val w = World(map)
             val f = FlightModel(w, AircraftType.SPORT)
-            f.placeInAir(0f, w.groundHeight(0f, -6000f) + 300f, -6000f, 0f, 60f)
+            // letí se rovně, takže v kaňonech rovnou nad plošinou
+            f.placeInAir(0f, maxOf(w.groundHeight(0f, -6000f) + 300f, w.openSky + 60f), -6000f, 0f, 60f)
             val t = AirTraffic(w)
             var seen = 0
             var time = 0f

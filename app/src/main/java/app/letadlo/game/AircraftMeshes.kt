@@ -112,7 +112,8 @@ object AircraftMeshes {
         AircraftType.FIGHTER -> floatArrayOf(0f, 1.18f, -3.55f)
         AircraftType.AIRLINER -> floatArrayOf(-0.55f, 0.95f, -16.6f)
         AircraftType.HELICOPTER -> floatArrayOf(-0.45f, 0.8f, -1.6f)
-        AircraftType.BOMBER -> floatArrayOf(-0.5f, 1.75f, -6.7f)
+        // u čelního skla: hřbet trupu před pilotem zůstane celý pod hranou palubní desky
+        AircraftType.BOMBER -> floatArrayOf(-0.3f, 1.98f, -7.6f)
         // vzducholoď: na přídi gondoly, co nejdál pod balonem
         AircraftType.AIRSHIP -> floatArrayOf(0f, -9.0f, -10.6f)
         AircraftType.DRONE -> floatArrayOf(0f, 0.04f, -0.17f)
@@ -161,29 +162,6 @@ object AircraftMeshes {
             AircraftType.AIRSHIP -> {
                 rect(-5f, -24f, 5f, 26f); rect(-7.5f, -16f, 7.5f, 16f); rect(-8.3f, -6f, 8.3f, 8f)
                 rect(-13f, 19f, 13f, 27f)
-            }
-        }
-        return mb.build()
-    }
-
-    /** Hrubá koule pro výbuch a kouř. */
-    fun ball(): MeshData {
-        val mb = MeshBuilder(256)
-        val rings = 6
-        val sides = 10
-        for (rI in 0 until rings) {
-            val t0 = (PI * rI / rings).toFloat()
-            val t1 = (PI * (rI + 1) / rings).toFloat()
-            for (s in 0 until sides) {
-                val p0 = (2 * PI * s / sides).toFloat()
-                val p1 = (2 * PI * (s + 1) / sides).toFloat()
-                mb.quad(
-                    sin(t0) * kotlin.math.cos(p0), kotlin.math.cos(t0), sin(t0) * sin(p0),
-                    sin(t0) * kotlin.math.cos(p1), kotlin.math.cos(t0), sin(t0) * sin(p1),
-                    sin(t1) * kotlin.math.cos(p1), kotlin.math.cos(t1), sin(t1) * sin(p1),
-                    sin(t1) * kotlin.math.cos(p0), kotlin.math.cos(t1), sin(t1) * sin(p0),
-                    1f, 1f, 1f,
-                )
             }
         }
         return mb.build()

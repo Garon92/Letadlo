@@ -9,7 +9,7 @@ import kotlin.math.sqrt
 
 class Rocket(var x: Float, var y: Float, var z: Float, val vx: Float, val vy: Float, val vz: Float) {
     var age = 0f
-    var trail = 0f
+    val trail = SmokeTrail(x, y, z, size = 0.9f, life = 2.2f, every = 0.045f)
     /** Poloha na začátku snímku – zásah cíle se hledá na celé uletěné úsečce. */
     var px = x
     var py = y
@@ -19,7 +19,8 @@ class Rocket(var x: Float, var y: Float, var z: Float, val vx: Float, val vy: Fl
 /** Volně padající bomba. */
 class Bomb(var x: Float, var y: Float, var z: Float, var vx: Float, var vy: Float, var vz: Float) {
     var age = 0f
-    var trail = 0f
+    // kouřová stopa, ať je oblouk pádu dobře vidět
+    val trail = SmokeTrail(x, y, z, size = 1.3f, life = 2.4f, every = 0.07f)
 }
 
 enum class Weapon { NONE, ROCKETS, BOMBS, CANNON }
@@ -27,20 +28,49 @@ enum class Weapon { NONE, ROCKETS, BOMBS, CANNON }
 /** Dělová koule vzducholodi – letí po balistickém oblouku. */
 class Shell(var x: Float, var y: Float, var z: Float, var vx: Float, var vy: Float, var vz: Float) {
     var age = 0f
-    var trail = 0f
+    val trail = SmokeTrail(x, y, z, size = 0.9f, life = 1.7f, every = 0.05f)
     var px = x
     var py = y
     var pz = z
 }
 
-/** Ohnivá koule s kouřem. */
-class Blast(val x: Float, val y: Float, val z: Float, val size: Float) {
-    var age = 0f
+/** Kouřová stopa za střelou: bod, na který naváže další díl. */
+class SmokeTrail(var x: Float, var y: Float, var z: Float, val size: Float, val life: Float, val every: Float) {
+    /** Čas od posledního dílu a délka celé stopy (kresba kouře v ní plynule pokračuje). */
+    var time = 0f
+    var length = 0f
 }
 
-/** Obláček kouře (stopa rakety, kouř z trosek). */
-class Puff(val x: Float, var y: Float, val z: Float, val size: Float, val dark: Boolean, val life: Float, val rise: Float) {
+/** Ohnivá koule s kouřem. Na zemi zvedne prach barvy [dust], na hladině tříšť. */
+class Blast(
+    val x: Float, val y: Float, val z: Float, val size: Float,
+    val surface: Int, val slopeX: Float, val slopeZ: Float, val dust: FloatArray,
+) {
     var age = 0f
+
+    companion object {
+        const val AIR = 0
+        const val GROUND = 1
+        const val WATER = 2
+    }
+}
+
+/** Obláček kouře (z trosek, pára z komínku) nebo jeden díl stopy za střelou. */
+class Puff(var x: Float, var y: Float, var z: Float, val size: Float, val dark: Boolean, val life: Float, val rise: Float) {
+    var age = 0f
+    val seed = Noise.hash01((x * 8f).toInt(), (z * 8f).toInt(), (y * 8f).toInt())
+
+    /** Díl stopy sahá od [fromX].. (o [lead] sekund starší konec) k (x, y, z). */
+    var trail = false
+    /** První díl stopy: u místa výstřelu se kouř teprve rodí, jinak by tam končil rovným řezem. */
+    var first = false
+    var fromX = 0f
+    var fromY = 0f
+    var fromZ = 0f
+    var lead = 0f
+    /** Konec dílu na stopě a jeho délka (m). */
+    var along = 0f
+    var length = 0f
 }
 
 /** Hořící trosky. */
@@ -64,7 +94,7 @@ class Combat(private val world: World, private val life: Life, seed: Long = 11L)
         const val MAX_FIRES = 40
         const val MAX_PUFFS = 900
         const val FIRE_LIFE = 45f
-        const val BLAST_LIFE = 5f
+        const val BLAST_LIFE = 6f
         const val BOMB_INTERVAL = 0.55f
         const val BOMB_BLAST = 140f
         const val BOMB_LIFE = 40f
@@ -155,12 +185,13 @@ class Combat(private val world: World, private val life: Life, seed: Long = 11L)
             val fire = fi.next()
             fire.age += dt
             fire.smoke += dt
-            if (fire.age < FIRE_LIFE * 0.85f && fire.smoke > 0.14f) {
+            // při mnoha požárech řidší kouř z každého – průhledné vrstvy by zdržovaly kreslení
+            if (fire.age < FIRE_LIFE * 0.85f && fire.smoke > 0.26f + 0.02f * fires.size) {
                 fire.smoke = 0f
                 puffs.add(
                     Puff(
-                        fire.x + (rnd.nextFloat() - 0.5f) * fire.size, fire.y + 1f,
-                        fire.z + (rnd.nextFloat() - 0.5f) * fire.size, 2f + fire.size * 0.5f, true, 6f, 7f,
+                        fire.x + (rnd.nextFloat() - 0.5f) * fire.size, fire.y + fire.size * 0.9f,
+                        fire.z + (rnd.nextFloat() - 0.5f) * fire.size, 2f + fire.size * 0.5f, true, 7f, 7f,
                     )
                 )
             }
@@ -171,12 +202,37 @@ class Combat(private val world: World, private val life: Life, seed: Long = 11L)
             val p = pi.next()
             p.age += dt
             p.y += p.rise * dt
+            if (p.trail) {
+                p.fromY += p.rise * dt
+            } else {
+                p.x += World.WIND_X * dt
+                p.z += World.WIND_Z * dt
+            }
             if (p.age > p.life) pi.remove()
         }
         while (puffs.size > MAX_PUFFS) puffs.removeAt(0)
     }
 
-    /** Raketa vybuchne hned (zásah vzdušného cíle). */
+    /** Prodlouží stopu střely do bodu (x, y, z); [last] ji dotáhne až k místu výbuchu. */
+    private fun leaveTrail(t: SmokeTrail, x: Float, y: Float, z: Float, rise: Float, dt: Float, last: Boolean) {
+        t.time += dt
+        if (t.time < t.every && !last) return
+        val dx = x - t.x
+        val dy = y - t.y
+        val dz = z - t.z
+        val p = Puff(x, y, z, t.size, false, t.life, rise)
+        p.trail = true
+        p.first = t.length == 0f
+        p.fromX = t.x; p.fromY = t.y; p.fromZ = t.z
+        p.lead = t.time
+        p.length = sqrt(dx * dx + dy * dy + dz * dz)
+        t.length += p.length
+        p.along = t.length
+        puffs.add(p)
+        t.x = x; t.y = y; t.z = z
+        t.time = 0f
+    }
+
     /** Dělová koule vybuchne hned (zásah piráta). */
     fun detonateShell(s: Shell) {
         if (shells.remove(s)) explosion(s.x, s.y, s.z, CANNON_BLAST)
@@ -237,11 +293,7 @@ class Combat(private val world: World, private val life: Life, seed: Long = 11L)
                     break
                 }
             }
-            s.trail += dt
-            while (s.trail > 0.05f) {
-                s.trail -= 0.05f
-                puffs.add(Puff(s.x, s.y, s.z, 1f, false, 1.3f, 0.4f))
-            }
+            leaveTrail(s.trail, s.x, s.y, s.z, 0.4f, dt, hit)
             if (hit) {
                 explosion(s.x, s.y, s.z, CANNON_BLAST)
                 it.remove()
@@ -251,6 +303,7 @@ class Combat(private val world: World, private val life: Life, seed: Long = 11L)
         }
     }
 
+    /** Raketa vybuchne hned (zásah vzdušného cíle). */
     fun detonate(r: Rocket) {
         if (rockets.remove(r)) explosion(r.x, r.y, r.z, ROCKET_BLAST)
     }
@@ -321,12 +374,7 @@ class Combat(private val world: World, private val life: Life, seed: Long = 11L)
                     break
                 }
             }
-            b.trail += dt
-            while (b.trail > 0.06f) {
-                // kouřová stopa, ať je oblouk pádu dobře vidět
-                b.trail -= 0.06f
-                puffs.add(Puff(b.x, b.y, b.z, 1.6f, false, 1.8f, 0.3f))
-            }
+            leaveTrail(b.trail, b.x, b.y, b.z, 0.3f, dt, hit)
             if (hit) {
                 explosion(b.x, b.y, b.z, BOMB_BLAST)
                 it.remove()
@@ -391,11 +439,7 @@ class Combat(private val world: World, private val life: Life, seed: Long = 11L)
                     break
                 }
             }
-            r.trail += dt
-            while (r.trail > 0.035f) {
-                r.trail -= 0.035f
-                puffs.add(Puff(r.x, r.y, r.z, 0.9f, false, 1.1f, 0.6f))
-            }
+            leaveTrail(r.trail, r.x, r.y, r.z, 0.6f, dt, hit)
             if (hit) {
                 explosion(r.x, r.y, r.z, ROCKET_BLAST)
                 it.remove()
@@ -407,7 +451,17 @@ class Combat(private val world: World, private val life: Life, seed: Long = 11L)
 
     /** Výbuch: ohnivá koule, rozházená auta a lidé, zničené stavby, spálená zem. Vrací počet zasažených. */
     fun explosion(x: Float, y: Float, z: Float, radius: Float): Int {
-        blasts.add(Blast(x, y, z, radius / ROCKET_BLAST))
+        val gh = world.groundHeight(x, z)
+        val surface = when {
+            y - max(gh, World.SEA_LEVEL) > radius * 0.22f -> Blast.AIR
+            gh < World.SEA_LEVEL - 0.5f -> Blast.WATER
+            else -> Blast.GROUND
+        }
+        // sklon svahu, ať se prach rozlétne po něm (ne skrz kopec)
+        val d = radius * 0.3f
+        val slopeX = if (surface == Blast.GROUND) (world.groundHeight(x + d, z) - world.groundHeight(x - d, z)) / (2f * d) else 0f
+        val slopeZ = if (surface == Blast.GROUND) (world.groundHeight(x, z + d) - world.groundHeight(x, z - d)) / (2f * d) else 0f
+        blasts.add(Blast(x, y, z, radius / ROCKET_BLAST, surface, slopeX, slopeZ, world.dust))
         booms++
         recentExplosions.add(floatArrayOf(x, y, z, radius))
         while (recentExplosions.size > 64) recentExplosions.removeAt(0)
@@ -415,7 +469,6 @@ class Combat(private val world: World, private val life: Life, seed: Long = 11L)
         val rep = world.damage(x, y, z, radius * 0.42f)
         dirtyChunks.addAll(rep.chunks)
         for (fp in rep.fires) if (fires.size < MAX_FIRES) fires.add(Fire(fp[0], fp[1], fp[2], fp[3]))
-        val gh = world.groundHeight(x, z)
         if (gh >= World.SEA_LEVEL - 0.5f && y - gh < radius * 0.7f) addScorch(x, z, radius * 0.38f)
         return hit
     }

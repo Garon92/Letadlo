@@ -13,6 +13,7 @@ import app.letadlo.game.World
 import kotlin.math.cos
 import kotlin.math.min
 import kotlin.math.sin
+import kotlin.math.sqrt
 
 /**
  * Průhledná kruhová mapa okolí natočená ve směru letu (nahoře je vždy
@@ -33,6 +34,7 @@ class MiniMapView @JvmOverloads constructor(
     private var planeX = 0f
     private var planeZ = 0f
     private var headingDeg = 0f
+    var showAirport = false
 
     private val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xE70B2139.toInt() }
     private val img = Paint(Paint.FILTER_BITMAP_FLAG).apply { alpha = 175 }
@@ -143,11 +145,31 @@ class MiniMapView @JvmOverloads constructor(
             )
             canvas.restore()
             // Písmeno severu nesmí zakrýt cíl ve stejném směru.
-            val nr = r - 10f * dp
+            // Ve volném letu bývá dráha daleko mimo mapu. Při shodě směrů
+            // posuneme sever blíž ke středu, aby zůstaly obě značky čitelné.
+            val distance = sqrt(planeX * planeX + planeZ * planeZ)
+            val guide = showAirport && distance * pxPerM > r
+            val nr = r - (if (guide && planeZ > distance * 0.88f) 21f else 10f) * dp
             val nx = cx - shh * nr
             val ny = cy - ch * nr
             canvas.drawCircle(nx, ny, 6.5f * dp, bg)
             canvas.drawText("S", nx, ny + 3.5f * dp, north)
+            if (guide) {
+                val scale = (r - 6.5f * dp) / distance
+                val ax = cx - (planeX * ch + planeZ * shh) * scale
+                val ay = cy + (planeX * shh - planeZ * ch) * scale
+                canvas.drawCircle(ax, ay, 7f * dp, bg)
+                canvas.drawCircle(ax, ay, 7f * dp, rim)
+                // Stylizovaná dráha se stejně jako skutečná otáčí s mapou.
+                canvas.save()
+                canvas.translate(ax, ay)
+                canvas.rotate(-headingDeg)
+                canvas.scale(dp, dp)
+                canvas.drawRect(-3.2f, -4.5f, -1.9f, 4.5f, north)
+                canvas.drawRect(1.9f, -4.5f, 3.2f, 4.5f, north)
+                for (j in -1..1) canvas.drawRect(-0.6f, j * 3f - 1f, 0.6f, j * 3f + 1f, plane)
+                canvas.restore()
+            }
             // Cíle mimo dosah mapy přitáhnout na okraj ve správném směru.
             var i = 0
             while (i + 2 < markers.size) {
@@ -158,7 +180,7 @@ class MiniMapView @JvmOverloads constructor(
                 // natočení podle kurzu (nahoře = směr letu)
                 var mx = (wx * ch + wz * shh) * pxPerM
                 var my = (-wx * shh + wz * ch) * pxPerM
-                val len = kotlin.math.sqrt(mx * mx + my * my)
+                val len = sqrt(mx * mx + my * my)
                 val edge = r - 3.5f * dp
                 val outside = len > edge
                 if (outside) { mx = mx / len * edge; my = my / len * edge }

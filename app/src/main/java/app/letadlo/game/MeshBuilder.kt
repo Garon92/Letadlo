@@ -7,15 +7,17 @@ import kotlin.math.sqrt
 /** Data sítě připravená k nahrání na GPU: pozice(3), normála(3), barva(4). */
 class MeshData(val vertices: FloatArray, val vertexCount: Int, val indices: IntArray, val indexCount: Int) {
     val isEmpty: Boolean get() = indexCount == 0
+    /** Výška nejvyššího vrcholu. */
+    val top: Float get() = (0 until vertexCount).maxOfOrNull { vertices[it * MeshBuilder.STRIDE + 1] } ?: 0f
 }
 
-class MeshBuilder(initialVertices: Int = 256) {
+class MeshBuilder(initialVertices: Int = 256, initialIndices: Int = initialVertices * 2) {
     companion object {
         const val STRIDE = 10
     }
 
     private var v = FloatArray(initialVertices * STRIDE)
-    private var idx = IntArray(initialVertices * 2)
+    private var idx = IntArray(initialIndices.coerceAtLeast(3))
     var vertexCount = 0; private set
     var indexCount = 0; private set
 
@@ -300,5 +302,9 @@ class MeshBuilder(initialVertices: Int = 256) {
         }
     }
 
-    fun build(): MeshData = MeshData(v.copyOf(vertexCount * STRIDE), vertexCount, idx.copyOf(indexCount), indexCount)
+    // Plné pole můžeme předat rovnou. Přidání dalšího prvku už vyžaduje nové pole.
+    fun build(): MeshData = MeshData(
+        if (v.size == vertexCount * STRIDE) v else v.copyOf(vertexCount * STRIDE), vertexCount,
+        if (idx.size == indexCount) idx else idx.copyOf(indexCount), indexCount,
+    )
 }

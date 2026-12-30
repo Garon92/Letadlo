@@ -4,6 +4,7 @@ import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.min
+import kotlin.math.sin
 
 /** Kompozice vnějšího pohledu. Vzdálenost vychází z rozpětí i délky stroje. */
 class ChaseCamera(type: AircraftType) {
@@ -23,6 +24,32 @@ class ChaseCamera(type: AircraftType) {
         AircraftType.AIRLINER -> 0.22f
         AircraftType.FIGHTER, AircraftType.BOMBER -> 0.24f
         else -> 0.29f
+    }
+
+    // Exponenciální dojezd kamery v zatáčce jinak míří na vnější stěnu kaňonu.
+    // Malý předstih ho vyrovná. Při výkrutu a loopingu zůstává osa v trupu.
+    private val fullBank = FlightModel.rad(type.maxBankDeg)
+    private val lead = min(0.29f, FlightModel.rad(type.maxTurnDeg) * 0.235f)
+
+    fun turnLead(bank: Float, pitch: Float): Float {
+        val turn = (bank / fullBank).coerceIn(-1f, 1f)
+        val clear = 1f - World.smoothstep(fullBank, fullBank + 0.5f, abs(bank))
+        return lead * turn * clear * (1f - World.smoothstep(0.6f, 1f, abs(pitch))) * (1f - focus)
+    }
+
+    /** Nárůst zorného pole i pro pomalejší stroje, při klesání a v těsných obratech. */
+    fun extraFov(f: FlightModel): Float {
+        if (f.phase != FlightPhase.AIRBORNE) return 0f
+        val speed = f.speed / f.type.cruise
+        val fast = World.smoothstep(0.5f, 1.22f, speed)
+        val turn = abs(sin(f.bank))
+        val low = 1f - World.smoothstep(8f, 95f, f.altitudeAgl)
+        val rush = when {
+            f.type.airship -> if (f.boosting) 5f else 0f
+            f.type == AircraftType.FIGHTER -> 2f
+            else -> 3f
+        }
+        return (fast * (rush + 2.8f * low) + 2.6f * turn) * (1f - focus)
     }
 
     // Vstupy z UI jsou poměrné k rozměrům obrazovky. Stav kamery mění jen GL vlákno.

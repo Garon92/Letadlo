@@ -20,15 +20,20 @@ internal class Backdrop(map: MapType) {
         uniform vec3 uSun;
         uniform vec3 uFog;
         uniform vec3 uSky;
+        uniform vec3 uAloft;
         uniform vec3 uLight;
         uniform float uClarity;
         uniform vec4 uCityView;
         out vec3 vColor;
         out float vCoverage;
+        out float vHeight;
+        out float vHaze;
 
         void main() {
             vec3 p = aPos;
             vCoverage = 1.0;
+            vHeight = 1.0;
+            vHaze = 0.0;
             if (uCityView.w > 0.0) {
                 vec3 rel = p - uCityView.xyz;
                 float dist = length(rel.xz);
@@ -38,16 +43,21 @@ internal class Backdrop(map: MapType) {
                 if (base) rel.y *= max(1.0, dist / max(600.0, uCityView.w - 200.0));
                 gl_Position = uViewProj * vec4(rel, 1.0);
                 gl_Position.z = gl_Position.w;
-                float show = smoothstep(uCityView.w, uCityView.w + 1000.0, dist)
-                           * (1.0 - smoothstep(9800.0, 12500.0, dist));
-                show *= 1.0 - smoothstep(70.0, 245.0, uAltitude);
-                vCoverage = show;
+                float show = (1.0 - smoothstep(9800.0, 12500.0, dist)) * (1.0 - smoothstep(70.0, 245.0, uAltitude));
+                vCoverage = dist < uCityView.w ? 0.0 : show;
+                // Patu věží skryje stejný přízemní opar jako v detailním městě. Na konci dohledu
+                // mají i stejnou barvu, dál jsou o něco tmavší a mají znát osvětlenou stranu.
                 float lit = max(dot(aNormal, uSun), 0.0);
-                vec3 tint = aColor.rgb * (0.78 + 0.3 * lit) * (0.24 + 0.78 * uLight);
-                vColor = mix(uFog, tint, (base ? 0.14 : 0.61) * uClarity * show);
+                float beyond = smoothstep(uCityView.w, uCityView.w + 1500.0, dist);
+                vColor = mix(uFog, uAloft, ${Shaders.HAZE_BLUE} + beyond * (0.22 - 0.24 * lit + 0.10 * (aColor.g - 0.3)));
+                vHeight = (p.y - ${World.CITY_HEIGHT + Shaders.HAZE_FROM}) / ${Shaders.HAZE_TO - Shaders.HAZE_FROM};
+                vHaze = uClarity * show;
                 return;
             }
-            p.y -= uAltitude / 15.0;
+            // Při pohledu ze dna kaňonu zvedneme vrcholky, ale úpatí musí zůstat
+            // u obzoru. Posun celé sítě odkrýval pod plošinou pruh oblohy.
+            float lift = max(-uAltitude, 0.0) / 15.0;
+            p.y += lift * smoothstep(0.0, 0.045, p.y / length(p.xz)) - max(uAltitude, 0.0) / 15.0;
             gl_Position = uViewProj * vec4(p, 1.0);
             gl_Position.z = gl_Position.w;
             float day = max(dot(aNormal, uSun), 0.0);
@@ -57,7 +67,7 @@ internal class Backdrop(map: MapType) {
             vec3 stone = mix(uFog, uSky, 0.30 + 0.15 * aColor.g - 0.17 * slope);
             vec3 snow = uFog * (0.80 + 0.10 * day) + uLight * light * (0.08 + 0.12 * day);
             vec3 col = mix(stone, snow, aColor.r) + uLight * sun * 0.19;
-            vColor = mix(uFog, col, smoothstep(0.0, 0.032, p.y / length(p)) * uClarity);
+            vColor = mix(uFog, col, smoothstep(0.0, 0.032 + lift * 0.001, p.y / length(p)) * uClarity);
         }
         """,
         """#version 300 es
@@ -65,9 +75,14 @@ internal class Backdrop(map: MapType) {
         in vec3 vColor;
         out vec4 fragColor;
         in float vCoverage;
+        in float vHeight;
+        in float vHaze;
+        uniform vec3 uFog;
         void main() {
             if (vCoverage < 0.01) discard;
-            fragColor = vec4(vColor, 1.0);
+            vec3 col = vColor;
+            if (vHaze > 0.0) col = mix(uFog, col, vHaze * smoothstep(0.0, 1.0, vHeight));
+            fragColor = vec4(col, 1.0);
         }
         """,
     )
@@ -75,7 +90,7 @@ internal class Backdrop(map: MapType) {
     fun draw(
         skyVP: FloatArray, camX: Float, camY: Float, camZ: Float, fogEnd: Float,
         altitude: Float, sun: FloatArray, fog: FloatArray,
-        zenith: FloatArray, light: FloatArray, clarity: Float,
+        zenith: FloatArray, skyColor: FloatArray, light: FloatArray, clarity: Float,
     ) {
         if (altitude > 2800f || clarity < 0.01f) return
         val p = program
@@ -85,6 +100,7 @@ internal class Backdrop(map: MapType) {
         p.set("uSun", sun[0], sun[1], sun[2])
         p.set("uFog", fog[0], fog[1], fog[2])
         p.set("uSky", zenith[0], zenith[1], zenith[2])
+        p.set("uAloft", (zenith[0] + skyColor[0]) * 0.5f, (zenith[1] + skyColor[1]) * 0.5f, (zenith[2] + skyColor[2]) * 0.5f)
         p.set("uLight", light[0], light[1], light[2])
         p.set("uClarity", clarity)
         p.set("uCityView", 0f, 0f, 0f, 0f)

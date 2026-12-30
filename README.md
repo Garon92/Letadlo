@@ -10,28 +10,40 @@ Nejnovější APK je vždy tady: **[Letadlo.apk](https://github.com/Garon92/Leta
 
 Na telefonu povol instalaci z neznámých zdrojů a APK otevři. Vyžaduje Android 8.0+ a OpenGL ES 3.0.
 
-## Co je nového ve verzi 1.2
+## Co je nového ve verzi 1.3
 
-- Všech sedm strojů má nové 3D modely, stejné jako v náhledech v menu. Při rozjezdu se kamera
-  přesune ze šikmého záběru za ocas. U dopravního letadla, stíhačky a bombardéru se po vzletu zasune podvozek.
-- V šesti kabinách fungují přístroje. Vlevo čteš rychlost v km/h, vpravo nadmořskou výšku v metrech.
-  Vzducholoď má uprostřed kormidlo a ukazatel páry, dron má vlastní FPV kameru.
-- **Za letu** táhni prstem přes scénu a rozhlédni se kolem stroje. Po puštění se vnější kamera sama vrátí.
-  **V pauze** klepni na **Volná kamera**. Let zůstane zastavený, ovládací prvky zmizí a pohled si upravíš
-  tažením a přiblížením dvěma prsty. Klepnutím nebo tlačítkem Zpět se vrátíš do pauzy.
-- Přibyly prostorové stíny, odlesky kabin a vody, zasněžené horské svahy, pojezdové cesty, větrný rukáv,
-  detailnější lesy a vesnice. Ve městě uvidíš panorama už z dráhy. Na minimapě najdeš ulice, parky i řeku.
+- **Volný let** tě rovnou posadí do vzduchu. Zkus průlet skalním obloukem v Kaňonech, let mezi věžemi ve Městě,
+  nad jezerem v Krajině nebo údolím v Horách. Všech sedm strojů i čtyři mapy máš k dispozici hned.
+- **Jemnější řízení a klidnější kamera.** Drobné náklony kolem středu se dávkují přesněji. Vnější kamera
+  se dívá do zatáčky a při výkrutu drží horizont. Při nízkém průletu se výhled mírně rozšíří.
+- **Za jasné noci v Horách** můžeš letět pod polární září. Stíhačka má živější forsáž,
+  vrtulník při visení víří prach a vodu. Krajina má pestřejší pole, břehy a odlesky.
+- Terén se načítá po menších dávkách. Když telefon přestává stíhat, hra postupně sníží detaily
+  a po delší době plynulého letu je zase vrátí.
+- **Nová mapa Kaňony:** pískovcové stěny vysoké stovky metrů, řeka na dně a skalní oblouky, pod kterými se dá proletět.
+  Letiště leží přímo v kaňonu. Kruhy, brány i ozubená kola vedou mezi stěnami.
+- **Stíhačka vidí až 10 km daleko**, dvakrát dál než dřív. Hory, mrakodrapy i kaňony se vynoří z oparu včas.
+- **Přirozenější opar:** vzdálené hory a stěny blednou do modré jako obloha za nimi a mrakodrapy vystupují
+  z přízemní mlhy. Panorama města už nad ní nevisí.
+- **Kruhy vedou údolím i v plné rychlosti.** Stíhačce se dřív další kruh často objevil naslepo 280 m nad zemí,
+  protože krajina tak daleko ještě nebyla spočítaná.
+- **Měkký kouř a výbuchy:** oheň se převalí v tmavý kouř, hořící trosky kouří a rakety za sebou nechávají kouřovou stopu.
+- **Opravené úkoly:** vrtulník doletí až nad zraněného, dopravní letadlo po přistání zastaví ještě na dráze
+  a ve Městě mu v přiblížení nestojí kopec.
+- **Opravené ovládání:** prst položený na obrazovce už neblokuje tlačítka a telefon zkalibrovaný naplocho
+  neposílá letadlo do výkrutu. Vleže s telefonem nad hlavou jde stoupat i klesat.
+- Bombardér má z kabiny volný výhled a zaměřovač je vidět i na sněhu.
 
 ## Jak se hraje
 
 1. V menu vyber **letadlo** dole v řadě, šipkami nebo přejetím přes velký náhled.
    Vedle názvu vidíš přibližnou cestovní rychlost, pod ním úkol. Vpravo vyber **mapu**
-   (Hory, Město nebo Krajina) a klepni na **Vzlétnout**. Hra si obě volby zapamatuje.
-2. Drž telefon na šířku v pohodlné poloze – během odpočtu **3, 2, 1, LEŤ!** se tahle poloha (sklon i náklon do strany)
-   uloží jako „rovný let", takže letadlo samo nezatáčí, ani když telefon držíš trochu nakřivo.
-   Jakmile je poloha uložená, ťuknutím odpočet přeskočíš. Při úplně prvním letu se nejdřív ukáže krátký návod
-   a karta s úkolem letadla; kdykoli je najdeš i pod **?** v menu.
-3. Letadlo se samo rozjede po dráze. Žlutý proužek pod rychlostí ukazuje, kolik ještě chybí do vzletu.
+   (Hory, Kaňony, Město nebo Krajina). Hra si obě volby zapamatuje.
+   **Volný let** začíná ve vzduchu bez úkolů a skóre. **Vzlétnout** spustí na letišti let s úkoly.
+2. Drž telefon na šířku v pohodlné poloze. Během odpočtu si hra zapamatuje sklon i náklon pro rovný let.
+   Jakmile je poloha uložená, ťuknutím odpočet přeskočíš. Při prvním letu s úkoly se ukáže krátký návod
+   a karta s úkolem letadla. Kdykoli je najdeš i pod **?** v menu.
+3. Při startu z letiště se letadlo samo rozjede po dráze. Žlutý proužek pod rychlostí ukazuje, kolik ještě chybí do vzletu.
    Až se objeví žluté *„Teď!“*, nakloň horní hranu telefonu k sobě a vzlétneš. Při obrácené výškovce ji nakloň od sebe.
    Vrtulník nejdřív roztočí rotor a pak vzlétá svisle.
 4. Natáčení telefonu jako volantem (nebo náklon do strany) = zatáčka.
@@ -43,7 +55,8 @@ Na telefonu povol instalaci z neznámých zdrojů a APK otevři. Vyžaduje Andro
 5. **Dvojím ťuknutím** na obrazovku telefon kdykoli znovu zkalibruješ (palce, které jen leží na okraji
    displeje, nic nespustí ani nezablokují). Náklon do strany se měří jako natočení volantu, takže zatáčí
    stejně, ať je telefon zakloněný jakkoli.
-6. Kulatá tlačítka vpravo dole: klepnutí na **kameru** přepíná pohled zvenku a z kabiny, **podržení**
+   Ve volném letu **jedním klepnutím doprostřed obrazovky** skryješ přístroje. Dalším je vrátíš.
+6. Vpravo dole klepnutím na **kameru** přepínáš pohled zvenku a z kabiny, **podržení**
    zapne **🎬 filmový průlet** (kamera počká před letadlem a nechá ho prosvištět kolem);
    **ikona počasí** přepíná den, západ slunce, noc a **déšť** (v horách **sníh**) se zataženou oblohou
    a kratším dohledem.
@@ -51,9 +64,10 @@ Na telefonu povol instalaci z neznámých zdrojů a APK otevři. Vyžaduje Andro
    Vpravo nahoře je průhledná mapa okolí natočená ve směru letu (ťuknutím se přiblíží na 1,5 km a zase oddálí na 3 km),
    vedle ní tlačítko **⏸ pauza** – nahoře, kam při držení telefonu nedosáhnou palce.
    Pauza se zapne i tlačítkem zpět a sama, když odejdeš z aplikace (hovor, oznámení); po návratu je zase odpočet.
-   V pauze jde let **dokončit do menu** (skóre i rekord se uloží) nebo začít **znovu** – rozehraný let
-   se ukončí až druhým ťuknutím, ať o něj nepřijdeš omylem –
-   a dá se tam doladit **citlivost** i **obrácená výškovka** bez odchodu z letu.
+   Tažení od okraje displeje za letu otáčí kamerou, systémové gesto Zpět tam proto neplatí.
+   Ve volném letu značka dráhy na okraji mapy ukazuje směr k letišti.
+   V pauze se můžeš vrátit **do menu** nebo začít **znovu**. Ve volném letu stačí jedno klepnutí.
+   Rozehranou misi s body ukončíš až druhým klepnutím. Doladit můžeš i **citlivost** a **obrácenou výškovku**.
    Tlačítka hlasitosti ovládají zvuk hry; tlačítka na konci letu reagují až po chvilce, ať je omylem nezmáčkneš.
 7. **Sportovní letadlo** má vlevo tlačítko kouře (zapnuté svítí) – za křídly a ocasem táhne červenou, bílou
    a modrou stopu, takže je na obloze vidět každý looping a výkrut.
@@ -84,7 +98,9 @@ volbu **Obrátit výškovku** a vypínače **Zvuku** a **Vibrací**.
 
 ## Hratelnost
 
-Každý let sbírá **skóre** a **kombo** (násobitel až ×8, drží se, dokud plníš cíle):
+Ve **volném letu** si můžeš zkoušet akrobacii, těsné průlety i přistání. Rekordy, statistiky a medaile zůstanou beze změny.
+
+Po startu přes **Vzlétnout** sbíráš **skóre** a **kombo**. Násobitel až ×8 se drží, dokud plníš cíle.
 
 - **Nízký let** – body přibývají podle rychlosti a toho, jak blízko země letíš.
 - **Těsně!** – bonus za průlet těsně kolem budovy, stromu nebo elektrárny.
@@ -110,7 +126,7 @@ a **medaile** 🥉🥈🥇 – každé letadlo má vlastní hranice (dopravní l
 Po letu je vidět i nejvyšší rychlost, nejvyšší kombo a kolik bodů chybí do další medaile.
 Pod **pohárem** v menu jsou **statistiky** (počet letů, čas ve vzduchu, kilometry, kruhy, záchrany…) a **13 úspěchů**
 – od prvního vzletu přes zvukovou bariéru a přistání za ★★★ po let se všemi sedmi stroji.
-Při prvním letu s každým letadlem se ukáže krátká karta s jeho ovládáním.
+Při první misi s každým letadlem se ukáže krátká karta s jeho ovládáním.
 
 ## Letadla
 
@@ -129,6 +145,7 @@ Při prvním letu s každým letadlem se ukáže krátká karta s jeho ovládán
 | Mapa | Co v ní je |
 | --- | --- |
 | 🏔️ Hory | Dlouhé údolí od letiště, štíty přes 1 800 m se sněhem, jehličnaté lesy, balvany, ovce |
+| 🏜️ Kaňony | Klikaté pískovcové kaňony s řekou, skalní oblouky, stolové hory, kaktusy a osada z nepálených cihel |
 | 🏙️ Město | Mrakodrapy, ulice s auty a chodci, předměstí, parky a řeka s loďkami |
 | 🌾 Krajina | Pole, lesy, vesnice s kostelem, jezera s plachetnicemi, krávy, větrné elektrárny |
 
@@ -141,7 +158,8 @@ Výbuch letadla rozhází auta a lidi v okolí.
 ## Technicky
 
 - Kotlin + OpenGL ES 3.0, bez herního enginu a bez závislostí (jen Android SDK).
-- Terén se generuje po čtvercích 640 × 640 m na pozadí, se dvěma úrovněmi detailu.
+- Terén se generuje po čtvercích 640 × 640 m na pozadí, se dvěma úrovněmi detailu. Stíhačka má za nimi
+  ještě hrubou krajinu do 10 km, která se dopočítává v samostatném vlákně.
 - Kolize používají přesně stejnou triangulaci jako vykreslený terén.
 - **Adaptivní kvalita:** když obraz dlouhodobě nestíhá, zkrátí se dohled a ubude detailů (v nejhorším
   případě i rozlišení); na displejích 90/120 Hz se kreslí 60 snímků za sekundu, ať telefon zbytečně nehřeje.
@@ -161,9 +179,12 @@ app/src/main/java/app/letadlo/
 ├── TiltInput.kt         čtení náklonu (gravitační senzor) a kalibrace
 ├── game/                čistá logika bez Androidu (testovatelná na JVM)
 │   ├── World.kt         terén, mapy, stromy, budovy, kolize
+│   ├── Canyon.kt        tvar kaňonů a skalních oblouků
 │   ├── AircraftMeshes.kt, CockpitMeshes.kt   modely strojů a přístroje
 │   ├── ChaseCamera.kt    kompozice pohledu a otáčení kolem stroje
 │   ├── FlightModel.kt   letový model
+│   ├── TiltMath.kt      přepočet náklonu telefonu na zatáčku a sklon
+│   ├── SoftEffects.kt   kouř, oheň a stopy střel
 │   └── ...
 └── gl/                  vykreslování (shadery, chunky, renderer)
 ```

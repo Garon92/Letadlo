@@ -57,6 +57,46 @@ class AerobaticsTest {
     }
 
     @Test
+    fun oversteeringSlightlyKeepsFullAuthority() {
+        for (axis in listOf(0, 1)) for (direction in listOf(-1f, 1f)) {
+            fun angle(input: Float, seconds: Float): Float {
+                val f = fighter()
+                if (axis == 0) run(f, seconds, direction * input, 0f)
+                else run(f, seconds, 0f, direction * input)
+                return direction * if (axis == 0) f.bank else f.pitch
+            }
+            assertEquals("rezerva pro plnou výchylku", angle(1f, 1f), angle(1.1f, 1f), 0.001f)
+            val justOver = angle(FlightModel.FREE_START + 0.01f, 0.35f)
+            assertTrue("přetažením nesmí odezva zeslábnout", justOver >= angle(1f, 0.35f) - 0.001f)
+        }
+    }
+
+    @Test
+    fun recoveryFromInvertedFlightDoesNotSnap() {
+        val f = fighter()
+        run(f, 0.58f, -FlightModel.MAX_INPUT, 0f)
+        val bank = f.bank
+        assertTrue(abs(bank) > FlightModel.rad(160f))
+        f.update(dt, 0f, 0f)
+        val step = abs(FlightModel.wrapPi(f.bank - bank))
+        assertTrue("návrat z výkrutu", step < FlightModel.rad(9f))
+        run(f, 1.5f, 0f, 0f)
+        assertTrue(abs(f.bank) < 0.01f)
+    }
+
+    @Test
+    fun alternatingHalfRollsAreNotFullRolls() {
+        val f = fighter()
+        repeat(3) {
+            run(f, 0.5f, FlightModel.MAX_INPUT, 0f)
+            run(f, 0.5f, -FlightModel.MAX_INPUT, 0f)
+        }
+        assertEquals(0, f.rolls)
+        run(f, 2.4f, -FlightModel.MAX_INPUT, 0f)
+        assertEquals(2, f.rolls)
+    }
+
+    @Test
     fun normalRangeStaysStable() {
         val f = fighter()
         run(f, 8f, 0f, 1f)

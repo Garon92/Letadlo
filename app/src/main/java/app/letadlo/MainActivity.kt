@@ -7,9 +7,12 @@ import android.os.Bundle
 import android.view.GestureDetector
 import android.view.MotionEvent
 import android.view.View
+import android.widget.Button
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.widget.Toast
+import app.letadlo.game.Achievements
 import app.letadlo.game.AircraftType
 import app.letadlo.game.MapType
 import app.letadlo.game.Medals
@@ -24,9 +27,16 @@ class MainActivity : Activity() {
     private lateinit var aircraft: AircraftType
     private lateinit var map: MapType
     private var launching = false
+    private var dialog: MenuDialog? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Po spuštění přímo z instalátoru by ikona hry otevřela druhé menu nad pozastaveným letem.
+        if (!isTaskRoot && intent.action == Intent.ACTION_MAIN && intent.hasCategory(Intent.CATEGORY_LAUNCHER)) {
+            finish()
+            return
+        }
+        finishInterruptedFlight()
         setContentView(R.layout.activity_main)
         findViewById<View>(R.id.menuContent).applySafeInsets()
         window.hideSystemBars()
@@ -51,6 +61,7 @@ class MainActivity : Activity() {
             val card = layoutInflater.inflate(R.layout.map_choice, cards, false)
             card.findViewById<ImageView>(R.id.mapImage).thumbnail(area.image, 2)
             card.findViewById<TextView>(R.id.mapTitle).text = area.title
+            card.clipToOutline = true // v XML to platí až od Androidu 12
             card.setOnClickListener {
                 if (map != area) {
                     map = area
@@ -77,26 +88,39 @@ class MainActivity : Activity() {
         })
         image.setOnClickListener { step(1) }
         image.setOnTouchListener { _, event -> gesture.onTouchEvent(event) }
-        findViewById<View>(R.id.btnSettings).setOnClickListener { MenuDialog(this).settings() }
-        findViewById<View>(R.id.btnStats).setOnClickListener { MenuDialog(this).stats() }
-        findViewById<View>(R.id.btnHelp).setOnClickListener { MenuDialog(this).help() }
-        findViewById<View>(R.id.btnLaunch).setOnClickListener {
+        findViewById<View>(R.id.btnSettings).setOnClickListener { openDialog { settings() } }
+        findViewById<View>(R.id.btnStats).setOnClickListener { openDialog { stats() } }
+        findViewById<View>(R.id.btnHelp).setOnClickListener { openDialog { help() } }
+        bindLaunch(R.id.btnLaunch, freeFlight = false)
+        bindLaunch(R.id.btnFreeFlight, freeFlight = true)
+        updateMap()
+        updateAircraft()
+    }
+
+    private fun bindLaunch(id: Int, freeFlight: Boolean) {
+        val button = findViewById<Button>(id)
+        if (resources.configuration.screenWidthDp < 760) button.setCompoundDrawables(null, null, null, null)
+        button.setOnClickListener {
             if (launching) return@setOnClickListener
             launching = true
             startActivity(
                 Intent(this, GameActivity::class.java)
                     .putExtra(GameActivity.EXTRA_MAP, map.name)
                     .putExtra(GameActivity.EXTRA_AIRCRAFT, aircraft.name)
+                    .putExtra(GameActivity.EXTRA_FREE_FLIGHT, freeFlight)
             )
         }
-        updateMap()
-        updateAircraft()
     }
 
     override fun onResume() {
         super.onResume()
         launching = false
         updateRecords()
+    }
+
+    /** Rychlé dvojí klepnutí nesmí otevřít dvě okna přes sebe. */
+    private fun openDialog(show: MenuDialog.() -> Unit) {
+        if (dialog?.isShowing != true) dialog = MenuDialog(this).apply(show)
     }
 
     // Při letu zůstává menu v paměti. V plném rozlišení držíme jen zvolený stroj a krajinu.
@@ -166,6 +190,15 @@ class MainActivity : Activity() {
     }
 }
 
+/** Dopočítá let, který přerušilo ukončení aplikace, a ohlásí úspěchy z něj. */
+internal fun Activity.finishInterruptedFlight() {
+    val unlocked = Records.finishInterrupted(this)
+    if (unlocked.isNotEmpty()) Toast.makeText(this, unlockedText(unlocked), Toast.LENGTH_LONG).show()
+}
+
+internal fun unlockedText(list: List<Achievements.Def>) =
+    "🏅 Nový úspěch: " + list.joinToString(", ") { "${it.icon} ${it.title}" }
+
 internal fun points(value: Number) = String.format(Locale.ROOT, "%,d", value).replace(',', ' ')
 
 internal val AircraftType.image get() = when (this) {
@@ -188,14 +221,16 @@ internal val AircraftType.mission get() = when (this) {
     AircraftType.DRONE -> "Proleť deset neonových bran na čas."
 }
 
-private val MapType.image get() = when (this) {
+internal val MapType.image get() = when (this) {
     MapType.MOUNTAINS -> R.drawable.scene_mountains
+    MapType.CANYONS -> R.drawable.scene_canyons
     MapType.CITY -> R.drawable.scene_city
     MapType.COUNTRYSIDE -> R.drawable.scene_countryside
 }
 
 private val MapType.description get() = when (this) {
     MapType.MOUNTAINS -> "Zasněžené štíty"
+    MapType.CANYONS -> "Řeka a skalní oblouky"
     MapType.CITY -> "Mezi mrakodrapy"
     MapType.COUNTRYSIDE -> "Pole, lesy a jezera"
 }

@@ -38,6 +38,9 @@ internal object LandscapeMeshes {
             }
             PropKind.BUSH -> crown(mb, t, start, 0f, 0.29f * s, 0.49f * s, 0.16f * s)
             PropKind.ROCK -> crown(mb, t, start, -0.22f, 0.48f * s, 0.49f * s, 0.50f * s)
+            PropKind.SANDSTONE -> crown(mb, t, start, -0.22f, 0.70f * s, 0.41f * s, 0.27f * s)
+            PropKind.SAGE -> crown(mb, t, start, 0f, 0.48f * s, 0.52f * s, 0.33f * s)
+            PropKind.CACTUS -> cactus(mb, t, start, warmth)
             else -> Unit
         }
     }
@@ -59,6 +62,58 @@ internal object LandscapeMeshes {
             val b0 = first + (i + 1) % 4 * 2
             mb.tri(a, a + 1, b0)
             mb.tri(a + 1, b0 + 1, b0)
+        }
+    }
+
+    /** Saguaro: žebrovaný sloup a jedna až tři ramena, každé jinak vysoko. */
+    private fun cactus(mb: MeshBuilder, t: Tree, start: Int, warmth: Float) {
+        val r = 0.22f + t.height * 0.035f
+        val shade = t.shade * 0.92f
+        column(mb, t.x, t.y, t.z, r, t.height, shade)
+        for (i in 0..(warmth * 2.9f).toInt()) {
+            val k = (start + i * 9) % DIRECTIONS
+            val reach = r * 2.2f + t.height * 0.07f
+            val low = t.height * (0.36f + 0.09f * i)
+            val x = t.x + dx[k] * reach
+            val z = t.z + dz[k] * reach
+            // vodorovná spojka ke kmeni
+            val first = mb.vertexCount
+            for (end in 0..1) for (side in 0..3) {
+                val up = if (side == 0) 1f else if (side == 2) -1f else 0f
+                val out = if (side == 1) 1f else if (side == 3) -1f else 0f
+                val c = if (end == 0) reach * 0.12f else reach
+                mb.vertex(
+                    t.x + dx[k] * c - dz[k] * out * r * 0.62f, t.y + low + up * r * 0.62f, t.z + dz[k] * c + dx[k] * out * r * 0.62f,
+                    -dz[k] * out, up, dx[k] * out, 0.27f * shade, 0.43f * shade, 0.22f * shade,
+                )
+            }
+            for (side in 0..3) {
+                val a = first + side
+                val b = first + (side + 1) % 4
+                mb.tri(a, a + 4, b)
+                mb.tri(b, a + 4, b + 4)
+            }
+            column(mb, x, t.y + low - r * 0.5f, z, r * 0.72f, t.height * (0.30f + 0.12f * (i % 2)), shade)
+        }
+    }
+
+    /** Sloup se zaobleným vrškem. */
+    private fun column(mb: MeshBuilder, x: Float, y: Float, z: Float, r: Float, h: Float, s: Float) {
+        val top = mb.vertex(x, y + h, z, 0f, 1f, 0f, 0.42f * s, 0.56f * s, 0.30f * s)
+        val first = mb.vertexCount
+        for (i in 0 until SIDES) {
+            val k = i * 4
+            // střídání světlých a tmavých hran naznačí žebra
+            val c = s * if (i % 2 == 0) 1.12f else 0.80f
+            mb.vertex(x + dx[k] * r, y, z + dz[k] * r, dx[k], 0f, dz[k], 0.25f * c, 0.40f * c, 0.20f * c)
+            mb.vertex(x + dx[k] * r, y + h - r * 0.9f, z + dz[k] * r, dx[k] * 0.9f, 0.43f, dz[k] * 0.9f, 0.29f * c, 0.46f * c, 0.23f * c)
+        }
+        for (i in 0 until SIDES) {
+            val a = first + i * 2
+            val b = first + (i + 1) % SIDES * 2
+            mb.tri(a, a + 1, b)
+            mb.tri(a + 1, b + 1, b)
+            mb.tri(b + 1, a + 1, top)
         }
     }
 
@@ -84,7 +139,7 @@ internal object LandscapeMeshes {
 
     /** Nepravidelná koruna i obroušený balvan. Dva prstence, každý má jiný obrys a posun. */
     private fun crown(mb: MeshBuilder, t: Tree, start: Int, bottom: Float, r: Float, g: Float, b: Float) {
-        val stone = t.kind == PropKind.ROCK
+        val stone = t.kind.stone
         val h = t.height * (1f - bottom)
         val y = t.y + bottom * t.height
         val xOff = dx[start] * t.radius * 0.24f

@@ -26,6 +26,7 @@
     <string name="previous_aircraft">Předchozí letadlo</string>
     <string name="next_aircraft">Další letadlo</string>
     <string name="settings">Nastavení</string>
+    <string name="free_flight">Volný let</string>
     <string name="launch">Vzlétnout</string>
     <string name="close">Zavřít</string>
     <string name="free_camera">Volná kamera</string>

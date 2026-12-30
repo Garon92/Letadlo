@@ -3,12 +3,13 @@ package app.letadlo.gl
 import android.opengl.GLES30
 import app.letadlo.game.DynamicBatch
 import app.letadlo.game.MeshBuilder
+import app.letadlo.game.SoftBatch
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer
 import java.nio.IntBuffer
 
-/** GPU síť, která se každý snímek přepíše obsahem [DynamicBatch]. */
+/** GPU síť, která se každý snímek přepíše obsahem [DynamicBatch] nebo [SoftBatch]. */
 class DynamicMesh {
     private var vao = 0
     private var vbo = 0
@@ -38,16 +39,19 @@ class DynamicMesh {
         indexCount = 0
     }
 
-    fun upload(b: DynamicBatch) {
-        indexCount = b.indexCount
+    fun upload(b: DynamicBatch) = upload(b.vertices, b.vertexCount, b.indices, b.indexCount)
+    fun upload(b: SoftBatch) = upload(b.vertices, b.vertexCount, b.indices, b.indexCount)
+
+    private fun upload(vertices: FloatArray, vertexCount: Int, indices: IntArray, count: Int) {
+        indexCount = count
         if (indexCount == 0) return
-        val floats = b.vertexCount * MeshBuilder.STRIDE
+        val floats = vertexCount * MeshBuilder.STRIDE
         if (vbuf.capacity() < floats) vbuf = alloc(floats + floats / 2).asFloatBuffer()
         if (ibuf.capacity() < indexCount) ibuf = alloc(indexCount + indexCount / 2).asIntBuffer()
         vbuf.clear()
-        vbuf.put(b.vertices, 0, floats).position(0)
+        vbuf.put(vertices, 0, floats).position(0)
         ibuf.clear()
-        ibuf.put(b.indices, 0, indexCount).position(0)
+        ibuf.put(indices, 0, indexCount).position(0)
         GLES30.glBindVertexArray(vao)
         GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, vbo)
         GLES30.glBufferData(GLES30.GL_ARRAY_BUFFER, floats * 4, vbuf, GLES30.GL_STREAM_DRAW)

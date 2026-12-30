@@ -217,7 +217,7 @@ class AirTraffic(private val world: World, seed: Long = 23L) {
         var top = world.surfaceHeight(p.x, p.z)
         top = max(top, world.surfaceHeight(p.x + fx * 500f, p.z + fz * 500f))
         top = max(top, world.surfaceHeight(p.x + fx * 1000f, p.z + fz * 1000f))
-        var floor = top + p.agl
+        var floor = max(top, world.openSky) + p.agl
         if (world.hasCity) {
             val dc = minOf(
                 world.distToCity(p.x, p.z),

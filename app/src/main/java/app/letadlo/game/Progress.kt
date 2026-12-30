@@ -21,7 +21,26 @@ class FlightStats(
     val nearMisses: Int,
     val trafficPasses: Int,
     val airlinerFlights: Int,
-)
+) {
+    /** Let v jednom řetězci, aby šel rozdělaný uložit (opak [decode]). */
+    fun encode(): String = listOf(
+        aircraft.name, tookOff, airTime, distance, score, maxSpeed, bestCombo, rings, targets, rescued, landings,
+        bestLandingStars, gates, laps, aerobatics, nearMisses, trafficPasses, airlinerFlights,
+    ).joinToString(";")
+
+    companion object {
+        fun decode(text: String): FlightStats? = try {
+            val v = text.split(';')
+            FlightStats(
+                AircraftType.valueOf(v[0]), v[1].toBoolean(), v[2].toFloat(), v[3].toFloat(), v[4].toInt(), v[5].toFloat(),
+                v[6].toInt(), v[7].toInt(), v[8].toInt(), v[9].toInt(), v[10].toInt(), v[11].toInt(), v[12].toInt(),
+                v[13].toInt(), v[14].toInt(), v[15].toInt(), v[16].toInt(), v[17].toInt(),
+            )
+        } catch (e: RuntimeException) {
+            null // jiná verze hry
+        }
+    }
+}
 
 /** Součty přes všechny lety (ukládá je Records). */
 class Totals(

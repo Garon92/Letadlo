@@ -253,53 +253,35 @@ object LifeMeshes {
         return mb.build()
     }
 
-    /** Obláček kouře (jednotkový poloměr). */
-    fun puff(dark: Boolean): MeshData {
-        val mb = MeshBuilder(64)
-        val c = if (dark) 0.2f else 0.78f
-        mb.blob(0f, 0f, 0f, 1f, 1f, 6, c, c, c * 1.02f)
-        return mb.build()
-    }
-
-    /** Plamen hořících trosek (svítí). */
-    fun flame(): MeshData {
-        val mb = MeshBuilder(64)
-        for (k in 0 until 6) {
-            val a0 = (k * PI / 3).toFloat()
-            val a1 = ((k + 1) * PI / 3).toFloat()
-            mb.triangle(
-                kotlin.math.cos(a1), 0f, kotlin.math.sin(a1), kotlin.math.cos(a0), 0f, kotlin.math.sin(a0), 0f, 2.4f, 0f,
-                1f, 0.55f, 0.12f, 0.7f,
-            )
-            mb.triangle(
-                kotlin.math.cos(a1) * 0.5f, 0f, kotlin.math.sin(a1) * 0.5f, kotlin.math.cos(a0) * 0.5f, 0f, kotlin.math.sin(a0) * 0.5f,
-                0f, 1.6f, 0f, 1f, 0.9f, 0.4f, 0.7f,
-            )
-        }
-        return mb.build()
-    }
-
-    /** Zaměřovač v rovině XY: kruh, tečka uprostřed, čtyři čárky a „křidélka". Bílý – barví se v shaderu. */
-    fun reticle(): MeshData {
+    /**
+     * Zaměřovač v rovině XY: kruh, tečka uprostřed, čtyři čárky a „křidélka". Bílý – barví se
+     * v shaderu. S [grow] jsou čáry o tolik širší: tmavý obrys, díky kterému je vidět i na sněhu.
+     */
+    fun reticle(grow: Float = 0f): MeshData {
         val mb = MeshBuilder(256)
+        val inner = 0.91f - grow
+        val outer = 1f + grow
         val seg = 40
         for (k in 0 until seg) {
             val a0 = (2 * PI * k / seg).toFloat()
             val a1 = (2 * PI * (k + 1) / seg).toFloat()
             val c0 = kotlin.math.cos(a0); val s0 = kotlin.math.sin(a0)
             val c1 = kotlin.math.cos(a1); val s1 = kotlin.math.sin(a1)
-            mb.quad(c0 * 0.94f, s0 * 0.94f, 0f, c0, s0, 0f, c1, s1, 0f, c1 * 0.94f, s1 * 0.94f, 0f, 1f, 1f, 1f)
+            mb.quad(c0 * inner, s0 * inner, 0f, c0 * outer, s0 * outer, 0f,
+                c1 * outer, s1 * outer, 0f, c1 * inner, s1 * inner, 0f, 1f, 1f, 1f)
         }
-        fun bar(x0: Float, y0: Float, x1: Float, y1: Float) = mb.quad(x0, y0, 0f, x1, y0, 0f, x1, y1, 0f, x0, y1, 0f, 1f, 1f, 1f)
-        bar(-0.05f, -0.05f, 0.05f, 0.05f)
-        bar(-0.03f, 1.12f, 0.03f, 1.5f)
-        bar(-0.03f, -1.5f, 0.03f, -1.12f)
-        bar(1.12f, -0.03f, 1.5f, 0.03f)
-        bar(-1.5f, -0.03f, -1.12f, 0.03f)
-        bar(-2.4f, -0.03f, -1.8f, 0.03f)
-        bar(1.8f, -0.03f, 2.4f, 0.03f)
-        bar(-1.83f, -0.3f, -1.77f, 0.03f)
-        bar(1.77f, -0.3f, 1.83f, 0.03f)
+        fun bar(x0: Float, y0: Float, x1: Float, y1: Float) = mb.quad(
+            x0 - grow, y0 - grow, 0f, x1 + grow, y0 - grow, 0f, x1 + grow, y1 + grow, 0f, x0 - grow, y1 + grow, 0f, 1f, 1f, 1f,
+        )
+        bar(-0.06f, -0.06f, 0.06f, 0.06f)
+        bar(-0.045f, 1.14f, 0.045f, 1.5f)
+        bar(-0.045f, -1.5f, 0.045f, -1.14f)
+        bar(1.14f, -0.045f, 1.5f, 0.045f)
+        bar(-1.5f, -0.045f, -1.14f, 0.045f)
+        bar(-2.4f, -0.045f, -1.8f, 0.045f)
+        bar(1.8f, -0.045f, 2.4f, 0.045f)
+        bar(-1.89f, -0.3f, -1.8f, 0.045f)
+        bar(1.8f, -0.3f, 1.89f, 0.045f)
         return mb.build()
     }
 

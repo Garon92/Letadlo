@@ -11,7 +11,8 @@ permissions:
 
 concurrency:
   group: build-${{ github.ref }}
-  cancel-in-progress: true
+  # rozdělané vydání se nesmí přerušit, jinak by zůstalo napůl
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build:
@@ -44,9 +45,17 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release delete latest --yes --cleanup-tag || true
-          gh release create latest Letadlo.apk \
-            --target "$GITHUB_SHA" \
-            --title "Letadlo – nejnovější build" \
-            --notes "Automaticky sestaveno z commitu ${GITHUB_SHA::7}. Stáhni **Letadlo.apk** a nainstaluj do Androidu (8.0+)." \
-            --latest
+          title="Letadlo – nejnovější build"
+          notes="Automaticky sestaveno z commitu ${GITHUB_SHA::7}. Stáhni **Letadlo.apk** a nainstaluj do Androidu (8.0+)."
+          if gh release view latest > /dev/null 2>&1; then
+            # Vydání zůstává, mění se jen soubor. Starý se maže těsně před nahráním, proto se výpadek zkusí překonat.
+            nahrat() { gh release upload latest Letadlo.apk --clobber; }
+            nahrat || { sleep 15; nahrat; } || { sleep 60; nahrat; }
+            gh release edit latest --title "$title" --notes "$notes" --latest
+            # Značka je jen pro pořádek (z jakého commitu je zdrojový kód u vydání). Když ji GitHub posunout nedovolí,
+            # třeba kvůli změně v .github/workflows, stažení funguje dál, a tak se kvůli ní vydání neshodí.
+            gh api --method PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/latest" -f sha="$GITHUB_SHA" -F force=true > /dev/null ||
+              echo "::warning::Značku latest se nepodařilo posunout na $GITHUB_SHA."
+          else
+            gh release create latest Letadlo.apk --target "$GITHUB_SHA" --title "$title" --notes "$notes" --latest
+          fi

@@ -1,9 +1,11 @@
 package app.letadlo
 
 import android.content.Context
+import app.letadlo.game.Achievements
 import app.letadlo.game.AircraftType
 import app.letadlo.game.FlightStats
 import app.letadlo.game.MapType
+import app.letadlo.game.Medals
 import app.letadlo.game.Totals
 
 /** Rekordy (nejdelší let) a nastavení uložené v telefonu. */
@@ -118,6 +120,32 @@ object Records {
             .putInt("t_combo", t.bestCombo).putInt("t_mask", t.aircraftMask)
             .apply()
         return t
+    }
+
+    /** Připočte skončený let do statistik a vrátí nově získané úspěchy. */
+    fun recordFlight(c: Context, f: FlightStats): List<Achievements.Def> {
+        keepOpenFlight(c, null)
+        if (!f.tookOff) return emptyList()
+        val fresh = Achievements.newlyUnlocked(addFlight(c, f), f, Medals.medal(f.aircraft, f.score), achievements(c))
+        unlock(c, fresh.map { it.id })
+        return fresh
+    }
+
+    /** Kolik letů běží v tomto procesu. Jejich rozdělaný let se nesmí připočíst podruhé. */
+    var liveFlights = 0
+
+    /** Uloží rozdělaný let pro případ, že systém aplikaci v pauze ukončí (null = už je započtený). */
+    fun keepOpenFlight(c: Context, f: FlightStats?) {
+        prefs(c).edit().putString("open_flight", f?.encode()).apply()
+    }
+
+    /** Připočte let, který minule přerušilo ukončení aplikace. */
+    fun finishInterrupted(c: Context): List<Achievements.Def> {
+        if (liveFlights > 0) return emptyList()
+        val text = prefs(c).getString("open_flight", null) ?: return emptyList()
+        val flight = FlightStats.decode(text)
+        if (flight == null) keepOpenFlight(c, null)
+        return flight?.let { recordFlight(c, it) } ?: emptyList()
     }
 
     fun achievements(c: Context): Set<String> = prefs(c).getStringSet("achievements", null)?.toSet() ?: emptySet()

@@ -13,85 +13,99 @@ class ChunkMeshes(
     val clouds: MeshData,
 )
 
+/**
+ * Všechny čtverce terénu mají stejné rozložení bodů. I řidší LOD používá
+ * stejné vrcholy včetně sukní, jen spojuje každý druhý. Indexy se počítají
+ * jednou pro celý svět. U vzdálené krajiny má každá část vlastní sukni,
+ * aby šla vynechat, jakmile se na jejím místě objeví podrobný terén.
+ */
+internal class TerrainGrid(private val cells: Int, private val tiles: Int, private val depth: Float) {
+    private val n = cells * tiles + 1
+    private val border = IntArray(tiles * tiles * 4 * (cells + 1)).also { points ->
+        var k = 0
+        for (z in 0 until tiles) for (x in 0 until tiles) {
+            val a = (z * n + x) * cells
+            for (i in 0..cells) points[k++] = a + i
+            for (i in 0..cells) points[k++] = a + cells * n + i
+            for (i in 0..cells) points[k++] = a + i * n
+            for (i in 0..cells) points[k++] = a + cells + i * n
+        }
+    }
+
+    val vertexCount = n * n + border.size
+    val indices = triangles(1)
+
+    fun triangles(spacing: Int): IntArray {
+        val size = cells / spacing
+        val out = IntArray(tiles * tiles * (size * size + 4 * size) * 6)
+        var k = 0
+        for (z in 0 until tiles) for (x in 0 until tiles) {
+            val start = (z * n + x) * cells
+            for (j in 0 until cells step spacing) for (i in 0 until cells step spacing) {
+                val a = start + j * n + i
+                val b = a + spacing * n
+                out[k++] = a; out[k++] = b; out[k++] = a + spacing
+                out[k++] = a + spacing; out[k++] = b; out[k++] = b + spacing
+            }
+        }
+        for (side in border.indices step (cells + 1)) {
+            for (i in side until side + cells step spacing) {
+                val low = n * n + i
+                out[k++] = border[i]; out[k++] = border[i + spacing]; out[k++] = low + spacing
+                out[k++] = border[i]; out[k++] = low + spacing; out[k++] = low
+            }
+        }
+        return out
+    }
+
+    /** Doplní do předem vyhrazeného konce pole tmavší svislý okraj proti spárám. */
+    fun finish(v: FloatArray): MeshData {
+        val stride = MeshBuilder.STRIDE
+        var dst = n * n * stride
+        for (i in border) {
+            val src = i * stride
+            v.copyInto(v, dst, src, src + stride)
+            v[dst + 1] -= depth
+            v[dst + 6] *= 0.8f
+            v[dst + 7] *= 0.8f
+            v[dst + 8] *= 0.8f
+            v[dst + 9] = 1f
+            dst += stride
+        }
+        return MeshData(v, vertexCount, indices, indices.size)
+    }
+}
+
 /** Převádí obsah chunku na trojúhelníky. Běží na pracovním vlákně. */
 object ChunkMesher {
-
-    private const val SKIRT = 45f
+    private val grid = TerrainGrid(World.CELLS, 1, 45f)
+    private val coarse = grid.triangles(2)
 
     fun airport(world: World): MeshData = AirportMesh(world).build()
 
-    fun build(world: World, c: ChunkContent): ChunkMeshes = ChunkMeshes(
-        c.cx, c.cz,
-        terrain(c, 1),
-        terrain(c, 2),
-        trees(c.trees),
-        buildings(c.buildings, c.houses, c.turbines, world, c.trees),
-        clouds(c.clouds),
-    )
-
-    private fun terrain(c: ChunkContent, step: Int): MeshData {
-        val n = World.CELLS / step + 1
-        val mb = MeshBuilder(n * n + n * 4 + 8)
-        val first = IntArray(n * n)
-        for (jj in 0 until n) {
-            for (ii in 0 until n) {
-                val i = ii * step
-                val j = jj * step
-                val idx = j * World.VERTS + i
-                val gx = c.cx * World.CELLS + i
-                val gz = c.cz * World.CELLS + j
-                first[jj * n + ii] = mb.vertex(
-                    gx * World.CELL, c.heights[idx], gz * World.CELL,
-                    c.normals[idx * 3], c.normals[idx * 3 + 1], c.normals[idx * 3 + 2],
-                    c.colors[idx * 4], c.colors[idx * 4 + 1], c.colors[idx * 4 + 2], c.colors[idx * 4 + 3],
-                )
-            }
+    fun build(world: World, c: ChunkContent): ChunkMeshes {
+        val vertices = FloatArray(grid.vertexCount * MeshBuilder.STRIDE)
+        for (j in 0 until World.VERTS) for (i in 0 until World.VERTS) {
+            val idx = j * World.VERTS + i
+            val v = idx * MeshBuilder.STRIDE
+            vertices[v] = (c.cx * World.CELLS + i) * World.CELL
+            vertices[v + 1] = c.heights[idx]
+            vertices[v + 2] = (c.cz * World.CELLS + j) * World.CELL
+            c.normals.copyInto(vertices, v + 3, idx * 3, idx * 3 + 3)
+            c.colors.copyInto(vertices, v + 6, idx * 4, idx * 4 + 4)
         }
-        for (jj in 0 until n - 1) {
-            for (ii in 0 until n - 1) {
-                val a = first[jj * n + ii]
-                val b = first[jj * n + ii + 1]
-                val cc = first[(jj + 1) * n + ii]
-                val d = first[(jj + 1) * n + ii + 1]
-                mb.tri(a, cc, b)
-                mb.tri(b, cc, d)
-            }
-        }
-        // „sukně" po okrajích zakryje případné škvíry mezi různými úrovněmi detailu
-        skirt(mb, c, step, n, first) { k -> k }                         // jj = 0
-        skirt(mb, c, step, n, first) { k -> (n - 1) * n + k }           // jj = n-1
-        skirt(mb, c, step, n, first) { k -> k * n }                     // ii = 0
-        skirt(mb, c, step, n, first) { k -> k * n + n - 1 }             // ii = n-1
-        return mb.build()
-    }
-
-    private inline fun skirt(mb: MeshBuilder, c: ChunkContent, step: Int, n: Int, first: IntArray, pick: (Int) -> Int) {
-        var prevTop = -1
-        var prevBottom = -1
-        for (k in 0 until n) {
-            val g = pick(k)
-            val jj = g / n
-            val ii = g % n
-            val idx = (jj * step) * World.VERTS + ii * step
-            val gx = c.cx * World.CELLS + ii * step
-            val gz = c.cz * World.CELLS + jj * step
-            val bottom = mb.vertex(
-                gx * World.CELL, c.heights[idx] - SKIRT, gz * World.CELL,
-                c.normals[idx * 3], c.normals[idx * 3 + 1], c.normals[idx * 3 + 2],
-                c.colors[idx * 4] * 0.8f, c.colors[idx * 4 + 1] * 0.8f, c.colors[idx * 4 + 2] * 0.8f, 1f,
-            )
-            val top = first[g]
-            if (prevTop >= 0) {
-                mb.tri(prevTop, top, bottom)
-                mb.tri(prevTop, bottom, prevBottom)
-            }
-            prevTop = top
-            prevBottom = bottom
-        }
+        return ChunkMeshes(
+            c.cx, c.cz,
+            grid.finish(vertices),
+            MeshData(vertices, grid.vertexCount, coarse, coarse.size),
+            trees(c.trees),
+            buildings(c.buildings, c.houses, c.turbines, world, c.trees, c.arches),
+            clouds(c.clouds),
+        )
     }
 
     fun trees(list: List<Tree>): MeshData {
-        val mb = MeshBuilder(list.size * 32 + 4)
+        val mb = MeshBuilder(list.size * 32 + 4, list.size * 132 + 6)
         for (t in list) addTree(mb, t)
         return mb.build()
     }
@@ -131,11 +145,11 @@ object ChunkMesher {
     private fun addBurntTree(mb: MeshBuilder, t: Tree) {
         val c = 0.07f
         when (t.kind) {
-            PropKind.BUSH, PropKind.COW, PropKind.SHEEP -> {
+            PropKind.BUSH, PropKind.SAGE, PropKind.COW, PropKind.SHEEP -> {
                 mb.blob(t.x, t.y + 0.3f, t.z, t.radius * 0.6f, 0.5f, 5, c, c, c)
                 return
             }
-            PropKind.ROCK -> return
+            PropKind.ROCK, PropKind.SANDSTONE -> return
             else -> Unit
         }
         val tw = 0.2f + t.height * 0.02f
@@ -159,9 +173,10 @@ object ChunkMesher {
 
     fun buildings(
         list: List<Box>, houses: List<House> = emptyList(), turbines: List<Turbine> = emptyList(),
-        world: World? = null, trees: List<Tree> = emptyList(),
+        world: World? = null, trees: List<Tree> = emptyList(), arches: List<Arch> = emptyList(),
     ): MeshData {
-        val mb = MeshBuilder(list.size * 72 + houses.size * 74 + turbines.size * 120 + 4)
+        val mb = MeshBuilder(list.size * 72 + houses.size * 74 + turbines.size * 120 + arches.size * 480 + 4)
+        for (a in arches) Canyon.addArch(mb, a)
         if (world?.hasCity == true) TownMeshes.parks(mb, trees)
         for (t in turbines) addTurbineTower(mb, t)
         for (b in list) {
@@ -205,8 +220,11 @@ object ChunkMesher {
         TownMeshes.house(mb, h)
     }
 
+    /** Pět prstenců po dvanácti bodech a dvě špičky na jeden oblak. */
+    internal fun cloudBuilder(count: Int) = MeshBuilder((count * 62).coerceAtLeast(1), count * 360)
+
     fun clouds(list: List<Cloud>): MeshData {
-        val mb = MeshBuilder(list.size * 62 + 4)
+        val mb = cloudBuilder(list.size)
         for (c in list) LandscapeMeshes.cloud(mb, c)
         return mb.build()
     }

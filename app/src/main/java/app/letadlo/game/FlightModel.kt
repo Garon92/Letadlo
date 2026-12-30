@@ -15,8 +15,10 @@ enum class FlightPhase { ROLLING, AIRBORNE, CRASHED }
 enum class CrashReason(val text: String) {
     TERRAIN("Náraz do země."),
     MOUNTAIN("Náraz do hory."),
+    ROCK("Náraz do skály."),
     BUILDING("Náraz do budovy."),
     TREE("Zachycení o stromy."),
+    CACTUS("Náraz do kaktusu."),
     TURBINE("Náraz do větrné elektrárny."),
     WATER("Pád do vody."),
     OFF_RUNWAY("Sjetí z dráhy."),
@@ -51,8 +53,8 @@ class FlightModel(val world: World, val type: AircraftType = AircraftType.SPORT)
         const val SPEED_OF_SOUND = 340f
         /** Vstup z náklonu může jít za plnou výchylku až sem. */
         const val MAX_INPUT = 1.6f
-        /** Od tohoto vstupu se letadlo volně točí (výkrut, looping). */
-        const val FREE_START = 1.05f
+        /** Rezerva za plnou zatáčkou, než začne výkrut nebo looping (asi 2° na výchozí citlivost). */
+        const val FREE_START = 1.16f
         private val TWO_PI = (2.0 * PI).toFloat()
 
         fun wrapPi(a: Float): Float {
@@ -73,12 +75,12 @@ class FlightModel(val world: World, val type: AircraftType = AircraftType.SPORT)
     private val sinMaxBank = sin(maxBank).coerceAtLeast(0.2f)
     private val rollRate = rad(type.rollRateDeg)
     private val loopRate = rad(type.loopRateDeg)
-    private var rollAcc = 0f
-    private var loopAcc = 0f
+    private val rollSpin = Rotation(type.bankRate)
+    private val loopSpin = Rotation(type.pitchRate)
 
     /** Dokončené výkruty a loopingy (pro body). */
-    var rolls = 0; private set
-    var loops = 0; private set
+    val rolls: Int get() = rollSpin.turns
+    val loops: Int get() = loopSpin.turns
 
     var x = 0f; private set
     var y = 0f; private set
@@ -155,7 +157,7 @@ class FlightModel(val world: World, val type: AircraftType = AircraftType.SPORT)
     }
 
     val boosting: Boolean
-        get() = type.airship && boostInput && steam > 0.02f && phase == FlightPhase.AIRBORNE
+        get() = type.airship && boostInput && steam > 0f && phase == FlightPhase.AIRBORNE
 
     fun addSteam(v: Float) {
         steam = (steam + v).coerceIn(0f, 1f)
@@ -196,10 +198,8 @@ class FlightModel(val world: World, val type: AircraftType = AircraftType.SPORT)
         flipTime = 0f
         flipRoll = 0f
         flips = 0
-        rolls = 0
-        loops = 0
-        rollAcc = 0f
-        loopAcc = 0f
+        rollSpin.reset()
+        loopSpin.reset()
         // po restartu nesmí zůstat staré přistání (mise by ho započítaly znovu)
         landings = 0
         touchdownVs = 0f
@@ -216,7 +216,7 @@ class FlightModel(val world: World, val type: AircraftType = AircraftType.SPORT)
         if (phase != FlightPhase.CRASHED) crash(CrashReason.MIDAIR)
     }
 
-    /** Umístí letadlo rovnou do vzduchu (pro testy). */
+    /** Umístí letadlo rovnou do vzduchu pro volný let i pro testy. */
     fun placeInAir(px: Float, py: Float, pz: Float, headingRad: Float, spd: Float) {
         reset()
         x = px; y = py; z = pz
@@ -296,7 +296,13 @@ class FlightModel(val world: World, val type: AircraftType = AircraftType.SPORT)
                 heading = wrapPi(heading + sign(d) * turn)
             }
         }
-        val accel = if (brake) -7f else type.groundThrust - type.drag * speed * speed - ROLL_FRICTION
+        val accel = if (brake) {
+            // brzdí tak, aby zastavil ještě na dráze, i když dosedl daleko za prahem
+            val left = World.RUNWAY_HALF_LENGTH + z * cos(heading) - 100f
+            -max(7f, speed * speed / (2f * max(40f, left)))
+        } else {
+            type.groundThrust - type.drag * speed * speed - ROLL_FRICTION
+        }
         speed = max(0f, speed + accel * dt)
         bank = approach(bank, 0f, dt, 6f)
         val canRotate = readyForTakeoff
@@ -316,6 +322,45 @@ class FlightModel(val world: World, val type: AircraftType = AircraftType.SPORT)
     }
 
     /**
+     * I při mírném přetažení musí křídla nebo nos reagovat přinejmenším jako při plné výchylce.
+     * Po úvodním náklonu už otáčíme stálou rychlostí, a to i při průchodu úhlem 0°.
+     */
+    private class Rotation(private val response: Float) {
+        var turns = 0
+            private set
+        private var progress = 0f
+        private var entering = true
+
+        fun release() {
+            progress = 0f
+            entering = true
+        }
+
+        fun reset() {
+            release()
+            turns = 0
+        }
+
+        fun advance(dt: Float, input: Float, angle: Float, limit: Float, rate: Float): Float {
+            // Půl výkrutu tam a zase zpátky není celý výkrut.
+            if (progress * input < 0f) release()
+            val direction = sign(input)
+            val strength = (abs(input) - FREE_START) / (MAX_INPUT - FREE_START)
+            var step = rate * (0.15f + 0.85f * strength) * dt
+            if (entering) {
+                val normal = (limit - direction * angle) * (1f - exp(-response * dt))
+                if (abs(angle) <= limit && normal > step) step = normal else entering = false
+            }
+            progress += direction * step
+            if (abs(progress) >= TWO_PI) {
+                progress -= direction * TWO_PI
+                turns++
+            }
+            return wrapPi(angle + direction * step)
+        }
+    }
+
+    /**
      * Řízení náklonu a sklonu. V běžném rozsahu vstupu (±1) se letadlo drží
      * cílového úhlu (stabilní a snadné). Za plnou výchylkou se volně točí:
      * výkrut kolem podélné osy, looping přes hlavu (nebo dolů). Po puštění zpět
@@ -324,31 +369,19 @@ class FlightModel(val world: World, val type: AircraftType = AircraftType.SPORT)
     private fun steer(dt: Float, r: Float, p: Float, stallLimit: Boolean) {
         val freeRoll = abs(r) > FREE_START && rollRate > 0f
         if (freeRoll) {
-            val k = ((abs(r) - FREE_START) / (MAX_INPUT - FREE_START)).coerceIn(0.15f, 1f)
-            val d = sign(r) * rollRate * k * dt
-            bank = wrapPi(bank + d)
-            rollAcc += abs(d)
-            if (rollAcc >= TWO_PI) {
-                rollAcc -= TWO_PI
-                rolls++
-            }
+            bank = rollSpin.advance(dt, r, bank, maxBank, rollRate)
         } else {
-            rollAcc = 0f
+            rollSpin.release()
         }
 
         val pIn = if (y > type.ceiling) min(p, 1f) else p
         val freePitch = abs(pIn) > FREE_START && loopRate > 0f
         if (freePitch) {
-            val k = ((abs(pIn) - FREE_START) / (MAX_INPUT - FREE_START)).coerceIn(0.15f, 1f)
-            val d = sign(pIn) * loopRate * k * dt * if (pIn < 0f) 0.75f else 1f
-            pitch = wrapPi(pitch + d)
-            loopAcc += abs(d)
-            if (loopAcc >= TWO_PI) {
-                loopAcc -= TWO_PI
-                loops++
-            }
+            val limit = if (pIn < 0f) maxPitchDown else maxPitchUp
+            val rate = if (pIn < 0f) 0.75f * loopRate else loopRate
+            pitch = loopSpin.advance(dt, pIn, pitch, limit, rate)
         } else {
-            loopAcc = 0f
+            loopSpin.release()
             normalizeUpright()
             val pc = pIn.coerceIn(-1f, 1f)
             var targetPitch = if (pc >= 0f) pc * maxPitchUp else pc * maxPitchDown
@@ -364,7 +397,10 @@ class FlightModel(val world: World, val type: AircraftType = AircraftType.SPORT)
 
         if (!freeRoll) {
             val targetBank = r.coerceIn(-1f, 1f) * maxBank
-            bank = wrapPi(bank + wrapPi(targetBank - bank) * (1f - exp(-type.bankRate * dt)))
+            // Z letu na zádech se křídla vracejí nejvýše tak rychle jako při plném překlápění.
+            val range = maxBank + abs(targetBank)
+            val error = wrapPi(targetBank - bank).coerceIn(-range, range)
+            bank = wrapPi(bank + error * (1f - exp(-type.bankRate * dt)))
         }
 
         // kurz mění vodorovná složka vztlaku; vzhůru nohama se zatáčí obráceně
@@ -442,6 +478,8 @@ class FlightModel(val world: World, val type: AircraftType = AircraftType.SPORT)
                 ObstacleKind.BUILDING -> { crash(CrashReason.BUILDING); return }
                 ObstacleKind.TREE -> { crash(CrashReason.TREE); return }
                 ObstacleKind.TURBINE -> { crash(CrashReason.TURBINE); return }
+                ObstacleKind.ROCK -> { crash(CrashReason.ROCK); return }
+                ObstacleKind.CACTUS -> { crash(CrashReason.CACTUS); return }
                 null -> Unit
             }
         }
@@ -491,8 +529,8 @@ class FlightModel(val world: World, val type: AircraftType = AircraftType.SPORT)
     private fun updateAirshipAir(dt: Float, r: Float, p: Float) {
         airTime += dt
         rotorSpin = 1f
-        // kotel páru pomalu doplňuje, zrychlení ji spotřebovává
-        steam = if (boosting) max(0f, steam - dt * 0.16f) else min(1f, steam + dt * 0.025f)
+        // S otevřeným ventilem se pára nehromadí. Prázdný kotel tak necuká při každém dotopení.
+        steam = if (boostInput) max(0f, steam - dt * 0.16f) else min(1f, steam + dt * 0.025f)
         bank = approach(bank, r * maxBank, dt, type.bankRate)
         val pp = if (abs(p) < HELI_HOLD) 0f else (p - sign(p) * HELI_HOLD) / (1f - HELI_HOLD)
         var targetVy = if (pp >= 0f) pp * AIRSHIP_CLIMB else pp * AIRSHIP_SINK
@@ -531,7 +569,9 @@ class FlightModel(val world: World, val type: AircraftType = AircraftType.SPORT)
 
         if (flipTime > 0f) {
             flipTime -= dt
-            flipRoll = flipDir * (1f - max(0f, flipTime) / FLIP_TIME) * (2f * PI.toFloat())
+            // Plynulý rozběh a dobrzdění salta v pohledu z FPV kamery.
+            val t = (1f - flipTime / FLIP_TIME).coerceAtMost(1f)
+            flipRoll = flipDir * TWO_PI * lerpF(t, t * t * (3f - 2f * t), 0.65f)
             if (flipTime <= 0f) {
                 flipTime = 0f
                 flipRoll = 0f
@@ -600,6 +640,8 @@ class FlightModel(val world: World, val type: AircraftType = AircraftType.SPORT)
                 // přistání – letadlo pokračuje po dráze (motor táhne dál), vrtulník stojí
                 flipTime = 0f
                 flipRoll = 0f
+                rollSpin.release()
+                loopSpin.release()
                 touchdownVs = verticalSpeed
                 lastLandingOnRunway = world.onRunway(x, z)
                 landings++
@@ -609,7 +651,14 @@ class FlightModel(val world: World, val type: AircraftType = AircraftType.SPORT)
                 verticalSpeed = 0f
                 return
             }
-            crash(if (world.map == MapType.MOUNTAINS && gh > world.airportHeight + 150f) CrashReason.MOUNTAIN else CrashReason.TERRAIN)
+            crash(
+                when {
+                    world.map == MapType.MOUNTAINS && gh > world.airportHeight + 150f -> CrashReason.MOUNTAIN
+                    // stěna kaňonu: kousek vedle je terén o hodně výš nebo níž
+                    world.map == MapType.CANYONS && world.steepness(x, z) > 0.9f -> CrashReason.ROCK
+                    else -> CrashReason.TERRAIN
+                }
+            )
             y = gh + 0.5f
             return
         }
@@ -624,6 +673,8 @@ class FlightModel(val world: World, val type: AircraftType = AircraftType.SPORT)
             ObstacleKind.BUILDING -> crash(CrashReason.BUILDING)
             ObstacleKind.TREE -> crash(CrashReason.TREE)
             ObstacleKind.TURBINE -> crash(CrashReason.TURBINE)
+            ObstacleKind.ROCK -> crash(CrashReason.ROCK)
+            ObstacleKind.CACTUS -> crash(CrashReason.CACTUS)
             null -> Unit
         }
     }

@@ -158,7 +158,6 @@ class WorldTest {
             meshes += AircraftMeshes.shadow(t)
             meshes += AircraftMeshes.rotors(t).map { it.mesh }
         }
-        meshes += AircraftMeshes.ball()
         for (v in 0 until Life.CAR_VARIANTS) meshes += LifeMeshes.car(v)
         for (v in 0 until Life.PERSON_VARIANTS) meshes += LifeMeshes.person(v)
         meshes += LifeMeshes.boat(true)

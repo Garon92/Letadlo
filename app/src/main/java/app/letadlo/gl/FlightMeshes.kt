@@ -7,16 +7,25 @@ import app.letadlo.game.AircraftType
 /** Jediná sada bufferů na typ stroje, společná pro hráče, provoz a stojánku. */
 internal class FlightMeshes(type: AircraftType) {
     private val body = GpuMesh(AircraftMeshes.body(type))
-    private val gear = AircraftMeshes.gear(type)?.let(::GpuMesh)
+    private val gear: GpuMesh?
+    /** Horní konec podvozkových noh. Do něj se podvozek zasouvá, aby kola neprošla křídlem. */
+    private val gearTop: Float
     val retractable: Boolean get() = gear != null
     private val rotors = AircraftMeshes.rotors(type).map { Pair(it, GpuMesh(it.mesh)) }
     private val part = FloatArray(16)
+
+    init {
+        val wheels = AircraftMeshes.gear(type)
+        gear = wheels?.let { GpuMesh(it) }
+        gearTop = wheels?.top ?: 0f
+    }
 
     fun draw(p: GlProgram, model: FloatArray, turns: Float, extension: Float) {
         p.setMatrix("uModel", model)
         body.draw()
         if (gear != null && extension > 0.01f) {
-            Matrix.scaleM(part, 0, model, 0, 1f, extension, 1f)
+            Matrix.translateM(part, 0, model, 0, 0f, gearTop * (1f - extension), 0f)
+            Matrix.scaleM(part, 0, 1f, extension, 1f)
             p.setMatrix("uModel", part)
             gear.draw()
         }

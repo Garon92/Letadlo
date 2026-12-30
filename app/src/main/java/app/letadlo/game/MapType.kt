@@ -2,6 +2,7 @@ package app.letadlo.game
 
 enum class MapType(val title: String) {
     MOUNTAINS("Hory"),
+    CANYONS("Kaňony"),
     CITY("Město"),
     COUNTRYSIDE("Krajina");
 

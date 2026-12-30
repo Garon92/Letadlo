@@ -12,6 +12,13 @@ object Shaders {
     const val MODE_GLOW = 7
     const val MODE_CLOUD = 8
 
+    // Přízemní opar města: v jaké výšce nad ulicí z něj věže vystupují a jak moc jsou na konci
+    // dohledu modré. Detailní město i vzdálená silueta (Backdrop) ho musí mít stejný, jinak by
+    // bledé bližší věže ukously tmavší siluetu za sebou a ta by visela ve vzduchu.
+    const val HAZE_FROM = 15f
+    const val HAZE_TO = 170f
+    const val HAZE_BLUE = 0.42f
+
     val WORLD_VS = """
         #version 300 es
         layout(location = 0) in vec3 aPos;
@@ -53,10 +60,13 @@ object Shaders {
         uniform vec3 uAmbSky;
         uniform vec3 uAmbGround;
         uniform vec3 uSkyColor;
+        uniform vec4 uAloft;
+        uniform float uCityHaze;
         uniform vec4 uSpot;
         uniform vec3 uSpotDir;
         uniform int uWeather;
         uniform float uAlpine;
+        uniform float uCanyon;
         uniform sampler2D uNoise;
         uniform highp sampler2DShadow uLandDepth;
         uniform highp sampler2DShadow uCraftDepth;
@@ -85,6 +95,8 @@ object Shaders {
                     uv.z -= 0.000098;
                     float vis = texture(uLandDepth, uv);
                     sun = mix(0.24 + 0.76 * vis, 1.0, smoothstep(0.68, 0.99, edge));
+                    // na hranici dosahu stíny plynule zeslábnou, místo aby skončily ostrým kruhem
+                    sun = mix(sun, 1.0, smoothstep(1200.0, 1550.0, dist));
                 }
             }
             if (uShadows.y > 0.0) {
@@ -100,6 +112,29 @@ object Shaders {
             return sun;
         }
 
+        // Pískovec s vodorovnými vrstvami, na plochách písek a prach. Vrstvy jsou jen mírně
+        // zvlněné, takže na sebe navazují přes celý kaňon.
+        vec3 sandstone(vec3 p, vec3 base, vec3 n, vec4 region, vec4 detail, vec4 fine, float dist) {
+            float h = p.y + (region.g - 0.5) * 34.0 + (detail.r - 0.5) * 9.0;
+            float thick = texture(uNoise, vec2(h * 0.0024, 0.31)).r;
+            float mid = texture(uNoise, vec2(h * 0.0061, 0.77)).r;
+            float thin = texture(uNoise, vec2(h * 0.031, 0.13)).g;
+            vec3 stone = mix(vec3(0.50, 0.19, 0.10), vec3(0.84, 0.47, 0.27), smoothstep(0.32, 0.66, thick));
+            stone = mix(stone, vec3(0.93, 0.74, 0.53), smoothstep(0.54, 0.64, mid) * 0.62);
+            stone *= 0.83 + 0.36 * mix(thin, 0.5, smoothstep(900.0, 3200.0, dist));
+            // stékající pouštní lak a svislé spáry
+            float along = abs(n.x) > abs(n.z) ? p.z : p.x;
+            float streak = texture(uNoise, vec2(along * 0.011, p.y * 0.0011)).r;
+            stone *= 0.80 + 0.36 * streak;
+            vec3 ground = base * mix(vec3(0.88, 0.90, 0.94), vec3(1.13, 1.06, 0.98), region.r * 0.6 + detail.r * 0.4);
+            // řídké trsy trávy a kamínky zblízka
+            float tuft = smoothstep(0.60, 0.80, fine.r) * (1.0 - smoothstep(250.0, 1100.0, dist));
+            ground *= 1.0 - tuft * vec3(0.15, 0.10, 0.17);
+            float slope = clamp(1.0 - n.y + (detail.g - 0.5) * 0.12, 0.0, 1.0);
+            // hliněný břeh řeky není skála
+            return mix(ground, stone, smoothstep(0.10, 0.30, slope) * mix(0.2, 1.0, smoothstep(26.0, 62.0, p.y)));
+        }
+
         // Střídání světlých luk, pastvin a kamenitých svahů v několika měřítkách.
         vec3 landscape(vec3 p, vec3 base, vec3 n, float dist) {
             vec2 uv = p.xz + p.y * vec2(0.36, 0.54);
@@ -108,7 +143,8 @@ object Shaders {
             vec4 fine = texture(uNoise, uv * 0.043);
             float meadow = region.r * 0.63 + detail.r * 0.25 + fine.r * 0.12;
             vec3 tint = mix(vec3(0.52, 0.79, 1.13), vec3(1.38, 1.14, 0.82), smoothstep(0.27, 0.72, meadow));
-            base *= tint;
+            if (uCanyon > 0.5) base = sandstone(p, base, n, region, detail, fine, dist);
+            else base *= tint;
             if (uAlpine > 0.5) base *= vec3(0.77, 0.92, 1.14);
             if (uAlpine > 0.5) {
                 float crags = (detail.g - 0.5) * 0.18 + (region.g - 0.5) * 0.15;
@@ -123,12 +159,22 @@ object Shaders {
                 if (uWeather == 3) base = mix(base, vec3(0.88, 0.93, 1.0), 0.72 * (1.0 - smoothstep(0.12, 0.58, slope)));
             }
             base *= 0.91 + 0.12 * fine.r + 0.06 * fine.a;
+            if (p.y < 5.0) {
+                // Břeh kopíruje průsečnici terénu s vodou v nule. Vlhký proužek u
+                // hladiny přechází do štěrku a písku i na prudkém svahu kaňonu.
+                float shore = p.y + (detail.g - 0.5) * 1.4 + (fine.r - 0.5) * 0.7;
+                vec3 sand = mix(vec3(0.36, 0.27, 0.19), vec3(0.85, 0.73, 0.49), smoothstep(0.3, 1.8, shore));
+                sand *= 0.80 + 0.22 * fine.r + 0.16 * fine.a;
+                float wash = (1.0 - smoothstep(0.12, 0.52, p.y)) * smoothstep(0.32, 0.64, fine.r);
+                base = mix(mix(sand, vec3(0.69, 0.86, 0.80), wash), base, smoothstep(1.7, 3.8, shore));
+            }
             vec2 outside = max(abs(p.xz) - uRunway.zw, vec2(0.0));
             float border = length(outside);
             if (border < 165.0 && abs(p.y - uRunwayY) < 1.0) {
                 float stripe = smoothstep(-0.15, 0.15, sin(0.21 * p.z)) - 0.5;
                 vec3 edge = mix(vec3(0.22, 0.41, 0.16), vec3(0.57, 0.66, 0.26), detail.r);
-                edge *= 0.91 + 0.10 * stripe + fine.r * 0.18;
+                if (uCanyon > 0.5) edge = mix(vec3(0.66, 0.46, 0.30), vec3(0.80, 0.59, 0.40), detail.r) * (0.91 + fine.r * 0.18);
+                else edge *= 0.91 + 0.10 * stripe + fine.r * 0.18;
                 if (uWeather == 3 && uAlpine > 0.5) edge = mix(edge, vec3(0.88, 0.93, 1.0), 0.77);
                 vec3 gravel = vec3(0.34, 0.33, 0.30) * (0.8 + fine.a * 0.36);
                 edge = mix(gravel, edge, smoothstep(2.4, 3.6, border + fine.r - 0.5));
@@ -154,8 +200,10 @@ object Shaders {
             col *= 0.82 + 0.23 * grain.a + 0.12 * grain.g;
             col *= 1.0 - wear * rubber * (0.14 + 0.34 * streak.g);
             float fade = 1.0 - smoothstep(500.0, 1800.0, dist);
-            float paint = step(halfW - 1.4, x) * step(x, halfW - 0.5);
-            paint = max(paint, step(x, 0.45) * step(fract(v / 50.0), 0.55) * step(120.0, depth));
+            // Šířka hrany roste se vzdáleností, aby se úzké čáry při rozjezdu netřepily.
+            float aa = clamp(dist * 0.00072, 0.025, 0.55);
+            float paint = 1.0 - smoothstep(0.45 - aa, 0.45 + aa, abs(x - halfW + 0.95));
+            paint = max(paint, (1.0 - smoothstep(0.45 - aa, 0.45 + aa, x)) * step(fract(v / 50.0), 0.55) * step(120.0, depth));
             float thr = step(depth, 62.0) * step(14.0, depth);
             paint = max(paint, thr * step(fract((u + halfW) / 3.6), 0.55) * step(x, halfW - 3.0));
             // Označení dráhy 36 / 18 otočené proti příletu z každého směru.
@@ -191,15 +239,35 @@ object Shaders {
             return uWeather == 3 ? col * 0.69 : col;
         }
 
+        // Stejný Noise.hash(bx, bz, 7) jako ve World.placeBlock. Trávník a pěšiny
+        // se objeví pod stromy v parku, na zastavěných parcelách zůstane dlažba.
+        bool isPark(vec2 block) {
+            highp uvec2 cell = uvec2(ivec2(block));
+            highp uint h = cell.x * 0x27d4eb2du ^ cell.y * 0x165667b1u ^ 7u * 0x5bd1e995u;
+            h = (h ^ (h >> 15)) * 0x2c1b3c6du;
+            h = (h ^ (h >> 12)) * 0x297a2d39u;
+            return ((h ^ (h >> 15)) >> 8) < 1174406u; // ceil(0.07 * 2^24)
+        }
+
         vec3 cityColor(vec2 p, float dist, inout vec3 emis) {
-            vec2 l = mod(p - uCity.xy, uCityGrid.x);
+            vec2 block = floor((p - uCity.xy) / uCityGrid.x);
+            vec2 l = p - uCity.xy - block * uCityGrid.x;
             float road = uCityGrid.y;
             float isRoad = max(step(l.x, road), step(l.y, road));
             vec3 asphalt = vec3(0.19, 0.22, 0.27);
             vec3 walk = vec3(0.60, 0.59, 0.56);
-            if (distance(p, uCity.xy) > uCityGrid.z) {
-                vec2 lot = floor((p - uCity.xy) / 40.0);
-                walk = mix(vec3(0.36, 0.52, 0.23), vec3(0.30, 0.46, 0.20), hash12(lot));
+            vec2 offset = abs(l - 0.5 * (uCityGrid.x + road));
+            float border = 0.5 * (uCityGrid.x - road) - max(offset.x, offset.y);
+            if (border > 0.0) {
+                vec2 center = block * uCityGrid.x + 0.5 * (uCityGrid.x + road);
+                bool suburb = length(center) > uCityGrid.z - 20.0;
+                bool park = !suburb && isPark(block);
+                if (park || suburb) {
+                    float path = park ? min(border, min(offset.x, offset.y)) : border;
+                    vec2 lot = floor((l - road - 4.0) / 40.0) + block * 3.0;
+                    vec3 grass = mix(vec3(0.21, 0.42, 0.19), vec3(0.43, 0.59, 0.25), park ? 0.30 : hash12(lot));
+                    walk = mix(walk, grass, smoothstep(1.7, 2.7, path));
+                }
             }
             float fade = 1.0 - smoothstep(300.0, 1300.0, dist);
             float lineX = step(abs(l.x - road * 0.5), 0.22) * step(fract(p.y / 12.0), 0.5) * step(road, l.y);
@@ -232,6 +300,8 @@ object Shaders {
         vec3 fieldColor(vec2 p, float dist, vec3 grass) {
             vec2 q = vec2(0.83 * p.x - 0.55 * p.y, 0.55 * p.x + 0.83 * p.y);
             vec2 size = vec2(170.0, 115.0);
+            // Posun sousedních lánů proti sobě a rozdílný směr setí.
+            q.x += floor(q.y / size.y) * 63.0;
             vec2 id = floor(q / size);
             vec2 f = fract(q / size);
             float h = hash12(id + 17.0);
@@ -243,8 +313,10 @@ object Shaders {
             else if (h < 0.86) c = vec3(0.72, 0.74, 0.30);
             else c = grass;
             float fade = 1.0 - smoothstep(250.0, 900.0, dist);
-            float rows = 0.9 + 0.1 * sin(q.x * (h > 0.42 && h < 0.58 ? 1.7 : 0.9));
-            c *= mix(1.0, rows, fade);
+            float across = fract(h * 6.0) > 0.5 ? q.x : q.y;
+            float rows = 0.9 + 0.1 * sin(across * (h > 0.42 && h < 0.58 ? 1.7 : 0.9));
+            float tracks = 1.0 - smoothstep(0.27, 0.66, abs(abs(mod(across, 23.0) - 11.5) - 1.10));
+            c *= mix(1.0, rows - 0.15 * tracks, fade);
             vec2 e = min(f, 1.0 - f) * size;
             float edge = 1.0 - step(2.0, min(e.x, e.y));
             return mix(c, vec3(0.28, 0.40, 0.19), edge * 0.7);
@@ -301,7 +373,13 @@ object Shaders {
         vec3 applyFog(vec3 c, float dist) {
             // Chladnější mezivrstva zvýrazní siluety nejbližších hřebenů.
             float haze = smoothstep(0.0, uFog.y, dist);
-            vec3 mist = mix(uSkyColor, uFogColor, haze);
+            // Co vyčnívá nad obzor, bledne do modré oblohy za sebou – bílá stěna by vypadala jako ledovec.
+            float up = clamp((vWorld.y - uCamPos.y) / max(dist, 1.0), 0.0, 1.0);
+            float rise = up / (0.18 + 0.82 * up);
+            float blue = max(uAloft.a * rise, uCityHaze * smoothstep(${HAZE_FROM}, ${HAZE_TO}, vWorld.y - uCity.w));
+            // Oblačnost na konci dohledu splyne s oblohou i při pohledu vzhůru.
+            if (uMode == ${MODE_CLOUD} && uWeather >= 2) blue = rise;
+            vec3 mist = mix(uSkyColor, mix(uFogColor, uAloft.rgb, blue), haze);
             return mix(c, mist, mix(haze, smoothstep(uFog.x, uFog.y, dist), 0.6));
         }
 
@@ -336,24 +414,38 @@ object Shaders {
                 return;
             }
             vec3 v = normalize(uCamPos - vWorld);
+            if (uMode == ${MODE_CLOUD}) {
+                // Rozptýlené světlo na spodku obláčku, teplý lem na prosvícené straně.
+                // Mraky jsou vysoko nad dosahem mapy stínů, nic není třeba vzorkovat.
+                vec3 n = normalize(vNormal);
+                float scatter = smoothstep(-0.45, 0.82, dot(n, uSunDir));
+                float rim = 1.0 - clamp(dot(n, v), 0.0, 1.0);
+                float light = 0.20 + 0.58 * scatter + rim * rim * 0.34;
+                vec3 cloud = vColor.rgb * (uAmbSky * (0.95 + 0.12 * n.y) + uLightColor * light);
+                fragColor = vec4(applyFog(cloud, dist), 1.0);
+                return;
+            }
             float sun = visibility(dist);
             if (uMode == 3) {
                 vec2 p = vWorld.xz;
-                float amp = 1.0 - smoothstep(150.0, 1400.0, dist);
-                vec3 wn = normalize(vec3(
-                    amp * (0.05 * sin(p.x * 0.09 + uTime * 1.3) + 0.035 * sin(p.y * 0.13 + p.x * 0.05 - uTime * 1.7)),
-                    1.0,
-                    amp * (0.05 * cos(p.y * 0.08 + uTime * 1.1) + 0.035 * cos(p.x * 0.11 - uTime * 1.9))));
-                vec2 ripple = texture(uNoise, p * 0.018 + vec2(0.0, uTime * 0.012)).rg - 0.5;
-                wn.xz += ripple * amp * 0.21;
-                wn = normalize(wn);
-                float fres = pow(1.0 - max(dot(wn, v), 0.0), 3.0);
-                vec3 deep = mix(vec3(0.02, 0.37, 0.46), vec3(0.008, 0.03, 0.08), uNight);
-                vec3 col = mix(deep, uSkyColor, 0.2 + 0.7 * fres);
-                float spec = pow(max(dot(reflect(-uSunDir, wn), v), 0.0), 90.0);
-                col += uLightColor * 1.65 * spec;
-                col *= 0.6 + sun * 0.4;
-                col += vec3(0.0, 0.12, 0.08) * (1.0 - uNight) * texture(uNoise, p * 0.001).r;
+                // Dvě křížící se vlnění. Rychlé drobné vlnky blízko kamery zanikají
+                // v mipmapách, takže v dálce nehází blikající odlesky.
+                vec2 waves = texture(uNoise, p * vec2(0.002, 0.004) + uTime * vec2(0.005, -0.003)).rg;
+                vec2 chop = texture(uNoise, p.yx * vec2(0.048, 0.015) + uTime * vec2(0.031, 0.01)).gr;
+                float amp = 1.0 - smoothstep(170.0, 1400.0, dist);
+                vec2 slope = 0.14 * (waves - 0.5) + 0.24 * (chop - 0.5);
+                vec3 wn = normalize(vec3(slope.x * amp, 1.0, slope.y * amp));
+                vec3 ray = reflect(-v, wn);
+                float grazing = 1.0 - clamp(dot(wn, v), 0.0, 1.0);
+                float fres = grazing * grazing * grazing;
+                vec3 lake = mix(vec3(0.01, 0.26, 0.41), vec3(0.03, 0.61, 0.60), waves.r);
+                vec3 deep = mix(lake, vec3(0.008, 0.03, 0.08), uNight);
+                vec3 sky = mix(uSkyColor, uFogColor, 1.0 - smoothstep(-0.15, 0.38, ray.y));
+                vec3 col = mix(deep, sky, 0.12 + 0.76 * fres);
+                float shine = max(dot(ray, uSunDir), 0.0);
+                float glint = pow(shine, 64.0);
+                col += uLightColor * (glint * 0.48 + glint * glint * glint * 1.36);
+                col *= 0.59 + sun * 0.41;
                 fragColor = vec4(applyFog(col, dist), 1.0);
                 return;
             }
@@ -382,6 +474,8 @@ object Shaders {
                 base = towerWindows(base, vWorld, n, dist, emis);
             } else if (uMode == 1 && vColor.a < 0.9) {
                 base = houseWindows(base, vWorld, n, dist, emis);
+            } else if (uMode == 1 && vColor.a < 0.97) {
+                base = landscape(vWorld, base, n, dist); // skalní oblouk
             }
 
             float diff = max(dot(n, uSunDir), 0.0);
@@ -389,9 +483,11 @@ object Shaders {
             vec3 ambient = mix(uAmbGround, uAmbSky, hemi);
             if (uMode <= 1 && uWeather != 3) {
                 float cloud = texture(uNoise, vWorld.xz * 0.00036 + vec2(0.13 + uTime * 0.0015, 0.32)).r;
-                sun *= 1.0 - smoothstep(0.48, 0.78, cloud) * 0.54;
+                sun *= 1.0 - smoothstep(0.48, 0.78, cloud) * (uWeather == 2 ? 0.29 : 0.54);
             }
             vec3 lit = base * (ambient * (0.78 + sun * 0.22) + uLightColor * diff * sun);
+            // Chladný svit na mírných svazích oddělí krajinu od siluet stromů a staveb.
+            if (uWeather == 2 && uMode == ${MODE_TERRAIN}) lit += uSkyColor * (0.15 + 0.18 * n.y);
             if (runway > 0.0) {
                 vec3 glint = reflect(-uSunDir, n);
                 float sheen = pow(1.0 - max(0.0, v.y), 4.0);
@@ -418,12 +514,15 @@ object Shaders {
                     lit += uLightColor * sun * (0.18 * pow(shine, 8.0) + (0.34 + metal) * pow(shine, 50.0));
                     lit += uFogColor * 0.13 * fres;
                 }
+                // Jen vlastní stroj se kreslí v souřadnicích vůči kameře. Chladný
+                // okraj křídel a kabiny zvýrazní jejich náklon i proti tmavému lesu.
+                if (uWeather == 2 && uWorldOffset != vec3(0.0)) {
+                    float edge = fres * (0.24 + 0.40 * hemi + 0.36 * diff);
+                    lit += base * 0.12 + vec3(0.16, 0.22, 0.28) * edge;
+                }
                 // V odlescích bílého laku ponechat kresbu hran i barevných pruhů.
                 vec3 bright = max(vec3(0.0), lit - 0.78);
                 lit = min(lit, vec3(0.78)) + 0.22 * bright / (0.22 + bright);
-            } else if (uMode == 8) {
-                // I pod mraky je rozptýlené světlo, spodky proto nejsou černé.
-                lit = base * (uAmbSky + uLightColor * (0.26 + 0.62 * diff));
             }
             if (uSpot.w > 0.0) {
                 // přistávací světlo letadla
@@ -434,6 +533,120 @@ object Shaders {
                 lit += base * vec3(1.0, 0.95, 0.85) * cone * att * uSpot.w;
             }
             fragColor = vec4(applyFog(lit + emis * uNight, dist), 1.0);
+        }
+    """.trimIndent()
+
+    // Měkké částice (kouř, oheň, stopy, jiskry) – viz SoftBatch. Souřadnice jsou vůči kameře.
+    val SOFT_VS = """
+        #version 300 es
+        layout(location = 0) in vec3 aPos;
+        layout(location = 1) in vec3 aShape;
+        layout(location = 2) in vec4 aColor;
+        uniform mat4 uViewProj;
+        uniform vec3 uSunDir;
+        out vec3 vPos;
+        out vec3 vSun;
+        out vec2 vUv;
+        flat out float vKind;
+        flat out float vSeed;
+        out vec4 vColor;
+        void main() {
+            vPos = aPos;
+            vUv = aShape.xy;
+            vKind = floor(aShape.z);
+            vSeed = fract(aShape.z);
+            vColor = aColor;
+            // slunce v osách čtverce: doprava, nahoru, ke kameře
+            vec3 back = -normalize(aPos);
+            vec3 right = normalize(vec3(back.z, 0.0, -back.x) + vec3(1e-5, 0.0, 0.0));
+            vSun = vec3(dot(uSunDir, right), dot(uSunDir, cross(back, right)), dot(uSunDir, back));
+            gl_Position = uViewProj * vec4(aPos, 1.0);
+        }
+    """.trimIndent()
+
+    val SOFT_FS = """
+        #version 300 es
+        precision highp float;
+        in vec3 vPos;
+        in vec3 vSun;
+        in vec2 vUv;
+        flat in float vKind;
+        flat in float vSeed;
+        in vec4 vColor;
+        uniform sampler2D uNoise;
+        uniform vec3 uFogColor;
+        uniform vec3 uSkyColor;
+        uniform vec4 uAloft;
+        uniform vec2 uFog;
+        uniform vec3 uLightColor;
+        uniform vec3 uAmbSky;
+        uniform float uTime;
+        uniform float uNear;
+        out vec4 fragColor;
+
+        // 0 sotva doutná … 1 bílý žár
+        vec3 glowing(float h) {
+            vec3 c = mix(vec3(0.38, 0.05, 0.01), vec3(1.0, 0.30, 0.04), smoothstep(0.05, 0.40, h));
+            c = mix(c, vec3(1.0, 0.70, 0.18), smoothstep(0.34, 0.66, h));
+            return mix(c, vec3(1.0, 0.96, 0.74), smoothstep(0.62, 0.98, h));
+        }
+
+        // Výstup má průhlednost už přinásobenou: kouř obraz zakrývá, záře se jen přičítá.
+        void main() {
+            float dist = length(vPos);
+            float haze = smoothstep(0.0, uFog.y, dist);
+            float fog = mix(haze, smoothstep(uFog.x, uFog.y, dist), 0.6);
+            float r2 = dot(vUv, vUv);
+            // stopa vedoucí těsně kolem kamery se rozplyne dřív, než ji rovně uřízne přední rovina obrazu
+            float strength = vColor.a * smoothstep(uNear, uNear + 9.0, 1.0 / gl_FragCoord.w);
+            if (vKind > 3.5) {
+                float a = max(0.0, 1.0 - r2);
+                a *= a * strength * (1.0 - fog);
+                if (a < 0.003) discard;
+                fragColor = vec4(vColor.rgb * a, 0.0);
+                return;
+            }
+            if (vKind > 2.5) {
+                float a = (1.0 - vUv.x * vUv.x) * strength * (1.0 - fog);
+                fragColor = vec4(vColor.rgb * a * 1.2, a * 0.25);
+                return;
+            }
+            vec3 col;
+            float a;
+            if (vKind > 1.5) {
+                vec4 n = texture(uNoise, vec2(vUv.y * 0.012, vUv.x * 0.10 + 0.3));
+                float body = 1.0 - vUv.x * vUv.x - (n.r - 0.40) * 1.3;
+                a = smoothstep(0.0, 0.8, body) * strength;
+                col = vColor.rgb * (uAmbSky + uLightColor * (0.44 + 0.24 * vSun.y + 0.5 * (n.g - 0.5)));
+            } else {
+                if (r2 > 1.0) discard;
+                vec2 q = vUv * 0.17 + vec2(vSeed * 7.31, vSeed * 3.77);
+                if (vKind > 0.5) q.y -= uTime * 0.10;
+                vec4 n = texture(uNoise, q);
+                float fine = texture(uNoise, q * 2.9 + 0.37).r;
+                float body = n.r * 0.68 + fine * 0.32;
+                a = smoothstep(0.0, 0.62, 1.0 - r2 - (body - 0.34) * 1.5) * strength;
+                if (a < 0.004) discard;
+                // zaoblený povrch s hrbolky podle šumu
+                vec3 nrm = normalize(vec3(vUv * 0.9 + (vec2(n.g, n.b) - 0.5) * 0.8, 0.25 + sqrt(1.0 - r2)));
+                float lit = clamp(0.5 + 0.5 * dot(nrm, vSun), 0.0, 1.0);
+                vec3 light = uAmbSky * (0.80 + 0.25 * vUv.y) + uLightColor * lit * lit * 1.05;
+                if (vKind > 0.5) {
+                    float h = vColor.r * (1.42 - 0.62 * r2) - (body - 0.34) * 1.5 * (1.0 - 0.45 * vColor.r);
+                    vec3 soot = vec3(vColor.g) * vec3(1.06, 1.0, 0.95) * light;
+                    float hot = smoothstep(0.02, 0.26, h);
+                    col = mix(soot, glowing(clamp(h, 0.0, 1.0)) * 1.15, hot);
+                    fog *= 1.0 - 0.5 * hot;
+                    // čistý plamen (b = 1) na okrajích mizí, místo aby přešel v saze
+                    a *= mix(1.0, hot, vColor.b);
+                } else {
+                    col = vColor.rgb * light;
+                }
+            }
+            float up = max(vPos.y / max(dist, 1.0), 0.0);
+            vec3 mist = mix(uFogColor, uAloft.rgb, uAloft.a * up / (0.18 + 0.82 * up));
+            col = mix(col, mix(uSkyColor, mist, haze), fog);
+            fragColor = vec4(col * a, a);
         }
     """.trimIndent()
 
@@ -471,51 +684,80 @@ object Shaders {
         uniform sampler2D uNoise;
         uniform float uTime;
         uniform int uWeather;
+        uniform float uAlpine;
+        uniform vec3 uCamPos;
 
         // Vysoká oblačnost vrstvená nad skutečnými prostorovými mraky.
-        vec3 clouds(vec3 col, vec3 ray, float s, float h) {
+        vec3 clouds(vec3 col, vec3 ray, float s, float h, float altitude) {
             if (h < 0.014 || uWeather == 2) return col;
             bool rain = uWeather == 3;
             float warm = uWeather == 1 ? 1.0 : 0.0;
-            vec2 uv = ray.xz * (0.13 / (0.10 + h)) + vec2(0.06 + uTime * 0.0016, -0.003);
+            // Vůči zemi pluje pomalu po větru. Při stoupání nebo letu se pod ní mění výhled.
+            vec2 uv = ray.xz * ((0.13 - 0.045 * altitude) / (0.10 + h));
+            uv += uCamPos.xz * 0.000018 + vec2(0.06 + uTime * 0.00037, -0.003);
             vec4 puff = texture(uNoise, uv);
-            vec4 edge = texture(uNoise, uv * 3.73);
-            float mass = 0.76 * puff.r + 0.16 * edge.r + 0.08 * edge.g;
-            float cover = smoothstep(0.50, 0.56, mass);
+            vec4 edge = texture(uNoise, mat2(2.84, 2.26, -2.26, 2.84) * uv);
+            float mass = 0.73 * puff.r + 0.19 * edge.r + 0.08 * edge.g;
+            float cover = smoothstep(0.49, 0.56, mass);
             float side = texture(uNoise, uv + 0.014 * uSunDir.xz).r - puff.r;
-            float light = clamp(0.64 - side * 4.5 - (mass - 0.6) * 2.8, 0.0, 1.0);
-            light = 0.68 * light + 0.32 * floor(light * 4.0) * 0.25;
-            vec3 cool = mix(vec3(0.49, 0.69, 0.92), vec3(0.54, 0.30, 0.50), warm);
-            vec3 cream = mix(vec3(1.0, 1.0, 0.98), vec3(1.0, 0.67, 0.39), warm);
-            vec3 tint = mix(cool, cream, light);
-            tint += uSunColor * (0.54 * pow(s, 22.0) + 0.13 * (1.0 - smoothstep(0.53, 0.62, mass)));
             if (rain) {
-                cover = 0.94;
-                tint = mix(uZenith, uFogColor, clamp(1.3 - 1.7 * mass - side * 2.0, 0.0, 1.0));
+                vec3 tint = mix(uZenith, uFogColor, clamp(1.3 - 1.7 * mass - side * 2.0, 0.0, 1.0));
+                return mix(col, tint, 0.94 * smoothstep(0.014, 0.16, h));
             }
+            float light = smoothstep(-0.33, 0.75, 0.32 - side * 3.8 - (mass - 0.6) * 2.6);
+            vec3 cool = mix(vec3(0.44, 0.65, 0.90), vec3(0.48, 0.28, 0.53), warm);
+            vec3 cream = mix(vec3(1.0, 0.99, 0.95), vec3(1.0, 0.68, 0.43), warm);
+            vec3 tint = mix(cool, cream, light);
+            tint += uSunColor * (0.54 * pow(s, 22.0) + 0.15 * (1.0 - smoothstep(0.53, 0.62, mass)));
             float opacity = cover * smoothstep(0.014, 0.16, h);
-            opacity *= rain ? 1.0 : uClarity * (0.88 - 0.64 * smoothstep(0.98, 1.0, s));
+            opacity *= uClarity * (0.92 - 0.65 * smoothstep(0.98, 1.0, s));
             return mix(col, tint, opacity);
+        }
+
+        // Polární záře v horách. Směr po obzoru používáme jako souřadnice na kružnici,
+        // takže závěs nemá šev a při naklopení kamery zůstává na místě.
+        vec3 aurora(vec3 dir, float h) {
+            if (uAlpine < 0.5 || h < 0.05 || h > 0.82) return vec3(0.0);
+            vec2 az = normalize(dir.xz);
+            vec2 drift = uTime * vec2(0.0025, -0.0016);
+            vec2 arc = texture(uNoise, az * 0.29 + drift).rg - 0.5;
+            vec2 ray = texture(uNoise, az * 1.7 - drift * 1.2).rg;
+            float y = h - 0.22 - arc.x * 0.45 - arc.y * 0.14;
+            float foot = smoothstep(-0.04, 0.028, y);
+            float veil = foot * (1.0 - smoothstep(0.0, 0.29, y));
+            vec3 color = mix(vec3(0.024, 0.48, 0.31), vec3(0.22, 0.06, 0.46), smoothstep(0.025, 0.18, y));
+            float beams = 0.25 + 0.60 * ray.x + 0.40 * ray.y;
+            return color * veil * beams * smoothstep(0.05, 0.21, h);
         }
 
         void main() {
             vec3 dir = normalize(vRay);
             float h = clamp(dir.y, 0.0, 1.0);
             float elevation = h / (0.18 + 0.82 * h);
+            float altitude = smoothstep(450.0, 5000.0, uCamPos.y);
             vec3 col = mix(uFogColor, uZenith, elevation);
             float s = max(dot(dir, uSunDir), 0.0);
             if (uNight > 0.9) {
-                float star = step(0.9975, hash13(floor(dir * 600.0)));
-                col += vec3(0.85, 0.88, 1.0) * star * smoothstep(0.02, 0.2, h) * (0.5 + 0.5 * hash13(floor(dir * 600.0) + 7.0)) * uClarity;
-                col += uClarity * (uSunColor * smoothstep(0.99940, 0.99952, s) + vec3(0.17, 0.25, 0.42) * pow(s, 70.0));
+                vec3 cell = dir * 180.0;
+                vec3 d = fract(cell) - 0.5;
+                float star = smoothstep(0.974, 1.0, hash13(floor(cell))) * max(0.0, 1.0 - 4.0 * dot(d, d));
+                col += uClarity * (aurora(dir, h) + vec3(0.86, 0.94, 1.0) * star * star * smoothstep(0.02, 0.2, h));
+                col += uClarity * vec3(0.15, 0.22, 0.38) * pow(s, 70.0);
+                if (s > 0.9993) {
+                    // Jemně stínovaný povrch měsíce, bez hvězd prosvítajících kotoučem.
+                    vec2 craters = textureLod(uNoise, dir.xy * 5.3, 0.0).rg;
+                    float moon = 0.88 + 0.20 * craters.x + 0.08 * craters.y - (1.0 - s) * 240.0;
+                    col = mix(col, uSunColor * moon, uClarity * smoothstep(0.99940, 0.99952, s));
+                }
             } else if (uClarity > 0.0) {
                 float sunset = (uHalo - 1.0) * 0.4;
-                col += uClarity * (vec3(0.0, 0.10, 0.08) * (1.0 - sunset) + vec3(0.27, 0.0, 0.0) * sunset)
+                col *= 1.0 - altitude * elevation * uClarity * 0.23;
+                col += uClarity * (vec3(0.0, 0.10, 0.10) * (1.0 - sunset) + vec3(0.27, 0.0, 0.0) * sunset)
                      * elevation * (1.0 - elevation) * 4.0;
                 col += uClarity * uSunColor * (pow(s, 200.0) * 0.42 + pow(s, 9.0) * 0.21 * uHalo);
                 col += uClarity * uSunColor * smoothstep(0.9988, 0.9990, s) * 2.1;
             }
-            col = clouds(col, dir, s, h);
+            col = clouds(col, dir, s, h, altitude);
             col = mix(uFogColor, col, smoothstep(0.0, 0.038, h));
             fragColor = vec4(col, 1.0);
         }

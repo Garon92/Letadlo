@@ -28,6 +28,9 @@ object MapRaster {
             val row = ((z - cz * World.CHUNK) / World.CELL + 0.5f).toInt().coerceIn(0, World.CELLS)
             var lastX = Int.MIN_VALUE
             var chunk: ChunkContent? = null
+            val vz = floor(z / World.VILLAGE_CELL).toInt()
+            var lastVillageX = Int.MIN_VALUE
+            var village: World.Village? = null
             for (i in 0 until size) {
                 val x = x0 + i * step
                 val cx = World.chunkOf(x)
@@ -49,7 +52,15 @@ object MapRaster {
                     h < World.SEA_LEVEL -> WATER
                     world.hasCity && abs(h - World.CITY_HEIGHT) < 0.6f &&
                         world.distToCity(x, z) < World.CITY_ROAD_RADIUS + 40f -> city(x, z, step, px[p])
-                    else -> terrain(c, idx, world.inVillage(x, z, 0f))
+                    else -> {
+                        // Jedno hledání v cache pro celý úsek řádku, i když je bez vesnic.
+                        val vx = floor(x / World.VILLAGE_CELL).toInt()
+                        if (vx != lastVillageX) {
+                            village = world.villageInCell(vx, vz)
+                            lastVillageX = vx
+                        }
+                        terrain(c, idx, village?.contains(x, z, 0f) == true)
+                    }
                 }
             }
         }

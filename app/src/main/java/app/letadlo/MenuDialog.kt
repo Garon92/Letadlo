@@ -87,12 +87,14 @@ internal class MenuDialog(private val activity: Activity) : Dialog(activity, and
     }
 
     fun help() {
+        heading("Kam poletíš?")
+        line("Volný let začíná rovnou ve vzduchu, bez úkolů a bodů. Klepnutím doprostřed obrazovky skryješ přístroje a dalším je vrátíš. Tlačítkem Vzlétnout začneš na letišti s úkolem pro vybraný stroj.")
         heading("Ovládání telefonu")
         line("Při odpočtu drž telefon na šířku v klidu. Novou polohu pro rovný let nastavíš dvojím klepnutím na obrazovku.")
         line("Zatáčej jako volantem. " + pitchHelp(Records.invertPitch(context)))
         line("Za plnou výchylkou začne výkrut nebo looping. Tečka na umělém horizontu zoranžoví.")
         heading("Během letu")
-        line("Šipka vede k cíli. Klepnutím na mapu změníš přiblížení.")
+        line("Šipka vede k cíli. Ve volném letu značka dráhy na okraji mapy ukazuje směr k letišti. Klepnutím na mapu změníš přiblížení.")
         line("Tažením přes scénu si stroj zvenku prohlédneš ze všech stran. Po puštění se kamera sama vrátí. Vpravo dole přepneš pohled a počasí. Podržením tlačítka pohledu zapneš filmový průlet.")
         line("Pauzu otevřeš nahoře u mapy nebo tlačítkem Zpět. V pauze můžeš upravit citlivost nebo zvolit Volnou kameru. V ní tažením změníš úhel, dvěma prsty přiblížení a klepnutím se vrátíš do pauzy.")
         heading("Úkoly")

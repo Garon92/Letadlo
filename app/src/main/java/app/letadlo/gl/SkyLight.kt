@@ -14,9 +14,14 @@ internal class SkyLight(
 
 internal fun skyPresets(map: MapType): Array<SkyLight> = arrayOf(
     SkyLight(
-        fog = if (map == MapType.MOUNTAINS) floatArrayOf(0.74f, 0.87f, 0.96f) else floatArrayOf(0.82f, 0.90f, 0.96f),
+        fog = when (map) {
+            MapType.MOUNTAINS -> floatArrayOf(0.74f, 0.87f, 0.96f)
+            MapType.CANYONS -> floatArrayOf(0.79f, 0.86f, 0.93f)
+            else -> floatArrayOf(0.82f, 0.90f, 0.96f)
+        },
         dir = norm(-0.75f, 0.60f, 0.32f), light = floatArrayOf(0.98f, 0.86f, 0.68f),
-        ambSky = floatArrayOf(0.42f, 0.55f, 0.72f), ambGround = floatArrayOf(0.30f, 0.31f, 0.35f),
+        ambSky = floatArrayOf(0.42f, 0.55f, 0.72f),
+        ambGround = if (map == MapType.CANYONS) floatArrayOf(0.43f, 0.32f, 0.26f) else floatArrayOf(0.30f, 0.31f, 0.35f),
         skyColor = floatArrayOf(0.36f, 0.72f, 0.95f), zenith = floatArrayOf(0.05f, 0.31f, 0.73f),
         sunColor = floatArrayOf(1f, 0.92f, 0.75f), halo = 1f, nightK = 0f,
     ),
@@ -28,11 +33,11 @@ internal fun skyPresets(map: MapType): Array<SkyLight> = arrayOf(
         skyColor = floatArrayOf(0.72f, 0.49f, 0.60f), zenith = floatArrayOf(0.12f, 0.16f, 0.46f),
         sunColor = floatArrayOf(1f, 0.65f, 0.24f), halo = 3.5f, nightK = 0.6f,
     ),
-    // noc: o kus světlejší měsíční světlo a obzor, ať je terén vidět a dá se v ní létat
+    // Měsíční svit a rozptýlené světlo ve stínu. Obzor a obloha zůstávají tmavé.
     SkyLight(
         fog = floatArrayOf(0.13f, 0.23f, 0.42f),
-        dir = norm(0.32f, 0.25f, -0.91f), light = floatArrayOf(0.28f, 0.38f, 0.64f),
-        ambSky = floatArrayOf(0.14f, 0.18f, 0.31f), ambGround = floatArrayOf(0.07f, 0.085f, 0.15f),
+        dir = norm(0.32f, 0.25f, -0.91f), light = floatArrayOf(0.33f, 0.45f, 0.70f),
+        ambSky = floatArrayOf(0.21f, 0.27f, 0.39f), ambGround = floatArrayOf(0.13f, 0.16f, 0.24f),
         skyColor = floatArrayOf(0.06f, 0.13f, 0.29f), zenith = floatArrayOf(0.01f, 0.02f, 0.09f),
         sunColor = floatArrayOf(0.92f, 0.94f, 1f), halo = 1f, nightK = 1f,
     ),
