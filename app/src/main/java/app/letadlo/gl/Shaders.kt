@@ -494,8 +494,8 @@ object Shaders {
                 return;
             }
             if (uMode == 6) {
-                // spálená zem – tmavá skvrna s měkkým okrajem
-                fragColor = vec4(applyFog(vColor.rgb * (1.0 - 0.6 * uNight), dist), vColor.a);
+                // Průsvitná kresba trosek, stop a roztočených vrtulí.
+                fragColor = vec4(applyFog(vColor.rgb * (1.0 - 0.6 * uNight), dist), vColor.a * uTint.a);
                 return;
             }
             if (uMode == 1 && vColor.a < 0.2) {

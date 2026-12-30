@@ -602,9 +602,9 @@ class GameRenderer(
         backdrop = Backdrop(world.map)
         fleet.clear()
         for (type in AirTraffic.TYPES + world.parkedAircraft.map { it.type } + aircraft) {
-            fleet.getOrPut(type) { FlightMeshes(type) }
+            fleet.getOrPut(type) { FlightMeshes(type, animateRotors = type == aircraft && !flight.floats) }
         }
-        player = if (flight.floats) FlightMeshes(aircraft, floats = true) else fleet.getValue(aircraft)
+        player = if (flight.floats) FlightMeshes(aircraft, floats = true, animateRotors = true) else fleet.getValue(aircraft)
         shadows = SunShadows(chase.distance * CRAFT_SHADOW)
         SurfaceNoise.upload()
         cockpitMesh = GpuMesh(cabin.panel())
@@ -2169,6 +2169,10 @@ class GameRenderer(
     /** Přiblížený filmový záběr ukazuje dálku zblízka – detail i stromy dál. */
     private val zoomK: Float get() = (52f / fov).coerceIn(1f, 4f)
 
+    // Při roztáčení vrtulníku ještě rozeznáváme jednotlivé listy.
+    private var rotorBlur = 0f
+    private val blurRotors get() = rotorBlur > 0f
+
     private fun renderShadows() {
         val f = flight
         shadows.render(screenWidth, screenHeight, sky.dir, camX, camY, camZ, chunks.version,
@@ -2184,7 +2188,7 @@ class GameRenderer(
             },
             drawCraft = { p ->
                 bodyModel(model, droneLean(), f.x, f.y, f.z)
-                player.draw(p, model, f.propeller, gearExtension, wingPose, f.airBrake)
+                player.draw(p, model, f.propeller, gearExtension, wingPose, f.airBrake, blurRotors)
             })
     }
 
@@ -2218,6 +2222,12 @@ class GameRenderer(
     }
 
     private fun render() {
+        rotorBlur = when {
+            !player.canBlur -> 0f
+            aircraft.helicopter -> World.smoothstep(.32f, .75f, flight.rotorSpin)
+            aircraft.drone -> World.smoothstep(.12f, .38f, flight.rotorSpin)
+            else -> 1f
+        }
         renderShadows()
         Matrix.multiplyMM(viewProj, 0, proj, 0, view, 0)
         val reflection = renderCoast()
@@ -2313,7 +2323,8 @@ class GameRenderer(
         val f = flight
         val crashed = f.phase == FlightPhase.CRASHED
         val inCockpit = cockpit && !crashed
-        if (!inCockpit && (!crashed || crashTime < 0.12f)) {
+        val showBody = !inCockpit && (!crashed || crashTime < 0.12f)
+        if (showBody) {
             // vlastní letadlo v souřadnicích kolem kamery (malá čísla) – daleko od letiště
             // by se jinak kvůli přesnosti čísel třáslo
             bodyModel(model, droneLean(), camX, camY, camZ)
@@ -2322,7 +2333,7 @@ class GameRenderer(
             p.set("uSpot", 0f, 0f, 0f, 0f)
             p.set("uWorldOffset", camX, camY, camZ)
             p.set("uCraftOrigin", f.x - camX, f.y - camY, f.z - camZ)
-            player.draw(p, model, f.propeller, gearExtension, wingPose, f.airBrake)
+            player.draw(p, model, f.propeller, gearExtension, wingPose, f.airBrake, blurRotors)
             p.set("uWorldOffset", 0f, 0f, 0f)
             p.set("uCraftOrigin", f.x, f.y, f.z)
             p.setMatrix("uViewProj", viewProj)
@@ -2357,8 +2368,17 @@ class GameRenderer(
         GLES30.glEnable(GLES30.GL_BLEND)
         GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
 
-        // ohořelá zem po výbuších
+        // Průsvitné listy až po obloze. Model je stále ve stejné soustavě jako trup.
         p.set("uMode", Shaders.MODE_DECAL)
+        if (showBody && blurRotors) {
+            p.setMatrix("uViewProj", skyVP)
+            p.set("uCamPos", 0f, 0f, 0f)
+            player.drawBlur(p, model, f.propeller, rotorBlur)
+            p.set("uCamPos", camX, camY, camZ)
+            p.setMatrix("uViewProj", viewProj)
+        }
+
+        // ohořelá zem po výbuších
         p.setMatrix("uModel", identity)
         GLES30.glEnable(GLES30.GL_POLYGON_OFFSET_FILL)
         GLES30.glPolygonOffset(-2f, -4f)
@@ -2639,8 +2659,19 @@ class GameRenderer(
         // zevnitř trupu nejsou vidět jeho vnitřní stěny, jen křídla a příď zvenku
         GLES30.glEnable(GLES30.GL_CULL_FACE)
         p.set("uShadows", 0f, 0f)
-        player.draw(p, model, f.propeller, gearExtension, wingPose)
+        player.draw(p, model, f.propeller, gearExtension, wingPose, blur = blurRotors)
         GLES30.glDisable(GLES30.GL_CULL_FACE)
+        if (blurRotors) {
+            GLES30.glDepthMask(false)
+            GLES30.glEnable(GLES30.GL_BLEND)
+            GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
+            p.set("uMode", Shaders.MODE_DECAL)
+            p.set("uTint", 1f, 1f, 1f, 1f)
+            player.drawBlur(p, model, f.propeller, rotorBlur)
+            p.set("uMode", Shaders.MODE_PLANE)
+            GLES30.glDisable(GLES30.GL_BLEND)
+            GLES30.glDepthMask(true)
+        }
         p.setMatrix("uModel", identity)
         // Palubní deska je před nosem letadla i v kabinách s odlišným měřítkem.
         GLES30.glDepthRangef(0f, 0.75f)

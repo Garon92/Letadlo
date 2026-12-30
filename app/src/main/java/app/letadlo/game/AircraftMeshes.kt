@@ -5,14 +5,19 @@ import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
 
+internal class PropellerMesh(val mesh: MeshData, val hubStart: Int)
+
 /** Otáčející se díl (vrtule, rotor) – síť je postavená s osou otáčení Z. */
-class RotorSpec(
-    val mesh: MeshData,
+class RotorSpec internal constructor(
+    blade: PropellerMesh,
     val x: Float, val y: Float, val z: Float,
     /** 'z' = vrtule (osa podél trupu), 'y' = hlavní rotor, 'x' = ocasní rotor. */
     val axis: Char,
     val speed: Float,
-)
+) {
+    val mesh = blade.mesh
+    internal val hubStart = blade.hubStart
+}
 
 /**
  * Nízkopolygonové modely všech letadel. Nos míří do -Z, Y nahoru, X doprava,
@@ -177,7 +182,7 @@ object AircraftMeshes {
 
     // ------------------------------------------------------------------ pomocné tvary
 
-    private fun propeller(radius: Float, blades: Int, chord: Float, c: FloatArray): MeshData {
+    private fun propeller(radius: Float, blades: Int, chord: Float, c: FloatArray): PropellerMesh {
         val mb = MeshBuilder(384)
         val hub = minOf(radius * .15f, chord * .72f)
         val depth = .10f * chord
@@ -204,12 +209,13 @@ object AircraftMeshes {
             blade(.34f, .88f, .53f, .4f, 0f, .23f, c)
             blade(.88f, 1f, .4f, .23f, .23f, .44f, if (radius < .2f) WHITE else GOLD)
         }
+        val hubStart = mb.indexCount
         mb.loftZ(arrayOf(
             floatArrayOf(-hub, .55f * hub, .55f * hub, 0f),
             floatArrayOf(-depth, hub, hub, 0f),
             floatArrayOf(hub * .68f, .7f * hub, .7f * hub, 0f),
         ), 10) { seg, _ -> if (seg == 0) METAL else DARK }
-        return mb.build()
+        return PropellerMesh(mb.build(), hubStart)
     }
 
     private fun disc(mb: MeshBuilder, cx: Float, cy: Float, z: Float, r: Float, cr: Float, cg: Float, cb: Float, a: Float) {

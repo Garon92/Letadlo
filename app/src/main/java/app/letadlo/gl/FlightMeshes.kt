@@ -6,9 +6,11 @@ import app.letadlo.game.AircraftType
 import app.letadlo.game.AirlinerPanels
 import app.letadlo.game.AirlinerPose
 import app.letadlo.game.FighterBrake
+import app.letadlo.game.RotorBlur
+import app.letadlo.game.RotorSpec
 
 /** Sada bufferů pro danou variantu stroje. Provoz a stojánka sdílejí běžnou variantu. */
-internal class FlightMeshes(type: AircraftType, floats: Boolean = false) {
+internal class FlightMeshes(type: AircraftType, floats: Boolean = false, animateRotors: Boolean = false) {
     private val panels = if (type == AircraftType.AIRLINER) AirlinerPanels() else null
     private val shield = if (type == AircraftType.FIGHTER) FighterBrake() else null
     private val body = GpuMesh(if (panels != null) AircraftMeshes.airliner(panels) else AircraftMeshes.body(type, floats))
@@ -17,7 +19,12 @@ internal class FlightMeshes(type: AircraftType, floats: Boolean = false) {
     /** Horní konec podvozkových noh. Do něj se podvozek zasouvá, aby kola neprošla křídlem. */
     private val gearTop: Float
     val retractable: Boolean get() = gear != null
-    private val rotors = AircraftMeshes.rotors(type).map { Pair(it, GpuMesh(it.mesh)) }
+    private class Rotor(val spec: RotorSpec, val solid: GpuMesh, val blur: GpuMesh?)
+    private val rotors = AircraftMeshes.rotors(type).mapIndexed { i, spec ->
+        val blur = if (animateRotors) RotorBlur.mesh(type, i) else null
+        Rotor(spec, GpuMesh(spec.mesh), blur?.let { GpuMesh(it) })
+    }
+    val canBlur = rotors.any { it.blur != null }
     private val part = FloatArray(16)
 
     init {
@@ -28,7 +35,7 @@ internal class FlightMeshes(type: AircraftType, floats: Boolean = false) {
 
     fun draw(
         p: GlProgram, model: FloatArray, turns: Float, extension: Float,
-        pose: AirlinerPose? = null, airBrake: Float = 0f,
+        pose: AirlinerPose? = null, airBrake: Float = 0f, blur: Boolean = false,
     ) {
         p.setMatrix("uModel", model)
         if (panels == null || pose == null || (pose.flaps == 0f && pose.spoilers == 0f)) {
@@ -50,15 +57,37 @@ internal class FlightMeshes(type: AircraftType, floats: Boolean = false) {
             p.setMatrix("uModel", part)
             gear.draw()
         }
-        for ((spec, mesh) in rotors) {
-            Matrix.translateM(part, 0, model, 0, spec.x, spec.y, spec.z)
-            when (spec.axis) {
-                'y' -> Matrix.rotateM(part, 0, -90f, 1f, 0f, 0f)
-                'x' -> Matrix.rotateM(part, 0, 90f, 0f, 1f, 0f)
+        for (i in rotors.indices) {
+            val r = rotors[i]
+            placeRotor(p, model, turns, r.spec)
+            if (blur && r.blur != null) {
+                r.solid.draw(r.spec.hubStart, r.solid.indexCount - r.spec.hubStart)
+            } else r.solid.draw()
+        }
+    }
+
+    fun drawBlur(p: GlProgram, model: FloatArray, turns: Float, amount: Float) {
+        for (i in rotors.indices) {
+            val r = rotors[i]
+            val mesh = r.blur ?: continue
+            placeRotor(p, model, turns, r.spec)
+            if (amount < 1f) {
+                p.set("uTint", 1f, 1f, 1f, 1f - amount)
+                r.solid.draw(0, r.spec.hubStart)
+                p.set("uTint", 1f, 1f, 1f, amount)
             }
-            Matrix.rotateM(part, 0, (turns * 360f * spec.speed) % 360f, 0f, 0f, 1f)
-            p.setMatrix("uModel", part)
             mesh.draw()
         }
+        if (amount < 1f) p.set("uTint", 1f, 1f, 1f, 1f)
+    }
+
+    private fun placeRotor(p: GlProgram, model: FloatArray, turns: Float, spec: RotorSpec) {
+        Matrix.translateM(part, 0, model, 0, spec.x, spec.y, spec.z)
+        when (spec.axis) {
+            'y' -> Matrix.rotateM(part, 0, -90f, 1f, 0f, 0f)
+            'x' -> Matrix.rotateM(part, 0, 90f, 0f, 1f, 0f)
+        }
+        Matrix.rotateM(part, 0, (turns * 360f * spec.speed) % 360f, 0f, 0f, 1f)
+        p.setMatrix("uModel", part)
     }
 }
