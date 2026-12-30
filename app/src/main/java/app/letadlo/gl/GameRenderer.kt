@@ -40,9 +40,11 @@ import app.letadlo.game.MeshBuilder
 import app.letadlo.game.Orbit
 import app.letadlo.game.ObstacleKind
 import app.letadlo.game.Rot
+import app.letadlo.game.RescueCamera
 import app.letadlo.game.RiverBridge
 import app.letadlo.game.SoftBatch
 import app.letadlo.game.SoftEffects
+import app.letadlo.game.WinchPose
 import app.letadlo.game.World
 import app.letadlo.game.startFreeFlight
 import javax.microedition.khronos.egl.EGLConfig
@@ -232,6 +234,7 @@ class GameRenderer(
     private var curFogStart = 0f
     private var curFogEnd = 0f
     val chase = ChaseCamera(aircraft)
+    private val rescueCam = if (aircraft.helicopter && !freeFlight) RescueCamera() else null
     private val eye = AircraftMeshes.eye(aircraft)
     private val camScale = when (aircraft) {
         AircraftType.SPORT -> 1f
@@ -438,6 +441,7 @@ class GameRenderer(
     fun restart() {
         if (freeFlight) flight.startFreeFlight(alternate) else flight.reset()
         chase.reset()
+        rescueCam?.reset()
         gearExtension = if (freeFlight) 0f else 1f
         mapTimer = 1f
         hudTimer = 1f
@@ -731,6 +735,7 @@ class GameRenderer(
         refreshCaches()
         Matrix.multiplyMM(cullVP, 0, proj, 0, view, 0)
         extractFrustum(cullVP)
+        missions.winchGoal?.let { winchPose.update(it, flight, missions.winch) }
         buildBatch()
         buildSoft()
         buildWinch()
@@ -898,6 +903,7 @@ class GameRenderer(
             // po přepnutí pohledu kamera skočí rovnou na místo (nepřelétá přes půl mapy)
             lastVm = vm
             chase.reset()
+            rescueCam?.reset()
             camInit = false
             flyInit = false
             bombLookInit = false
@@ -958,9 +964,9 @@ class GameRenderer(
         val hx = sin(course)
         val hz = -cos(course)
         val s = camScale
-        val tx: Float
-        val ty: Float
-        val tz: Float
+        var tx: Float
+        var ty: Float
+        var tz: Float
         var lx: Float
         var ly: Float
         var lz: Float
@@ -1001,7 +1007,9 @@ class GameRenderer(
             // Při nízkém průletu nech v záběru vodu přímo pod křídly.
             val skim = if (aircraft.vertical) 0f else
                 (1f - World.smoothstep(3f, 18f, f.y - f.gearHeight)) * (1f - aeroCam) * (1f - chase.focus)
-            val back = chase.distance * (1.85f / aspect).coerceIn(1f, 1.3f) * (1f + skim * 0.38f)
+            // Při zvednutí nosu má vrtulník dlouhý ocas těsně pod kamerou.
+            val flare = if (aircraft.helicopter) World.smoothstep(-0.04f, 0.12f, f.pitch) * (1f - chase.focus) else 0f
+            val back = chase.distance * (1.85f / aspect).coerceIn(1f, 1.3f) * (1f + skim * 0.38f + flare * 0.22f)
             // Nad mraky sklonit pohled k zemi, zachovat ale v záběru obzor i trup.
             val high = World.smoothstep(530f, 1650f, f.y - world.airportHeight) *
                 (1f - aeroCam) * (1f - chase.focus)
@@ -1010,11 +1018,24 @@ class GameRenderer(
             ty = f.y - cfy * back + uy * lift
             tz = f.z - cfz * back + uz * lift
             // Krátký předstih ve směru kamery udrží ocas v záběru i v prudkém stoupání.
-            val ahead = back * (0.43f - 0.36f * skim - 0.18f * high) * (1f - chase.focus)
-            val up = back * World.lerp(chase.aim, 0.035f, chase.focus) * (1f - skim - 0.36f * high)
+            val ahead = back * (0.43f - 0.36f * skim - 0.18f * high - 0.21f * flare) * (1f - chase.focus)
+            val up = back * World.lerp(chase.aim, 0.035f, chase.focus) * (1f - skim - 0.36f * high - 0.60f * flare)
             lx = f.x + cfx * ahead + ux * up
             ly = f.y + cfy * ahead + uy * up
             lz = f.z + cfz * ahead + uz * up
+            rescueCam?.let { rc ->
+                rc.update(dt, f, missions.primaryGoal(f), chase.focus)
+                val w = rc.blend
+                if (w > 0f) {
+                    // Pohled přes bok pod úhlem 32°, aby lano nezakrýval ocas.
+                    tx = World.lerp(tx, f.x - (hx * 0.848f + hz * 0.530f) * rc.back, w)
+                    ty = World.lerp(ty, f.y + rc.lift, w)
+                    tz = World.lerp(tz, f.z - (hz * 0.848f - hx * 0.530f) * rc.back, w)
+                    lx = World.lerp(lx, f.x + rc.offsetX, w)
+                    ly = World.lerp(ly, f.y - rc.down, w)
+                    lz = World.lerp(lz, f.z + rc.offsetZ, w)
+                }
+            }
         }
         if (!camInit) {
             offX = tx - f.x; offY = ty - f.y; offZ = tz - f.z
@@ -1491,26 +1512,17 @@ class GameRenderer(
     private fun sq(v: Float) = v * v
     private fun near2(x: Float, y: Float, z: Float) = sq(x - camX) + sq(y - camY) + sq(z - camZ)
 
-    /** Naviják: lano od vrtulníku ke zraněnému. */
+    private val winchPose = WinchPose()
+
+    /** Konec lana i zraněný používají stejnou polohu i při visu mimo střed kruhu. */
     private fun buildWinch() {
         trailBatch.clear()
-        val wg = missions.winchGoal
-        if (wg != null && missions.winch > 0f && flight.phase == FlightPhase.AIRBORNE) {
+        if (missions.winchGoal != null && missions.winch > 0f && flight.phase == FlightPhase.AIRBORNE) {
             val top = flight.y - aircraft.gearHeight + 0.6f
-            val bx = if (wg.kind == GoalKind.PICKUP) wg.x else flight.x
-            val bz = if (wg.kind == GoalKind.PICKUP) wg.z else flight.z
-            val by = winchPersonY(wg) + 1.7f
-            if (top > by) line(trailBatch, flight.x, top, flight.z, bx, by, bz, 0.07f, 0.12f, 0.1f, 0.09f, 0.95f)
+            val by = winchPose.y + 1.6f
+            if (top > by) line(trailBatch, flight.x, top, flight.z, winchPose.x, by, winchPose.z, 0.07f, 0.12f, 0.1f, 0.09f, 0.95f)
         }
         trails.upload(trailBatch)
-    }
-
-    /** Výška zraněného na laně navijáku (nahoru při vyzvednutí, dolů u nemocnice). */
-    private fun winchPersonY(g: Goal): Float {
-        val heliBottom = flight.y - aircraft.gearHeight - 1.8f
-        val w = missions.winch.coerceIn(0f, 1f)
-        return if (g.kind == GoalKind.PICKUP) g.y + (heliBottom - g.y).coerceAtLeast(0f) * w
-        else heliBottom - (heliBottom - g.y - 0.2f).coerceAtLeast(0f) * w
     }
 
     /** Tenká čára (lano, kapka deště) natočená ke kameře, do dávky [into]. */
@@ -1812,17 +1824,11 @@ class GameRenderer(
                     batch.add(targetT.getValue(TargetStyle.BALLOON), g.x, g.y - 2f, g.z, g.age * 0.2f)
                 }
                 GoalKind.GEAR -> batch.add(gearT, g.x, g.y, g.z, time * 1.6f + g.order * 0.5f)
-                GoalKind.PICKUP -> {
-                    // naviják: zraněný stoupá po laně k vrtulníku
-                    val wy = if (missions.winchGoal === g) winchPersonY(g) else g.y
-                    batch.add(rescueeT, g.x, wy, g.z, time * 0.8f)
-                }
-                GoalKind.DROPOFF -> {
-                    batch.add(helipadT, g.x, g.y + 0.15f, g.z, 0f)
-                    // spouštění zraněného u nemocnice
+                GoalKind.PICKUP, GoalKind.DROPOFF -> {
+                    if (g.kind == GoalKind.DROPOFF) batch.add(helipadT, g.x, g.y + 0.15f, g.z, 0f)
                     if (missions.winchGoal === g && missions.winch > 0f) {
-                        batch.add(rescueeT, flight.x, winchPersonY(g), flight.z, time * 0.8f)
-                    }
+                        batch.add(rescueeT, winchPose.x, winchPose.y, winchPose.z, time * 0.8f)
+                    } else if (g.kind == GoalKind.PICKUP) batch.add(rescueeT, g.x, g.y, g.z, time * 0.8f)
                 }
                 else -> Unit
             }
@@ -2446,8 +2452,11 @@ class GameRenderer(
             model[8] = view[2] * s; model[9] = view[6] * s; model[10] = view[10] * s
             model[12] = camX + dx * k; model[13] = camY + dy * k; model[14] = camZ + dz * k
             p.setMatrix("uModel", model)
-            goalTint(p, g.kind, 0.88f)
-            diamondMesh.draw()
+            val framing = rescueCam?.blend ?: 0f
+            if (framing < 0.85f) {
+                goalTint(p, g.kind, 0.88f * (1f - World.smoothstep(0.24f, 0.85f, framing)))
+                diamondMesh.draw()
+            }
         }
         GLES30.glDisable(GLES30.GL_BLEND)
         GLES30.glEnable(GLES30.GL_DEPTH_TEST)

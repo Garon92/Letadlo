@@ -139,6 +139,10 @@ class FlightModel(val world: World, val type: AircraftType = AircraftType.SPORT)
     /** Hráč drží tlačítko páry. */
     @Volatile var boostInput = false
 
+    /** Držením hráč zabrzdí vrtulník do visu. Pomoc při záchraně řídí mise odděleně. */
+    @Volatile var hoverInput = false
+    private var pedalTurn = 0f
+
     /** Vrtulník u cíle záchrany sám zpomalí (0 nic … 1 zastaví) – nastavují mise. */
     var hoverAssist = 0f
 
@@ -196,6 +200,8 @@ class FlightModel(val world: World, val type: AircraftType = AircraftType.SPORT)
         brake = false
         steam = 1f
         boostInput = false
+        hoverInput = false
+        pedalTurn = 0f
         flipTime = 0f
         flipRoll = 0f
         flips = 0
@@ -447,6 +453,7 @@ class FlightModel(val world: World, val type: AircraftType = AircraftType.SPORT)
     // ------------------------------------------------------------------ vrtulník
 
     private fun updateHeliGround(dt: Float, p: Float) {
+        pedalTurn = 0f
         rotorSpin = min(1f, rotorSpin + dt / if (type.drone) 1f else HELI_SPIN_UP)
         speed = approach(speed, 0f, dt, 1.5f)
         bank = approach(bank, 0f, dt, 6f)
@@ -496,27 +503,45 @@ class FlightModel(val world: World, val type: AircraftType = AircraftType.SPORT)
     private fun updateHeliAir(dt: Float, r: Float, p: Float) {
         airTime += dt
         rotorSpin = 1f
-        bank = approach(bank, r * maxBank, dt, type.bankRate)
+        val hold = hoverInput
         // kolem neutrálu drží výšku, mimo něj rychle stoupá/klesá
         val pp = if (abs(p) < HELI_HOLD) 0f else (p - sign(p) * HELI_HOLD) / (1f - HELI_HOLD)
-        var targetVy = if (pp >= 0f) pp * HELI_CLIMB else pp * HELI_SINK
+        // Při visu jde jemněji dávkovat dosednutí na střechu, plná výchylka zůstává stejná.
+        val lift = if (hold) pp * (0.35f + 0.65f * abs(pp)) else pp
+        var targetVy = if (lift >= 0f) lift * HELI_CLIMB else lift * HELI_SINK
         if (y > type.ceiling) targetVy = min(targetVy, -1f)
         verticalSpeed = approach(verticalSpeed, targetVy, dt, 3.2f)
 
-        // u země (i nad střechou) se vrtulník vznáší a jen pomalu popojíždí, výš zrychlí
-        val agl = heightAboveLanding()
-        val targetSpeed = type.maxSpeed * World.smoothstep(2f, 25f, agl) * (1f - hoverAssist.coerceIn(0f, 1f))
-        // u cíle záchrany (hoverAssist) přibrzdí rychleji, ať nad ním jde zastavit
-        speed = approach(speed, targetSpeed, dt, 0.35f + 2f * hoverAssist.coerceIn(0f, 1f))
+        val before = speed
+        if (hold) {
+            // Z plné rychlosti do visu za necelé 2 s na cca 40 m. Záporný cíl
+            // dojezd opravdu ukončí a omezení zpomalení zjemní začátek manévru.
+            speed = max(0f, max(speed - 84f * dt, approach(speed, -2f, dt, 2f)))
+        } else {
+            // U země a nad střechami letí pomalu. U cíle záchrany zastaví i bez tlačítka.
+            val assist = hoverAssist.coerceIn(0f, 1f)
+            val targetSpeed = type.maxSpeed * World.smoothstep(2f, 25f, heightAboveLanding()) * (1f - assist)
+            speed = approach(speed, targetSpeed, dt, 0.35f + 2f * assist)
+        }
 
-        heading += maxTurn * (bank / maxBank) * dt
+        // Ve visu přebírá zatáčení ocasní rotor, trup se srovná a otáčí na místě.
+        val pedals = if (hold) 1f - World.smoothstep(0f, 28f, speed) else 0f
+        bank = approach(bank, r * maxBank * (1f - pedals), dt, type.bankRate)
+        if (hold || pedalTurn != 0f) {
+            val yaw = rad(70f) * r * pedals
+            pedalTurn = approach(pedalTurn, yaw, dt, if (abs(yaw) < abs(pedalTurn)) 14f else 8f)
+            if (abs(pedalTurn) < 0.0001f) pedalTurn = 0f
+        }
+        heading += (maxTurn * (bank / maxBank) + pedalTurn) * dt
         wrapHeading()
 
-        // nos se při letu dopředu sklopí
-        pitch = approach(pitch, -rad(8f) * (speed / type.maxSpeed) + verticalSpeed * 0.008f, dt, 2f)
+        // Při brzdění zvednout nos, před zastavením ho zase plynule srovnat.
+        val lean = if (hold) rad(13f) * World.smoothstep(0f, 32f, speed) else -rad(8f) * (speed / type.maxSpeed)
+        pitch = approach(pitch, lean + verticalSpeed * 0.008f, dt, if (hold) 4f else 2f)
 
-        val dx = sin(heading) * speed * dt
-        val dz = -cos(heading) * speed * dt
+        val travelSpeed = if (hold) (before + speed) * 0.5f else speed
+        val dx = sin(heading) * travelSpeed * dt
+        val dz = -cos(heading) * travelSpeed * dt
         x += dx
         z += dz
         y += verticalSpeed * dt
@@ -691,6 +716,7 @@ class FlightModel(val world: World, val type: AircraftType = AircraftType.SPORT)
     }
 
     private fun crash(reason: CrashReason) {
+        hoverInput = false
         phase = FlightPhase.CRASHED
         crashReason = reason
         speed = 0f

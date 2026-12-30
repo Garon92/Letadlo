@@ -384,7 +384,7 @@ class GameActivity : Activity(), GameRenderer.Listener {
         }
     }
 
-    /** Tlačítko vlevo dole: rakety, bomby, dělo, salto dronu, kouř sportovního letadla, pára vzducholodi. */
+    /** Tlačítko vlevo dole: rakety, bomby, dělo, salto, kouř, vis, pára. */
     private fun setupActionButton() {
         if (aircraft.airship) {
             // vzducholoď: drž páru = zrychlení
@@ -393,6 +393,16 @@ class GameActivity : Activity(), GameRenderer.Listener {
             holdToUse(findViewById(R.id.btnSteam)) { renderer.flight.boostInput = it }
         }
         when {
+            aircraft.helicopter -> {
+                btnFire.visibility = View.VISIBLE
+                btnFire.setImageResource(R.drawable.ic_hover)
+                btnFire.setBackgroundResource(R.drawable.steam_button)
+                btnFire.contentDescription = "Podržením zastavíš vrtulník ve vzduchu"
+                holdToUse(btnFire) { held ->
+                    renderer.flight.hoverInput = held
+                    if (held) buzz(16, 65)
+                }
+            }
             aircraft.drone -> {
                 // dron: tlačítko vlevo = salto
                 btnFire.visibility = View.VISIBLE
@@ -536,9 +546,11 @@ class GameActivity : Activity(), GameRenderer.Listener {
         if (btnFire.visibility != View.GONE) btnFire.visibility = action
         if (steamBox.visibility != View.GONE) steamBox.visibility = action
         if (o != Overlay.NONE || crashing) {
-            // tlačítko zmizelo pod prstem – pustit spoušť i páru
+            // tlačítko zmizelo pod prstem – uvolnit ovládání
             renderer.combat.trigger = false
             renderer.flight.boostInput = false
+            renderer.flight.hoverInput = false
+            btnFire.isPressed = false
         }
         // havárie: svět běží dál (kamera krouží, trosky hoří); jinak stojí
         renderer.paused = o != Overlay.NONE && o != Overlay.CRASHED
@@ -604,7 +616,7 @@ class GameActivity : Activity(), GameRenderer.Listener {
             AircraftType.SPORT -> "Když kruh zezelená, míříš dovnitř. Tlačítkem vlevo spustíš kouř. Větším náklonem uděláš výkrut nebo looping."
             AircraftType.FIGHTER -> "V údolích a ulicích hledej balony a pozemní cíle. Tlačítko vlevo spustí palbu. Nad 1 225 km/h překonáš rychlost zvuku."
             AircraftType.AIRLINER -> "Sleduj přistávací koridor. Dvě bílá a dvě červená světla u dráhy značí správný sestup. Za měkké přistání získáš hvězdy."
-            AircraftType.HELICOPTER -> "V zeleném kruhu na chvíli zastav ve vzduchu. Naviják zraněného vytáhne a u nemocnice ho zase spustí."
+            AircraftType.HELICOPTER -> "Podrž H pro zastavení a otočení na místě. Nad zeleným kruhem drž výšku kolem 15 m, než naviják vytáhne zraněného."
             AircraftType.BOMBER -> "Zelený kruh značí místo dopadu. Tlačítkem pohledu vpravo dole se podíváš i přímo pod letadlo."
             AircraftType.AIRSHIP -> "Ozubená kola doplní páru. Podržením tlačítka páry zrychlíš. Dávej pozor na pirátské vzducholodě."
             AircraftType.DRONE -> "Když brána zezelená, míříš dovnitř. Měří se čas na deset bran. Tlačítkem vlevo uděláš salto."
@@ -793,7 +805,8 @@ class GameActivity : Activity(), GameRenderer.Listener {
 
     // Dvojklepnutí patří kalibraci, až potvrzené samostatné klepnutí přepíná přístroje.
     private val toggleGauges = Runnable {
-        if (overlay == Overlay.NONE && !crashing && orbitPointer < 0 && !renderer.combat.trigger && !renderer.flight.boostInput) {
+        if (overlay == Overlay.NONE && !crashing && orbitPointer < 0 && !renderer.combat.trigger &&
+            !renderer.flight.boostInput && !renderer.flight.hoverInput) {
             setGaugesHidden(!renderer.hideHud)
         }
     }
@@ -1027,6 +1040,13 @@ class GameActivity : Activity(), GameRenderer.Listener {
         if (aircraft == AircraftType.FIGHTER) {
             val speed = if (s.speedKmh > 900) String.format(Locale.ROOT, " · M%.2f", s.speedKmh / 1224f).replace('.', ',') else ""
             hudMap.updateText("${map.title} · ${aircraft.title}$speed")
+        } else if (aircraft.helicopter) {
+            val state = when {
+                !renderer.flight.hoverInput || s.phase != FlightPhase.AIRBORNE -> aircraft.title
+                s.speedKmh > 1 -> "Brzdění"
+                else -> "Vis"
+            }
+            hudMap.updateText("${map.title} · $state")
         }
         attitude.set(s.bankDeg, s.pitchDeg)
         miniMap.setPose(s.x, s.z, s.headingDeg)
@@ -1072,6 +1092,9 @@ class GameActivity : Activity(), GameRenderer.Listener {
             s.phase == FlightPhase.ROLLING && aircraft.drone -> "Zapínám motory…"
             s.phase == FlightPhase.ROLLING && !s.hasTakenOff ->
                 String.format(Locale.ROOT, "Rozjezd… vzlet při %d km/h", (aircraft.rotateSpeed * 3.6f).toInt())
+            aircraft.helicopter && renderer.flight.hoverInput -> null
+            aircraft.helicopter && s.phase == FlightPhase.AIRBORNE && s.airTime < 4f ->
+                "Podržením H zastavíš a můžeš se otočit na místě."
             freeFlight -> if (s.airTime >= 3f) null else if (knowsControls) {
                 "Klepnutím doprostřed skryješ přístroje."
             } else "Zatáčej jako volantem. Nakloněním $lift stoupáš."
@@ -1079,7 +1102,7 @@ class GameActivity : Activity(), GameRenderer.Listener {
                 when {
                     aircraft.airship -> "Sbírej kola. Podržením páry zrychlíš."
                     aircraft.drone -> "Proleť branami. Tlačítkem vlevo uděláš salto."
-                    aircraft.helicopter -> "Chceš stoupat? Nakloň telefon $lift."
+                    aircraft.helicopter -> null
                     aircraft == AircraftType.SPORT -> "Zelený kruh znamená, že míříš dovnitř."
                     else -> "Pro zatáčku natoč telefon jako volant."
                 }
@@ -1188,6 +1211,8 @@ class GameActivity : Activity(), GameRenderer.Listener {
             if (steamBox.visibility != View.GONE) steamBox.visibility = View.INVISIBLE
             renderer.combat.trigger = false
             renderer.flight.boostInput = false
+            renderer.flight.hoverInput = false
+            btnFire.isPressed = false
             hudWarn.visibility = warnHidden
             buzz(320, 255)
         }

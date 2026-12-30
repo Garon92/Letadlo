@@ -386,7 +386,7 @@ object Shaders {
         void main() {
             float dist = length(vWorld - uCamPos);
             if (uMode == 4) {
-                fragColor = vec4(0.0, 0.0, 0.0, uTint.a);
+                fragColor = vec4(0.0, 0.0, 0.0, uTint.a * vColor.a);
                 return;
             }
             if (uMode == 5) {

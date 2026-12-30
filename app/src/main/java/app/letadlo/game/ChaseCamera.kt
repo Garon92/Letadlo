@@ -101,6 +101,48 @@ class ChaseCamera(type: AircraftType) {
     }
 }
 
+/** Pomalý nálet vrtulníku. Spolu s trupem musí být vidět místo pod ním a celé lano.
+ * Vzdálenost se odvozuje od místa zásahu, tedy i od střechy, ne od země pod domem. */
+internal class RescueCamera {
+    var blend = 0f
+        private set
+    var back = 21f
+        private set
+    var lift = 13f
+        private set
+    var down = 0f
+        private set
+    var offsetX = 0f
+        private set
+    var offsetZ = 0f
+        private set
+
+    fun reset() { blend = 0f }
+
+    fun update(dt: Float, f: FlightModel, goal: Goal?, focus: Float) {
+        var want = 0f
+        if (goal != null && f.phase == FlightPhase.AIRBORNE && f.hoverAssist > 0f) {
+            val x = goal.x - f.x
+            val z = goal.z - f.z
+            val near = 1f - World.smoothstep(18f * 18f, 60f * 60f, x * x + z * z)
+            want = near * (1f - World.smoothstep(10f, 40f, f.speed)) *
+                World.smoothstep(0f, 0.85f, f.hoverAssist)
+            if (want > 0f) {
+                val h = (f.y - goal.y).coerceIn(0f, 88f)
+                back = 21f + 0.20f * h
+                lift = 13f + 0.46f * h
+                down = h * (0.42f - 0.18f * World.smoothstep(0f, 55f, h))
+                offsetX = x * 0.4f
+                offsetZ = z * 0.4f
+            }
+        }
+        // Po vytažení se cíl přepne na nemocnici. Původní kompozici necháme doznít.
+        val rate = if (focus > 0f) 12f else if (want > blend) 3.8f else 2f
+        blend += (want * (1f - focus) - blend) * (1f - exp(-dt * rate))
+        if (blend < 0.0001f && want == 0f) blend = 0f
+    }
+}
+
 /** Neměnný snímek volné kamery, předávaný z UI na GL vlákno. */
 data class Orbit(val yaw: Float = -0.86f, val pitch: Float = 0.34f, val distance: Float = 1f) {
     fun drag(x: Float, y: Float) = copy(

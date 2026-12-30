@@ -144,13 +144,20 @@ object AircraftMeshes {
                 rect(-6.5f, 15f, 6.5f, 19.5f)
             }
             AircraftType.HELICOPTER -> {
-                rect(-1.1f, -3.2f, 1.1f, 3.2f); rect(-0.3f, 3f, 0.3f, 9f)
-                for (k in 0 until 8) {
-                    val a0 = (k * PI / 4).toFloat()
-                    val a1 = ((k + 1) * PI / 4).toFloat()
-                    mb.triangle(0f, 0f, 0.1f, kotlin.math.cos(a1) * 5.6f, 0f, 0.1f + sin(a1) * 5.6f,
-                        kotlin.math.cos(a0) * 5.6f, 0f, 0.1f + sin(a0) * 5.6f, 0f, 0f, 0f)
+                // Měkký průsvitný kotouč rotoru, výraznější trup, ocasní nosník a stabilizátor.
+                val hub = mb.vertex(0f, 0f, 0.1f, 0f, 1f, 0f, 0f, 0f, 0f, 0.53f)
+                val n = 24
+                for (k in 0 until n) {
+                    val a = k * (2f * PI.toFloat() / n)
+                    mb.vertex(kotlin.math.cos(a) * 6.5f, 0f, 0.1f + sin(a) * 6.5f,
+                        0f, 1f, 0f, 0f, 0f, 0f, 0.015f)
                 }
+                for (k in 0 until n) mb.tri(hub, hub + 1 + (k + 1) % n, hub + 1 + k)
+                mb.quad(-1.15f, 0f, 1.65f, 1.15f, 0f, 1.65f, 1.05f, 0f, -2.35f, -1.05f, 0f, -2.35f, 0f, 0f, 0f)
+                mb.quad(-1.05f, 0f, -2.35f, 1.05f, 0f, -2.35f, 0.51f, 0f, -3.6f, -0.51f, 0f, -3.6f, 0f, 0f, 0f)
+                mb.quad(-0.25f, 0f, 4f, 0.25f, 0f, 4f, 1.15f, 0f, 1.65f, -1.15f, 0f, 1.65f, 0f, 0f, 0f)
+                rect(-0.25f, 4f, 0.25f, 9.2f)
+                rect(-1.75f, 7.1f, 1.75f, 7.65f)
             }
             AircraftType.BOMBER -> {
                 rect(-16f, -3.5f, 16f, 1.5f); rect(-1.3f, -11.5f, 1.3f, 12f); rect(-6f, 9.5f, 6f, 12f)
