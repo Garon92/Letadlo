@@ -329,7 +329,7 @@
 
         <TextView
             android:layout_width="match_parent"
-            android:layout_height="13dp"
+            android:layout_height="14dp"
             android:fontFamily="sans-serif-black"
             android:gravity="center"
             android:includeFontPadding="false"
@@ -337,7 +337,7 @@
             android:importantForAccessibility="no"
             android:text="@string/brake_label"
             android:textColor="@color/white"
-            android:textSize="10sp" />
+            android:textSize="11sp" />
     </LinearLayout>
 
     <LinearLayout
