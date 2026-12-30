@@ -570,7 +570,7 @@ class Life(private val world: World, seed: Long = 7L) {
         else randomNear(camX, camZ, 480f, 1450f, tmp)
         val x = floor(tmp[0] / World.CELL) * World.CELL
         val z = floor(tmp[1] / World.CELL) * World.CELL
-        if (abs(x - axis) < 200f || abs(x) < 85f) return
+        if (abs(x - axis) < 200f || abs(x) < 85f || Carrier.reserved(x, z)) return
         if (boats.any { abs(it.x - x) < 45f && abs(it.z - z) < 230f }) return
         // Trasa včetně trupu zabere ±16 × ±76 m. Prověřit jednou všechny vrcholy
         // překrytých trojúhelníků je levnější než hlídat pobřeží za každou lodí.

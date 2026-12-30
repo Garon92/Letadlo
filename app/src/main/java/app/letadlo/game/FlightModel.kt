@@ -19,6 +19,7 @@ enum class CrashReason(val text: String) {
     ROCK("Náraz do skály."),
     BUILDING("Náraz do budovy."),
     BRIDGE("Náraz do mostu."),
+    CARRIER("Náraz do letadlové lodi."),
     TRAIN("Srážka s vlakem."),
     TUNNEL("Náraz v tunelu."),
     TREE("Zachycení o stromy."),
@@ -197,7 +198,7 @@ class FlightModel(val world: World, val type: AircraftType = AircraftType.SPORT)
         else -> SportFloats.GEAR_HEIGHT
     }
 
-    val altitudeAgl: Float get() = y - max(world.groundHeight(x, z), World.SEA_LEVEL) - gearHeight
+    val altitudeAgl: Float get() = y - world.surfaceHeight(x, z) - gearHeight
 
     /** Je možné vzlétnout (letadlo má rychlost, vrtulník roztočený rotor)? */
     val readyForTakeoff: Boolean
@@ -757,6 +758,7 @@ class FlightModel(val world: World, val type: AircraftType = AircraftType.SPORT)
         if (world.map == MapType.MOUNTAINS && AlpineRail.hitTrain(x, y, z, r, totalTime)) return CrashReason.TRAIN
         return when (world.hitAircraft(x, y, z, r, turbineSweep)) {
             ObstacleKind.BUILDING -> CrashReason.BUILDING
+            ObstacleKind.CARRIER -> CrashReason.CARRIER
             ObstacleKind.BRIDGE -> if (world.map == MapType.MOUNTAINS && RailMouth.hit(x, y, z, r))
                 CrashReason.TUNNEL else CrashReason.BRIDGE
             ObstacleKind.TREE -> CrashReason.TREE
@@ -792,6 +794,10 @@ class FlightModel(val world: World, val type: AircraftType = AircraftType.SPORT)
 
     private fun checkCollisions() {
         val heli = type.vertical
+        if (!heli && world.onCarrier(x, z) && y - gearHeight <= Carrier.DECK) {
+            crash(CrashReason.CARRIER)
+            return
+        }
         val roof = if (heli) world.roofTop(x, z) else null
         val terrain = world.groundHeight(x, z)
         val sea = roof == null && terrain < World.SEA_LEVEL

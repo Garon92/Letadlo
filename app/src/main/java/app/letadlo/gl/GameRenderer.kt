@@ -49,6 +49,8 @@ import app.letadlo.game.LifeMeshes
 import app.letadlo.game.MapUpdates
 import app.letadlo.game.Buoy
 import app.letadlo.game.MapType
+import app.letadlo.game.Carrier
+import app.letadlo.game.CarrierMesh
 import app.letadlo.game.MeshBuilder
 import app.letadlo.game.Orbit
 import app.letadlo.game.ObstacleKind
@@ -423,6 +425,7 @@ class GameRenderer(
     private lateinit var airport: GpuMesh
     private var viaduct: GpuMesh? = null
     private var lighthouse: GpuMesh? = null
+    private var carrier: GpuMesh? = null
     private var bridges: Array<GpuMesh> = emptyArray()
     private var water: GpuMesh? = null
     private val dynamic = DynamicMesh()
@@ -598,6 +601,7 @@ class GameRenderer(
         }
         if (world.map == MapType.MOUNTAINS) viaduct = GpuMesh(AlpineRail.mesh())
         lighthouse = world.light?.let { GpuMesh(it.mesh()) }
+        carrier = if (world.map == MapType.ISLANDS) GpuMesh(CarrierMesh.build()) else null
         // V horách je i dno údolí nad úrovní moře.
         if (world.map != MapType.MOUNTAINS) water = GpuMesh(waterQuad(Horizon.MAX_RANGE + 1500f))
         dynamic.init()
@@ -2081,6 +2085,16 @@ class GameRenderer(
 
     private fun drawParked(p: GlProgram) {
         val seen = min(curFogEnd, 4000f)
+        if (carrier != null && abs(camX - Carrier.X) < 1600f && abs(camZ - Carrier.Z) < 1800f) {
+            val fighter = AircraftType.FIGHTER
+            for (i in 0..1) {
+                val z = Carrier.PARK_Z + i * Carrier.PARK_STEP
+                if (p === worldProg && !near(Carrier.PARK_X, Carrier.DECK, z, 1600f, 16f)) continue
+                Matrix.setIdentityM(model, 0)
+                Matrix.translateM(model, 0, Carrier.PARK_X, Carrier.DECK + fighter.gearHeight, z)
+                fleet.getValue(fighter).draw(p, model, 0f, 1f)
+            }
+        }
         if (abs(camX) > seen + 300f || abs(camZ) > seen + 1000f) return
         for ((i, pa) in world.parkedAircraft.withIndex()) {
             if (world.parkedDestroyed[i]) continue
@@ -2115,6 +2129,8 @@ class GameRenderer(
     }
 
     private fun drawLandmarks(range: Float) {
+        if (carrier != null && abs(camX - Carrier.X) < range + 45f &&
+            abs(camZ - Carrier.Z) < range + Carrier.HALF) carrier?.draw()
         world.light?.let { light ->
             if (abs(camX - light.x) <= range + 25f && abs(camZ - light.z) <= range + 25f) lighthouse?.draw()
         }

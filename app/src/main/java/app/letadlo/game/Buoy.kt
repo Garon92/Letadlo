@@ -15,6 +15,7 @@ internal object Buoy {
     /** Celý půdorys i s rezervou na lem musí být nad vodou, včetně
      * trojúhelníků mezi body. Hloubky vrcholů lze ověřit i mimo cache. */
     fun fits(world: World, x: Float, z: Float): Boolean {
+        if (world.map == MapType.ISLANDS && Carrier.reserved(x, z)) return false
         if (kotlin.math.abs(x - Islands.LANE_X) < 210f && z in -9500f..-3100f) return false
         val reach = RADIUS + 5f
         val left = kotlin.math.floor((x - reach) / World.CELL).toInt()

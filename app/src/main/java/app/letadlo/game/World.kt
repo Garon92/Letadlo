@@ -87,7 +87,7 @@ class Cloud(val x: Float, val y: Float, val z: Float, val rx: Float, val ry: Flo
     }
 }
 
-enum class ObstacleKind { BUILDING, TREE, TURBINE, ROCK, CACTUS, BRIDGE }
+enum class ObstacleKind { BUILDING, TREE, TURBINE, ROCK, CACTUS, BRIDGE, CARRIER }
 
 /** Vše, co je potřeba pro vykreslení a kolize jednoho čtverce mapy. */
 class ChunkContent(
@@ -277,7 +277,9 @@ class World(val map: MapType) {
         return triInterp(rawHeight(x0, z0), rawHeight(x1, z0), rawHeight(x0, z1), rawHeight(x1, z1), fx, fz)
     }
 
-    fun isWater(x: Float, z: Float): Boolean = groundHeight(x, z) < SEA_LEVEL
+    internal fun onCarrier(x: Float, z: Float) = map == MapType.ISLANDS && Carrier.over(x, z)
+
+    fun isWater(x: Float, z: Float): Boolean = !onCarrier(x, z) && groundHeight(x, z) < SEA_LEVEL
 
     /** Sklon terénu v bodě: 0 = rovina, 1 = 45°. */
     fun steepness(x: Float, z: Float): Float {
@@ -1053,7 +1055,7 @@ class World(val map: MapType) {
     fun hitObstacle(x: Float, y: Float, z: Float, r: Float): ObstacleKind? = obstacle(x, y, z, r, true, null)
 
     internal fun hitAircraft(x: Float, y: Float, z: Float, r: Float, sweep: TurbineRotor.Sweep?) =
-        obstacle(x, y, z, r, true, null, sweep)
+        obstacle(x, y, z, r, true, null, sweep, wheels = true)
 
     /**
      * Jako [hitObstacle] pro pomocné dotazy: když nesmí generovat ([generateForQueries])
@@ -1100,8 +1102,9 @@ class World(val map: MapType) {
 
     private fun obstacle(
         x: Float, y: Float, z: Float, r: Float, generate: Boolean, ifUnknown: ObstacleKind?,
-        sweep: TurbineRotor.Sweep? = null,
+        sweep: TurbineRotor.Sweep? = null, wheels: Boolean = false,
     ): ObstacleKind? {
+        if (map == MapType.ISLANDS && Carrier.hit(x, y, z, r, wheels)) return ObstacleKind.CARRIER
         if (light?.hit(x, y, z, r) == true) return ObstacleKind.BUILDING
         if (map == MapType.MOUNTAINS && AlpineRail.hit(x, y, z, r)) return ObstacleKind.BRIDGE
         if (hasCity && y - r <= RiverBridge.TOWER_TOP) {
@@ -1266,6 +1269,7 @@ class World(val map: MapType) {
 
     /** Výška rovné střechy budovy (nebo hangáru) pod bodem, jinak null. */
     fun roofTop(x: Float, z: Float): Float? {
+        if (onCarrier(x, z)) return Carrier.DECK
         var best: Float? = null
         if (abs(x) < 400f && abs(z) < 1300f) {
             for (b in airportBoxes) if (x > b.minX && x < b.maxX && z > b.minZ && z < b.maxZ) best = max(best ?: b.top, b.top)
@@ -1281,7 +1285,8 @@ class World(val map: MapType) {
     }
 
     /** Nejvyšší bod terénu i staveb pod (x,z) – pro kameru a stín. */
-    fun surfaceHeight(x: Float, z: Float): Float = max(groundHeight(x, z), SEA_LEVEL)
+    fun surfaceHeight(x: Float, z: Float): Float =
+        if (onCarrier(x, z)) Carrier.DECK else max(groundHeight(x, z), SEA_LEVEL)
 
     fun minHeightAround(x: Float, z: Float, r: Float): Float =
         min(min(groundHeight(x - r, z), groundHeight(x + r, z)), min(groundHeight(x, z - r), groundHeight(x, z + r)))
