@@ -283,6 +283,7 @@ class GameRenderer(
     private lateinit var ringMesh: GpuMesh
     private lateinit var gateMesh: GpuMesh
     private lateinit var diamondMesh: GpuMesh
+    private lateinit var brackets: GpuMesh
     private var aspect = 1.8f
     private var fov = 52f
     private val decalBatch = DynamicBatch(1024)
@@ -570,6 +571,7 @@ class GameRenderer(
             ringMesh = GpuMesh(CourseMeshes.ring())
             gateMesh = GpuMesh(CourseMeshes.gate())
             diamondMesh = GpuMesh(LifeMeshes.diamond())
+            if (fighter) brackets = GpuMesh(LifeMeshes.brackets())
         }
         val ids = IntArray(1)
         GLES30.glGenVertexArrays(1, ids, 0)
@@ -2337,7 +2339,7 @@ class GameRenderer(
         GoalKind.GATE -> g.y + g.radius * 2.2f
         GoalKind.RING -> g.y + g.radius * 1.6f
         GoalKind.GROUND_TARGET -> g.y + g.radius * 2f + 14f
-        GoalKind.AIR_TARGET -> g.y + 22f
+        GoalKind.AIR_TARGET -> if (g.style == TargetStyle.BALLOON) g.y else g.y + 22f
         GoalKind.PICKUP, GoalKind.DROPOFF -> g.y + 22f
         GoalKind.RUNWAY -> g.y + 40f
     }
@@ -2501,13 +2503,20 @@ class GameRenderer(
             val d = sqrt(dx * dx + dy * dy + dz * dz)
             if (d < 40f) continue
             val k = if (d > far) far / d else 1f
-            val s = d * k * 0.017f
+            val balloon = fighter && g.kind == GoalKind.AIR_TARGET && g.style == TargetStyle.BALLOON
+            val s = if (balloon) max(10.3f, d * 0.021f) * k else d * k * 0.017f
             Matrix.setIdentityM(model, 0)
             model[0] = view[0] * s; model[1] = view[4] * s; model[2] = view[8] * s
             model[4] = view[1] * s; model[5] = view[5] * s; model[6] = view[9] * s
             model[8] = view[2] * s; model[9] = view[6] * s; model[10] = view[10] * s
             model[12] = camX + dx * k; model[13] = camY + dy * k; model[14] = camZ + dz * k
             p.setMatrix("uModel", model)
+            if (balloon) {
+                if (combat.aligned(flight, g)) p.set("uTint", 0.23f, 1f, 0.57f, 0.98f)
+                else p.set("uTint", 1f, 0.57f, 0.12f, 0.92f)
+                brackets.draw()
+                continue
+            }
             val framing = rescueCam?.blend ?: 0f
             if (framing < 0.85f) {
                 goalTint(p, g.kind, 0.88f * (1f - World.smoothstep(0.24f, 0.85f, framing)))

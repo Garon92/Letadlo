@@ -444,13 +444,13 @@ class GameActivity : Activity(), GameRenderer.Listener {
                     btnFire.contentDescription = "Vystřelit z děla"
                 }
                 // drž = střílí bez omezení
-                holdToUse(btnFire) { renderer.combat.trigger = it }
+                holdToUse(btnFire, renderer.combat::cancelTrigger) { renderer.combat.trigger = it }
             }
         }
     }
 
     /** Tlačítko, které platí, dokud ho prst drží. Ostatní prsty na displeji ho nepustí ani nezablokují. */
-    private fun holdToUse(button: View, use: (Boolean) -> Unit) {
+    private fun holdToUse(button: View, cancel: (() -> Unit)? = null, use: (Boolean) -> Unit) {
         var holder = -1
         fun hold(pointer: Int) {
             holder = pointer
@@ -467,7 +467,7 @@ class GameActivity : Activity(), GameRenderer.Listener {
                 MotionEvent.ACTION_POINTER_UP -> if (e.getPointerId(i) == holder) hold(-1)
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     hold(-1)
-                    if (e.actionMasked == MotionEvent.ACTION_UP) v.performClick()
+                    if (e.actionMasked == MotionEvent.ACTION_UP) v.performClick() else cancel?.invoke()
                 }
             }
             true
@@ -550,7 +550,7 @@ class GameActivity : Activity(), GameRenderer.Listener {
         if (steamBox.visibility != View.GONE) steamBox.visibility = action
         if (o != Overlay.NONE || crashing) {
             // tlačítko zmizelo pod prstem – uvolnit ovládání
-            renderer.combat.trigger = false
+            renderer.combat.cancelTrigger()
             renderer.flight.boostInput = false
             renderer.flight.hoverInput = false
             btnFire.isPressed = false
@@ -1246,7 +1246,7 @@ class GameActivity : Activity(), GameRenderer.Listener {
             btnPause.visibility = View.INVISIBLE
             if (btnFire.visibility != View.GONE) btnFire.visibility = View.INVISIBLE
             if (steamBox.visibility != View.GONE) steamBox.visibility = View.INVISIBLE
-            renderer.combat.trigger = false
+            renderer.combat.cancelTrigger()
             renderer.flight.boostInput = false
             renderer.flight.hoverInput = false
             btnFire.isPressed = false

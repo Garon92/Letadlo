@@ -344,6 +344,24 @@ object LifeMeshes {
         return mb.build()
     }
 
+    fun brackets(): MeshData {
+        val mb = MeshBuilder(64)
+        for (edge in 0..1) {
+            val width = if (edge == 0) 0.16f else 0.082f
+            val v = if (edge == 0) 0.065f else 1f
+            for (sx in intArrayOf(-1, 1)) for (sy in intArrayOf(-1, 1)) {
+                val x0 = sx * (1f - width)
+                val x1 = sx * (1f + width)
+                val y0 = sy * (1f - width)
+                val y1 = sy * (1f + width)
+                val corner = 0.54f - width
+                mb.quad(sx * corner, y0, 0f, x1, y0, 0f, x1, y1, 0f, sx * corner, y1, 0f, v, v, v)
+                mb.quad(x0, sy * corner, 0f, x1, sy * corner, 0f, x1, y0, 0f, x0, y0, 0f, v, v, v)
+            }
+        }
+        return mb.build()
+    }
+
     /** Kosočtverečná značka cíle (billboard). */
     fun diamond(): MeshData {
         val mb = MeshBuilder(32)
@@ -395,11 +413,39 @@ object LifeMeshes {
                 }
             }
             else -> {
-                // terčový balon: červenobílá koule na laně
-                mb.puff(0f, 2f, 0f, 7f, 7.5f, 1f)
-                mb.blob(0f, 9.5f, 0f, 7.3f, 1.2f, 10, 0.95f, 0.95f, 0.95f)
-                mb.blob(0f, 4f, 0f, 7.3f, 1.2f, 10, 0.9f, 0.12f, 0.1f)
-                mb.box(-0.05f, -12f, -0.05f, 0.05f, 2f, 0.05f, 0.3f, 0.3f, 0.3f)
+                // Střed balonu je po posunutí modelu přesně v g.y, stejně jako kolize.
+                val red = floatArrayOf(0.99f, 0.095f, 0.045f)
+                val ivory = floatArrayOf(1f, 0.96f, 0.82f)
+                val gold = floatArrayOf(1f, 0.6f, 0.06f)
+                val dark = floatArrayOf(0.09f, 0.14f, 0.23f)
+                // Svislé díly s bílým pruhem po obvodu, tmavá obroučka a vázání.
+                val bands = floatArrayOf(-89.5f, -69f, -45f, -18f, -12f, 12f, 18f, 45f, 69f, 89.5f)
+                for (i in 0 until 16) {
+                    val a0 = i * (PI / 8).toFloat()
+                    val a1 = (i + 1) * (PI / 8).toFloat()
+                    val x0 = kotlin.math.cos(a0); val x1 = kotlin.math.cos(a1)
+                    val z0 = kotlin.math.sin(a0); val z1 = kotlin.math.sin(a1)
+                    for (j in 0 until bands.lastIndex) {
+                        val rgb = when (j) {
+                            0 -> dark
+                            3, 5 -> gold
+                            4 -> ivory
+                            8 -> red
+                            else -> if (i % 4 < 2) red else ivory
+                        }
+                        val h0 = FlightModel.rad(bands[j])
+                        val h1 = FlightModel.rad(bands[j + 1])
+                        val r0 = 7.55f * kotlin.math.cos(h0)
+                        val r1 = 7.55f * kotlin.math.cos(h1)
+                        val y0 = 2f + 7.85f * kotlin.math.sin(h0)
+                        val y1 = 2f + 7.85f * kotlin.math.sin(h1)
+                        mb.quad(x0 * r0, y0, z0 * r0, x0 * r1, y1, z0 * r1, x1 * r1, y1, z1 * r1,
+                            x1 * r0, y0, z1 * r0, rgb[0], rgb[1], rgb[2])
+                    }
+                }
+                mb.cylinderY(0f, -6.9f, 0f, 0.4f, -5.3f, 0.96f, 8, dark[0], dark[1], dark[2])
+                mb.box(-0.09f, -14f, -0.09f, 0.09f, -6f, 0.09f, 0.28f, 0.26f, 0.25f)
+                mb.box(-0.55f, -14f, -0.55f, 0.55f, -12.8f, 0.55f, 1f, 0.52f, 0.03f)
             }
         }
         return mb.build()

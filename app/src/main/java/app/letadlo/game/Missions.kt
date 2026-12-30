@@ -1012,7 +1012,7 @@ class Missions(
         // (zkoumá se celá úsečka uletěná za snímek – rychlá raketa jinak balon „přeskočí")
         for (g in goals) {
             if (g.kind != GoalKind.AIR_TARGET || g.dead) continue
-            val rr = (g.radius + 5f) * (g.radius + 5f)
+            val rr = (g.radius + Combat.ROCKET_MARGIN) * (g.radius + Combat.ROCKET_MARGIN)
             var hit: Rocket? = null
             for (r in combat.rockets) {
                 if (segDist2(r.px, r.py, r.pz, r.x, r.y, r.z, g.x, g.y, g.z) < rr) { hit = r; break }

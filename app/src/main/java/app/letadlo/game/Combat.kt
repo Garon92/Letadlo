@@ -1,5 +1,7 @@
 package app.letadlo.game
 
+import java.util.concurrent.atomic.AtomicBoolean
+
 import java.util.Random
 import kotlin.math.PI
 import kotlin.math.cos
@@ -88,6 +90,7 @@ class Combat(private val world: World, private val life: Life, seed: Long = 11L)
     companion object {
         const val ROCKET_SPEED = 500f
         const val ROCKET_LIFE = 6f
+        internal const val ROCKET_MARGIN = 5f
         const val FIRE_INTERVAL = 0.18f
         const val ROCKET_BLAST = 55f
         const val MAX_SCORCHES = 80
@@ -129,8 +132,18 @@ class Combat(private val world: World, private val life: Life, seed: Long = 11L)
     /** Výbuchy od posledního přečtení (x, y, z, poloměr) – čtou je mise. */
     val recentExplosions = ArrayList<FloatArray>()
 
-    /** Tlačítko palby je stisknuté. */
+    /** I krátké klepnutí mezi dvěma snímky vyvolá jeden pokus o výstřel. */
+    private val pressed = AtomicBoolean()
     @Volatile var trigger = false
+        set(value) {
+            if (value && !field) pressed.set(true)
+            field = value
+        }
+
+    fun cancelTrigger() {
+        trigger = false
+        pressed.set(false)
+    }
 
     /** Počet vypuštěných raket / výbuchů od posledního přečtení (pro zvuk). */
     var launches = 0
@@ -147,13 +160,15 @@ class Combat(private val world: World, private val life: Life, seed: Long = 11L)
         shells.clear()
         blasts.clear()
         puffs.clear()
-        trigger = false
+        cancelTrigger()
+        side = 1f
         cooldown = 0f
     }
 
     fun update(dt: Float, f: FlightModel, weapon: Weapon) {
         cooldown -= dt
-        if (weapon != Weapon.NONE && trigger && f.phase != FlightPhase.CRASHED && cooldown <= 0f) {
+        val tap = pressed.get() && pressed.getAndSet(false)
+        if (weapon != Weapon.NONE && (trigger || tap) && f.phase != FlightPhase.CRASHED && cooldown <= 0f) {
             when (weapon) {
                 Weapon.ROCKETS -> {
                     fire(f)
@@ -308,30 +323,45 @@ class Combat(private val world: World, private val life: Life, seed: Long = 11L)
         if (rockets.remove(r)) explosion(r.x, r.y, r.z, ROCKET_BLAST)
     }
 
-    /** Raketa z křídla, letí přesně ve směru nosu (tam, kam míří zaměřovač). */
-    fun fire(f: FlightModel) {
+    /** Stejná strana křídla a rychlost pro nápovědu i skutečný výstřel. */
+    private inline fun <T> nextRocket(f: FlightModel, use: (Float, Float, Float, Float, Float, Float) -> T): T {
         val ch = cos(f.heading)
         val sh = sin(f.heading)
         val cp = cos(f.pitch)
-        val sp = sin(f.pitch)
         val fx = sh * cp
-        val fy = sp
+        val fy = sin(f.pitch)
         val fz = -ch * cp
-        val cb = cos(f.bank)
-        val sb = sin(f.bank)
-        // pravá strana letadla (s ohledem na náklon)
-        val rx = ch * cb
-        val ry = -sb
-        val rz = sh * cb
-        side = -side
-        val off = 2.6f * side
+        val off = -2.6f * side
+        val across = cos(f.bank) * off
         val speed = f.speed + ROCKET_SPEED
-        rockets.add(
-            Rocket(
-                f.x + rx * off + fx * 2f, f.y + ry * off - 0.4f + fy * 2f, f.z + rz * off + fz * 2f,
-                fx * speed, fy * speed, fz * speed,
-            )
+        return use(
+            f.x + ch * across + fx * 2f, f.y - sin(f.bank) * off - 0.4f + fy * 2f,
+            f.z + sh * across + fz * 2f, fx * speed, fy * speed, fz * speed,
         )
+    }
+
+    /** Balon se pomalu pohybuje. Barva značky ukazuje zamíření, bez navádění střely. */
+    internal fun aligned(f: FlightModel, g: Goal): Boolean {
+        if (f.phase != FlightPhase.AIRBORNE || g.dead || g.style != TargetStyle.BALLOON) return false
+        return nextRocket(f) { x, y, z, vx, vy, vz ->
+            val dx = g.x - x
+            val dy = g.y - y
+            val dz = g.z - z
+            val ux = vx - g.vx
+            val uz = vz - g.vz
+            val t = (dx * ux + dy * vy + dz * uz) / (ux * ux + vy * vy + uz * uz)
+            val ex = dx - t * ux
+            val ey = dy - t * vy
+            val ez = dz - t * uz
+            val radius = g.radius + ROCKET_MARGIN
+            t > 0f && t < ROCKET_LIFE && ex * ex + ey * ey + ez * ez < radius * radius
+        }
+    }
+
+    /** Raketa z křídla, letí přesně ve směru nosu (tam, kam míří zaměřovač). */
+    fun fire(f: FlightModel) {
+        nextRocket(f) { x, y, z, vx, vy, vz -> rockets.add(Rocket(x, y, z, vx, vy, vz)) }
+        side = -side
         launches++
     }
 
