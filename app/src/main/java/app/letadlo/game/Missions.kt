@@ -59,12 +59,13 @@ object Fx {
 
 class Popup(val text: String, val points: Int, val fx: Int = Fx.NONE)
 
-/** Terče: 0 radar, 1 nádrže s palivem, 2 tank, 3 továrna, 10 terčový balon. */
+/** Terče: 0 radar, 1 nádrže s palivem, 2 tank, 3 továrna, 4 plovoucí terč, 10 terčový balon. */
 object TargetStyle {
     const val RADAR = 0
     const val FUEL = 1
     const val TANK = 2
     const val FACTORY = 3
+    const val BUOY = 4
     const val BALLOON = 10
     const val PIRATE = 11
 
@@ -73,6 +74,7 @@ object TargetStyle {
         FUEL -> 13f
         TANK -> 6f
         FACTORY -> 24f
+        BUOY -> Buoy.RADIUS
         PIRATE -> 14f
         else -> 8f
     }
@@ -82,6 +84,7 @@ object TargetStyle {
         FUEL -> "Sklad paliva"
         TANK -> "Tank zničen"
         FACTORY -> "Továrna zničena"
+        BUOY -> "Zásah bóje!"
         PIRATE -> "Piráti sestřeleni"
         else -> "Balon sestřelen"
     }
@@ -91,6 +94,7 @@ object TargetStyle {
         FUEL -> 500
         TANK -> 450
         FACTORY -> 700
+        BUOY -> 500
         PIRATE -> 650
         else -> 300
     }
@@ -400,7 +404,14 @@ class Missions(
                 startRings(f)
             }
             AircraftType.HELICOPTER -> spawnPickup(f)
-            AircraftType.BOMBER -> Unit
+            AircraftType.BOMBER -> {
+                // První shoz v ose za koncem dráhy. Stačí po vzletu srovnat let.
+                if (world.map == MapType.ISLANDS && world.onRunway(f.x, f.z) &&
+                    cos(f.travelHeading) > 0.97f && goals.isEmpty()
+                ) {
+                    goals.add(Goal(GoalKind.GROUND_TARGET, 0f, World.SEA_LEVEL, Buoy.FIRST_Z, Buoy.RADIUS, TargetStyle.BUOY))
+                }
+            }
             AircraftType.AIRSHIP -> Unit
             AircraftType.DRONE -> startGates(f, takeoff = true)
         }
@@ -1069,15 +1080,33 @@ class Missions(
     }
 
     fun spawnGroundTarget(f: FlightModel, style: Int): Goal? {
+        val ocean = world.map == MapType.ISLANDS
+        // Při vzletu má zůstat nejbližším cílem bóje v ose dráhy.
+        val lead = if (ocean && type == AircraftType.BOMBER && world.onRunway(f.x, f.z) &&
+            goals.any { it.style == TargetStyle.BUOY && it.z == Buoy.FIRST_Z }
+        ) max(1400f, f.z - Buoy.FIRST_Z + 300f) else 1400f
         val r = TargetStyle.radius(style)
         var best: Goal? = null
         var choices = if (world.map == MapType.CANYONS) 3 else 1 // v kaňonech radši na dně než na plošině
         for (k in 0 until 24) {
             val ang = f.travelHeading + (rnd.nextFloat() - 0.5f) * 1.8f
-            val d = 1400f + rnd.nextFloat() * 2600f
+            val d = lead + rnd.nextFloat() * 2600f
             val px = f.x + sin(ang) * d
             val pz = f.z - cos(ang) * d
             val gh = world.groundHeight(px, pz)
+            if (ocean) {
+                if (goals.any {
+                    val dx = it.x - px
+                    val dz = it.z - pz
+                    it.kind == GoalKind.GROUND_TARGET && dx * dx + dz * dz < 340f * 340f
+                }) continue
+                // Na pevnině zůstávají běžné cíle. Na otevřeném moři se nemusí
+                // každým snímkem znovu hledat vhodná rovina pro pozemní cíl.
+                if (gh < World.SEA_LEVEL - 2f && (k >= 4 || style == TargetStyle.BUOY) &&
+                    Buoy.fits(world, px, pz)
+                ) return Goal(GoalKind.GROUND_TARGET, px, World.SEA_LEVEL, pz, Buoy.RADIUS, TargetStyle.BUOY)
+                if (style == TargetStyle.BUOY) continue
+            }
             if (gh < World.SEA_LEVEL + 1f) continue
             val slope = abs(world.groundHeight(px + r, pz) - world.groundHeight(px - r, pz)) +
                 abs(world.groundHeight(px, pz + r) - world.groundHeight(px, pz - r))
@@ -1123,7 +1152,7 @@ class Missions(
     /** Zaměřovač i vyhodnocení výbuchu musí počítat se stejnou výškou a velikostí cíle. */
     private fun inBlast(g: Goal, x: Float, y: Float, z: Float, radius: Float): Boolean {
         val dx = g.x - x
-        val dy = g.y + g.radius * 0.5f - y
+        val dy = g.y + (if (g.style == TargetStyle.BUOY) Buoy.DECK else g.radius * 0.5f) - y
         val dz = g.z - z
         val reach = radius * 0.5f + g.radius
         return dx * dx + dy * dy + dz * dz < reach * reach
@@ -1727,8 +1756,9 @@ class Missions(
                 Stage.BRAKING -> "Brzdíme…"
                 Stage.DONE -> "Let dokončen"
             }
-            AircraftType.BOMBER -> nearest(f, GoalKind.GROUND_TARGET)?.let { "Zbombarduj cíl · ${d(it)}" }
-                ?: if (started) "Hledám cíle…" else "Vzlétni a najdi cíle"
+            AircraftType.BOMBER -> nearest(f, GoalKind.GROUND_TARGET)?.let {
+                if (it.style == TargetStyle.BUOY) "Zasáhni bóji · ${d(it)}" else "Zbombarduj cíl · ${d(it)}"
+            } ?: if (started) "Hledám cíle…" else "Vzlétni a najdi cíle"
             AircraftType.FIGHTER -> {
                 val ring = nearest(f, GoalKind.RING)
                 val t = goals.count { (it.kind == GoalKind.GROUND_TARGET || it.kind == GoalKind.AIR_TARGET) && !it.dead }

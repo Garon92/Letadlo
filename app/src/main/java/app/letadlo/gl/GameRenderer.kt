@@ -43,6 +43,7 @@ import app.letadlo.game.Horizon
 import app.letadlo.game.Life
 import app.letadlo.game.LifeMeshes
 import app.letadlo.game.MapUpdates
+import app.letadlo.game.Buoy
 import app.letadlo.game.MapType
 import app.letadlo.game.MeshBuilder
 import app.letadlo.game.Orbit
@@ -287,6 +288,7 @@ class GameRenderer(
     private val impact = FloatArray(3)
     private val targetT = HashMap<Int, app.letadlo.game.MeshData>().apply {
         if (freeFlight || weapon == Weapon.NONE) return@apply
+        if (map == MapType.ISLANDS) put(TargetStyle.BUOY, Buoy.mesh())
         for (st in intArrayOf(TargetStyle.RADAR, TargetStyle.FUEL, TargetStyle.TANK, TargetStyle.FACTORY, TargetStyle.BALLOON)) {
             put(st, LifeMeshes.target(st))
         }
@@ -2442,7 +2444,7 @@ class GameRenderer(
         GoalKind.GEAR -> g.y + 12f
         GoalKind.GATE -> g.y + g.radius * 2.2f
         GoalKind.RING -> g.y + g.radius * 1.6f
-        GoalKind.GROUND_TARGET -> g.y + g.radius * 2f + 14f
+        GoalKind.GROUND_TARGET -> g.y + if (g.style == TargetStyle.BUOY) 25f else g.radius * 2f + 14f
         GoalKind.AIR_TARGET -> if (g.style == TargetStyle.BALLOON) g.y else g.y + 22f
         GoalKind.PICKUP, GoalKind.DROPOFF -> g.y + 22f
         GoalKind.RUNWAY -> g.y + 40f
