@@ -152,9 +152,12 @@ class GameActivity : Activity(), GameRenderer.Listener {
         hudPopup.animate().alpha(0f).setDuration(500).withEndAction { recentPopups.clear() }.start()
     }
     private val hideGo = Runnable { if (overlay == Overlay.NONE) countdownBox.visibility = View.GONE }
+    private lateinit var btnRetry: Button
     private lateinit var btnAgain: Button
     private lateinit var btnMenu: Button
     private val enableCrashButtons = Runnable {
+        btnRetry.isEnabled = true
+        btnRetry.animate().alpha(1f).setDuration(150).start()
         btnAgain.isEnabled = true
         btnMenu.isEnabled = true
         btnAgain.animate().alpha(1f).setDuration(150).start()
@@ -348,6 +351,8 @@ class GameActivity : Activity(), GameRenderer.Listener {
         btnPauseMenu = findViewById(R.id.btnPauseMenu)
         btnPauseRestart.setOnClickListener { confirmThen(btnPauseRestart, "Znovu?") { restartFlight() } }
         btnPauseMenu.setOnClickListener { confirmThen(btnPauseMenu, "Do menu?") { goToMenu() } }
+        btnRetry = findViewById(R.id.btnRetry)
+        btnRetry.setOnClickListener { restartFlight(resumeSection = true) }
         btnAgain = findViewById(R.id.btnAgain)
         btnMenu = findViewById(R.id.btnMenu)
         btnAgain.setOnClickListener { restartFlight() }
@@ -718,7 +723,7 @@ class GameActivity : Activity(), GameRenderer.Listener {
         pauseInfo.text = "${aircraft.title}  ·  ${map.title}  ·  ${formatTime(renderer.flight.airTime)}  ·  $info"
     }
 
-    private fun restartFlight() {
+    private fun restartFlight(resumeSection: Boolean = false) {
         if (!freeFlight && overlay == Overlay.PAUSED) {
             announceMedal()
             recordFlight(renderer.currentResult(), toast = true)
@@ -734,7 +739,7 @@ class GameActivity : Activity(), GameRenderer.Listener {
         hudPopup.text = ""
         hudWarn.visibility = warnHidden
         sound?.running = true
-        glView.queueEvent { renderer.restart() }
+        glView.queueEvent { renderer.restart(resumeSection) }
         startCountdown()
     }
 
@@ -1391,10 +1396,18 @@ class GameActivity : Activity(), GameRenderer.Listener {
             crashRecord.text = if (crashRecord.text.isEmpty()) unlocked else "${crashRecord.text}\n$unlocked"
         }
         crashRecord.visibility = if (crashRecord.text.isEmpty()) View.GONE else View.VISIBLE
+        val canRetry = freeFlight && r.retrySeconds > 0
+        btnRetry.visibility = if (canRetry) View.VISIBLE else View.GONE
+        if (canRetry) btnRetry.text = getString(R.string.retry_section, r.retrySeconds)
+        btnAgain.setText(if (canRetry) R.string.start_over else R.string.again)
+        btnAgain.setBackgroundResource(if (canRetry) R.drawable.button_secondary else R.drawable.button_primary)
+        btnAgain.setTextColor(getColor(if (canRetry) R.color.white else R.color.ink))
         setOverlay(Overlay.CRASHED)
         // panel plynule naběhne, tlačítka chvíli nereagují (prst mohl ještě střílet)
         crashPanel.alpha = 0f
         crashPanel.animate().alpha(1f).setDuration(250).start()
+        btnRetry.isEnabled = false
+        btnRetry.alpha = 0.5f
         btnAgain.isEnabled = false
         btnMenu.isEnabled = false
         btnAgain.alpha = 0.5f

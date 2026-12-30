@@ -647,6 +647,14 @@
             android:layout_marginTop="12dp"
             android:orientation="horizontal">
             <Button
+                android:id="@+id/btnRetry"
+                style="@style/Action.Primary"
+                android:layout_width="0dp"
+                android:layout_weight="1.6"
+                android:layout_marginEnd="8dp"
+                android:paddingHorizontal="6dp"
+                android:visibility="gone" />
+            <Button
                 android:id="@+id/btnAgain"
                 style="@style/Action.Primary"
                 android:layout_width="0dp"

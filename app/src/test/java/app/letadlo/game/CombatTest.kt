@@ -11,6 +11,27 @@ class CombatTest {
     private val dt = 1f / 60f
 
     @Test
+    fun retryClearsOnlyTheAircraftFireAndThereIsNoFireOnTheLake() {
+        val w = World(MapType.COUNTRYSIDE)
+        val combat = Combat(w, Life(w))
+        val f = FlightModel(w, AircraftType.SPORT)
+        f.startFreeFlight()
+        repeat(90) { f.update(dt, 0f, -0.5f) }
+        assertEquals(CrashReason.WATER, f.crashReason)
+        combat.igniteWreck(f, 3f)
+        assertTrue(combat.fires.isEmpty())
+        val house = Fire(220f, 50f, 340f, 5f)
+        combat.fires.add(house)
+        f.placeInAir(0f, w.airportHeight + 20f, 0f, 0f, 80f)
+        repeat(90) { f.update(dt, 0f, -0.95f) }
+        assertEquals(FlightPhase.CRASHED, f.phase)
+        combat.igniteWreck(f, 3f)
+        assertEquals(2, combat.fires.size)
+        combat.reset()
+        assertEquals(listOf(house), combat.fires)
+    }
+
+    @Test
     fun rocketFliesAlongTheNoseAndExplodesOnTheGround() {
         val w = World(MapType.COUNTRYSIDE)
         val life = Life(w)

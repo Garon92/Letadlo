@@ -29,7 +29,6 @@ import app.letadlo.game.Canyon
 import app.letadlo.game.ChunkMesher
 import app.letadlo.game.CannonSight
 import app.letadlo.game.Combat
-import app.letadlo.game.Fire
 import app.letadlo.game.Goal
 import app.letadlo.game.GoalKind
 import app.letadlo.game.Missions
@@ -41,6 +40,7 @@ import app.letadlo.game.Controls
 import app.letadlo.game.CrashReason
 import app.letadlo.game.DynamicBatch
 import app.letadlo.game.FlightModel
+import app.letadlo.game.FlightRetry
 import app.letadlo.game.FlightPhase
 import app.letadlo.game.FramePacing
 import app.letadlo.game.Horizon
@@ -135,6 +135,7 @@ class FlightResult(
     val stats: app.letadlo.game.FlightStats? = null,
     /** Nejrychlejší úsek dronu v tomto letu (s, 0 = žádný). */
     val bestLap: Float = 0f,
+    val retrySeconds: Int = 0,
 )
 
 class GameRenderer(
@@ -166,6 +167,7 @@ class GameRenderer(
         generateForQueries = false
     }
     val flight = FlightModel(world, aircraft).apply { if (freeFlight) startFreeFlight(alternate) }
+    private val retry = if (freeFlight) FlightRetry() else null
     private val life = Life(world)
     private val batch = DynamicBatch()
     private val windSock = WindSock()
@@ -485,8 +487,12 @@ class GameRenderer(
     }
 
     /** Volat na GL vlákně (přes queueEvent). */
-    fun restart() {
-        if (freeFlight) flight.startFreeFlight(alternate) else flight.reset()
+    fun restart(resumeSection: Boolean = false) {
+        val restored = resumeSection && retry?.restore(flight) == true
+        if (!restored) {
+            retry?.reset()
+            if (freeFlight) flight.startFreeFlight(alternate) else flight.reset()
+        }
         chase.reset()
         rescueCam?.reset()
         gearExtension = if (freeFlight && !flight.landingFlaps) 0f else 1f
@@ -494,7 +500,7 @@ class GameRenderer(
         mapTimer = 1f
         hudTimer = 1f
         life.reset()
-        dolphins?.reset()
+        dolphins?.reset(flight.totalTime)
         wake.reset()
         floatSpray?.reset()
         touchdown?.reset()
@@ -510,7 +516,8 @@ class GameRenderer(
         smokeDist = 0f
         pullUp = false
         traffic.reset()
-        if (pairFlight) {
+        // Před odletem dvojice nech partnera přiletět znovu z bezpečného odstupu.
+        if (pairFlight && flight.airTime < 30f) {
             traffic.startPair(flight)
             traffic.partner?.let { partnerSmoke?.reset(it) }
         }
@@ -534,7 +541,7 @@ class GameRenderer(
     }
 
     /** Výsledek právě probíhajícího letu (při odchodu do menu z pauzy). */
-    fun currentResult(): FlightResult = FlightResult(
+    fun currentResult(retrySeconds: Int = 0): FlightResult = FlightResult(
         world.map, aircraft, flight.crashReason ?: CrashReason.TERRAIN,
         flight.airTime, flight.distance, flight.maxAltitudeAgl, flight.hasTakenOff, victims,
         missions.score, summary(), flight.maxSpeed, missions.bestMultiplier,
@@ -544,7 +551,7 @@ class GameRenderer(
             missions.bestLandingStars, missions.gates, missions.laps, missions.aerobatics, missions.nearMisses,
             missions.trafficPasses, missions.airlinerFlights,
         ),
-        missions.bestLap,
+        missions.bestLap, retrySeconds,
     )
 
     fun release() {
@@ -732,15 +739,13 @@ class GameRenderer(
                 impactReported = true
                 victims = combat.explosion(flight.x, flight.y, flight.z, aircraft.blastRadius)
                 combat.booms = 0 // zvuk havárie obstará onImpact
-                // trosky hoří na zemi – ne pod srážkou vysoko ve vzduchu
-                val gy = world.surfaceHeight(flight.x, flight.z)
-                if (flight.crashReason != CrashReason.MIDAIR) combat.fires.add(Fire(flight.x, gy, flight.z, 3f * camScale))
+                combat.igniteWreck(flight, 3f * camScale)
                 listener.onImpact()
             }
             crashTime += dt
             if (!crashReported && crashTime > 1.4f) {
                 crashReported = true
-                listener.onCrash(currentResult())
+                listener.onCrash(currentResult(retry?.prepare(flight) ?: 0))
             }
         }
 
@@ -758,6 +763,7 @@ class GameRenderer(
             combat.update(dt, flight, weapon)
             traffic.update(dt, flight)
             missions.update(dt, flight, combat, traffic)
+            retry?.record(flight)
             wingPose?.update(flight, dt)
             if (aircraft.airship && flight.phase != FlightPhase.CRASHED && flight.rotorSpin > 0.3f) puffSteam(dt)
             updateSmoke(dt)

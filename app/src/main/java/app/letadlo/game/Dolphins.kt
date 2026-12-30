@@ -25,8 +25,8 @@ internal class Dolphins {
     private var time = 0f
     private var active = false
 
-    fun reset() {
-        time = 0f
+    fun reset(elapsed: Float = 0f) {
+        time = elapsed
         active = false
         for (d in pod) d.reset()
     }

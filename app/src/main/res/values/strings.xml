@@ -13,6 +13,8 @@
     <string name="invert_pitch">Obrátit výškovku</string>
     <string name="crash_title">Konec letu</string>
     <string name="again">Letět znovu</string>
+    <string name="retry_section">Zpět o %1$d s</string>
+    <string name="start_over">Od začátku</string>
     <string name="menu">Menu</string>
     <string name="pause">Pauza</string>
     <string name="pause_title">Pauza</string>

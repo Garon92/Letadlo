@@ -125,6 +125,7 @@ class Combat(private val world: World, private val life: Life, seed: Long = 11L)
     val blasts = ArrayList<Blast>()
     val puffs = ArrayList<Puff>()
     val fires = ArrayList<Fire>()
+    private var wreck: Fire? = null
     val scorches = ArrayList<MeshData>()
 
     /** Chunky s nově zničenými budovami – renderer je přestaví. */
@@ -155,6 +156,15 @@ class Combat(private val world: World, private val life: Life, seed: Long = 11L)
     internal val readyToFire: Boolean get() = cooldown <= 0f
     private var side = 1f
 
+    /** Po návratu do letu nesmí před pilotem dál hořet jeho vlastní stroj. */
+    internal fun igniteWreck(f: FlightModel, size: Float) {
+        if (f.crashReason == CrashReason.MIDAIR || f.crashReason == CrashReason.WATER ||
+            fires.size >= MAX_FIRES || world.isWater(f.x, f.z)) return
+        val fire = Fire(f.x, world.surfaceHeight(f.x, f.z), f.z, size)
+        wreck = fire
+        fires.add(fire)
+    }
+
     /** Vyčistí letící střely a kouř (zničení ve světě zůstává). */
     fun reset() {
         rockets.clear()
@@ -162,6 +172,8 @@ class Combat(private val world: World, private val life: Life, seed: Long = 11L)
         shells.clear()
         blasts.clear()
         puffs.clear()
+        wreck?.let { fires.remove(it) }
+        wreck = null
         cancelTrigger()
         side = 1f
         cannonSide = 1f

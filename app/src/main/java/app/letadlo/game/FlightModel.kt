@@ -268,6 +268,23 @@ class FlightModel(val world: World, val type: AircraftType = AircraftType.SPORT)
         rotorSpin = 1f
     }
 
+    /** Obnoví polohu a průběh letu, vstupy po odpočtu už patří pilotovi. */
+    internal fun resumeAt(p: FlightRetry.Point) {
+        placeInAir(p.x, p.y, p.z, p.heading, p.speed)
+        bank = p.bank
+        pitch = p.pitch
+        verticalSpeed = p.vertical
+        totalTime = p.time
+        airTime = p.air
+        distance = p.distance
+        maxSpeed = p.fastest
+        maxAltitudeAgl = p.highest
+        steam = p.steam
+        airBrake = p.brake
+        landingFlaps = p.flaps
+        supersonic = speed > SPEED_OF_SOUND
+    }
+
     /** Zhruba půl minuty k dotyku. Světla PAPI míří 300 metrů za práh. */
     internal fun startFinalApproach() {
         val toLights = 2200f
