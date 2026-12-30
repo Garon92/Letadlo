@@ -30,7 +30,7 @@ class SoftEffects(private val out: SoftBatch) {
         val water = ground < World.SEA_LEVEL
         val y = max(ground, World.SEA_LEVEL)
         val h = f.y - f.gearHeight - y
-        val strength = ramp(0.45f, 1f, f.rotorSpin) * (1f - ramp(2f, 14f, h)) * (1f - ramp(7f, 28f, f.speed))
+        val strength = ramp(0.45f, 1f, f.rotorSpin) * (1f - ramp(2f, if (water) 30f else 14f, h)) * (1f - ramp(7f, 28f, f.speed))
         if (strength < 0.01f) return
         val alpha = strength * when {
             water -> 0.55f

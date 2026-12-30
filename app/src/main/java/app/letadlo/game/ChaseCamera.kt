@@ -133,9 +133,14 @@ internal class RescueCamera {
     var offsetZ = 0f
         private set
 
+    var side = .53f
+        private set
+    var rear = .848f
+        private set
+
     fun reset() { blend = 0f }
 
-    fun update(dt: Float, f: FlightModel, goal: Goal?, focus: Float, pad: Box? = null) {
+    fun update(dt: Float, f: FlightModel, goal: Goal?, focus: Float, pad: Box? = null, raft: Goal? = null) {
         var want = 0f
         val assist = if (pad != null && f.hoverInput) 1f else f.hoverAssist
         if ((goal != null || pad != null) && f.phase == FlightPhase.AIRBORNE && assist > 0f) {
@@ -159,9 +164,13 @@ internal class RescueCamera {
                 World.smoothstep(0f, 0.85f, assist)
             if (want > 0f) {
                 val h = (f.y - height).coerceIn(0f, 88f)
-                back = 21f + 0.20f * h
-                lift = 13f + 0.46f * h
-                down = h * (0.42f - 0.18f * World.smoothstep(0f, 55f, h))
+                // Nad vodou sjet níž k boku trupu, ať je na laně vidět i člověk.
+                val sea = raft != null && raft === goal && pad == null
+                side = if (sea) .9397f else .530f
+                rear = if (sea) .342f else .848f
+                back = if (sea) 14.5f + .62f * h else 21f + .20f * h
+                lift = if (sea) 3.6f + .12f * h else 13f + .46f * h
+                down = if (sea) .434f * h else h * (.42f - .18f * World.smoothstep(0f, 55f, h))
                 offsetX = x * 0.4f
                 offsetZ = z * 0.4f
             }

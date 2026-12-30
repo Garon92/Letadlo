@@ -130,6 +130,7 @@ class Missions(
     val type: AircraftType,
     seed: Long = 5L,
     private val freeFlight: Boolean = false,
+    alternate: Boolean = false,
 ) {
 
     companion object {
@@ -250,6 +251,9 @@ class Missions(
     private val archStreak = Streak(40f)
     private val waterStreak = Streak(12f)
     private val waterRun = WaterRun(type)
+    internal var raft = if (freeFlight && alternate && world.map == MapType.ISLANDS && type.helicopter)
+        SeaRescue(true) else null
+        private set
     private val baskets = if (world.map == MapType.COUNTRYSIDE) BasketPass() else null
     private val bridges = when (world.map) {
         MapType.CITY -> BridgePass()
@@ -273,7 +277,8 @@ class Missions(
         return 1f / (1 shl min(s.n, 4))
     }
 
-    fun reset() {
+    fun reset(resumeTime: Float = 0f) {
+        if (freeFlight) raft?.restart(resumeTime) else raft = null
         score = 0; multiplier = 1; comboLeft = 0f
         rings = 0; targets = 0; rescued = 0; landingsScored = 0; nearMisses = 0
         gateFlip = false
@@ -313,6 +318,7 @@ class Missions(
             return
         }
         clock += dt
+        raft?.pose(f.totalTime)
         if (f.landings < seenLandings) seenLandings = f.landings // letový model začal znovu
         if (f.phase == FlightPhase.AIRBORNE) {
             airSinceTouch += dt
@@ -375,6 +381,15 @@ class Missions(
         if (freeFlight) {
             // Ve volném letu zůstane zvuk průletu a zpětná vazba na triky. Bez generování úkolů.
             if (type.drone) updateFlips(f)
+            raft?.let { boat ->
+                if (boat.waiting && operateWinch(dt, f, boat.target, f.hoverInput)) {
+                    boat.hoisted(f.totalTime)
+                    f.hoverAssist = 0f
+                    winch = 0f
+                    winchGoal = null
+                    popups.add(Popup("Trosečník na palubě!", 0, Fx.BIG))
+                }
+            }
             if (type == AircraftType.AIRLINER && f.brake) updateAirliner(dt, f)
             combat?.recentExplosions?.clear()
             return
@@ -1664,8 +1679,25 @@ class Missions(
      */
     private fun hoverAssist(g: Goal, f: FlightModel): Float {
         val d = sqrt(dist2(g, f))
+        if (freeFlight && !f.hoverInput && g === raft?.target) {
+            // Otočení ve visu od člunu umožní znovu se rozletět i bez záchrany.
+            val ahead = (g.x - f.x) * sin(f.heading) - (g.z - f.z) * cos(f.heading)
+            if (ahead < -2f) return 0f
+        }
         val near = if (d < g.radius + 4f) 1f else 0.92f * World.smoothstep(150f, 30f, d)
         return near * World.smoothstep(150f, 80f, f.y - f.gearHeight - g.y)
+    }
+
+    private fun operateWinch(dt: Float, f: FlightModel, target: Goal?, enabled: Boolean): Boolean {
+        f.hoverAssist = if (target != null) hoverAssist(target, f) else 0f
+        if (enabled && target != null && hoveringOver(target, f)) {
+            winch = min(1f, winch + dt / WINCH_TIME)
+            winchGoal = target
+        } else {
+            winch = max(0f, winch - dt * 2f / WINCH_TIME)
+            if (winch == 0f) winchGoal = null
+        }
+        return winch >= 1f
     }
 
     private fun updateRescue(dt: Float, f: FlightModel) {
@@ -1674,21 +1706,15 @@ class Missions(
         val drop = goals.firstOrNull { it.kind == GoalKind.DROPOFF }
         // u cíle vrtulník sám zpomalí, ať jde nad ním viset (naviják) i přistát
         val target = drop ?: pickup
-        f.hoverAssist = if (target != null) hoverAssist(target, f) else 0f
-        if (target != null && hoveringOver(target, f)) {
-            winch = min(1f, winch + dt / WINCH_TIME)
-            winchGoal = target
-        } else {
-            winch = max(0f, winch - dt * 2f / WINCH_TIME)
-            if (winch == 0f) winchGoal = null
-        }
-        val winched = winch >= 1f
+        val winched = operateWinch(dt, f, target, true)
         if (pickup != null && (landedAt(pickup, f) || (winched && winchGoal === pickup))) {
+            if (pickup === raft?.target) raft?.hoisted(f.totalTime)
             goals.remove(pickup)
             carrying = true
             winch = 0f
             winchGoal = null
-            popups.add(Popup(if (winched) "Naviják: zraněný na palubě! Leť do nemocnice" else "Zraněný na palubě! Leť do nemocnice", 0, Fx.SMALL))
+            val rescuedWho = if (pickup === raft?.target) "Trosečník" else "Zraněný"
+            popups.add(Popup("$rescuedWho na palubě! Leť do nemocnice", 0, Fx.SMALL))
             goals.add(Goal(GoalKind.DROPOFF, HOSPITAL_X, world.airportHeight, HOSPITAL_Z, 14f))
         } else if (drop != null && (landedAt(drop, f) || (winched && winchGoal === drop))) {
             winch = 0f
@@ -1705,7 +1731,10 @@ class Missions(
         } else if (pickup != null && (rescueTimer > 240f || dist2(pickup, f) > 8000f * 8000f)) {
             // k zraněnému se nedá dostat (nebo odletěl daleko) – převezme ho sanitka
             goals.remove(pickup)
-            popups.add(Popup("Zraněného odvezla sanitka – nové volání", 0))
+            val help = if (pickup === raft?.target) "Trosečníka převzala loď" else "Zraněného odvezla sanitka"
+            winch = 0f
+            winchGoal = null
+            popups.add(Popup("$help · nové volání", 0))
             spawnPickup(f)
         }
     }
@@ -1713,9 +1742,18 @@ class Missions(
     /** Místo, kde čeká zraněný: střecha mrakodrapu, horský svah, louka u vesnice… */
     fun spawnPickup(f: FlightModel) {
         rescueTimer = 0f
+        raft = null
         if (world.map == MapType.ISLANDS && abs(f.x) < 4000f && abs(f.z) < 4000f) {
             // Mýtiny jsou přístupné od moře a vždy volné, i před načtením okolí.
-            val cay = Islands.cays[rescued % Islands.cays.size]
+            val leg = rescued % (Islands.cays.size + 1)
+            if (leg == 1) {
+                val boat = SeaRescue(false)
+                boat.pose(f.totalTime)
+                raft = boat
+                goals.add(boat.target)
+                return
+            }
+            val cay = Islands.cays[if (leg > 1) leg - 1 else leg]
             goals.add(Goal(GoalKind.PICKUP, cay.x, world.groundHeight(cay.x, cay.z), cay.z, 10f))
             return
         }
@@ -1802,11 +1840,13 @@ class Missions(
         val h = winchHeight(g, f)
         val over = overTarget(g, f)
         val hospital = g.kind == GoalKind.DROPOFF
+        val offshore = g === raft?.target
         // Na stoupání ke střeše upozorni předem. Klesat naváděj až nad cílem.
         if (!over && (d >= 250f || h > WINCH_MIN)) {
+            if (offshore) return "K záchrannému člunu · ${fmtDist(d)}"
             return if (hospital) "Do nemocnice na letišti · ${fmtDist(d)}" else "Zastav nad zraněným · ${fmtDist(d)}"
         }
-        val place = if (hospital) "Nemocnice" else "Zraněný"
+        val place = if (hospital) "Nemocnice" else if (offshore) "Trosečník" else "Zraněný"
         val action = when {
             f.phase != FlightPhase.AIRBORNE && h > WINCH_MIN -> "Vzleť nad cíl"
             h <= WINCH_MIN -> "Vystoupej o ${fmtDist(15f - h)}"
@@ -1896,7 +1936,8 @@ class Missions(
 
     /** Hlavní cíl, ke kterému ukazuje šipka na obrazovce. */
     fun primaryGoal(f: FlightModel): Goal? = when (type) {
-        AircraftType.HELICOPTER -> goals.firstOrNull { it.kind == GoalKind.DROPOFF } ?: goals.firstOrNull { it.kind == GoalKind.PICKUP }
+        AircraftType.HELICOPTER -> raft?.takeIf { it.waiting }?.target
+            ?: goals.firstOrNull { it.kind == GoalKind.DROPOFF } ?: goals.firstOrNull { it.kind == GoalKind.PICKUP }
         AircraftType.AIRLINER -> if (stage == Stage.LAND) goals.firstOrNull { it.kind == GoalKind.RUNWAY } else firstActive(GoalKind.RING)
         AircraftType.GLIDER -> f.soaring?.takeIf {
             !freeFlight && f.phase == FlightPhase.AIRBORNE && it.tow <= 0f && it.distance > 170f

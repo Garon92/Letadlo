@@ -64,6 +64,7 @@ import app.letadlo.game.Orbit
 import app.letadlo.game.ObstacleKind
 import app.letadlo.game.Rot
 import app.letadlo.game.RescueCamera
+import app.letadlo.game.RescueRaft
 import app.letadlo.game.AlpineRail
 import app.letadlo.game.Cableway
 import app.letadlo.game.CableMesh
@@ -102,6 +103,8 @@ class HudState(
     val waterDistance: Float,
     val trainDistance: Float,
     val burnerVolume: Float,
+    val winch: Float,
+    val seaHint: String?,
     val phase: FlightPhase,
     val airTime: Float,
     val hasTakenOff: Boolean,
@@ -199,6 +202,7 @@ class GameRenderer(
     private val life = Life(world)
     private val batch = DynamicBatch()
     private val windSock = WindSock()
+    private val nightRescue = freeFlight && alternate && aircraft.helicopter && map == MapType.ISLANDS
     private val festival = if (map == MapType.COUNTRYSIDE) FestivalView() else null
     private val balloonFlight = freeFlight && alternate && festival != null && BalloonFestival.featured(aircraft)
     private var festivalSight = false
@@ -225,7 +229,7 @@ class GameRenderer(
         freeFlight && !alternate && map == MapType.MOUNTAINS && aircraft == AircraftType.SPORT -> 1
         !alternate || firefighting -> 0
         balloonFlight -> 1
-        map == MapType.MOUNTAINS -> 2
+        map == MapType.MOUNTAINS || nightRescue -> 2
         map == MapType.CANYONS || map == MapType.CITY || map == MapType.ISLANDS -> 1
         else -> 0
     }
@@ -250,7 +254,7 @@ class GameRenderer(
     /** Cíle, body a kombo. */
     // Úvodní brána zůstane nad dráhou. I po novém spuštění hry dál čeká jiná trať.
     val missions = if (aircraft.drone && !freeFlight) Missions(world, aircraft, seed = System.nanoTime())
-        else Missions(world, aircraft, freeFlight = freeFlight)
+        else Missions(world, aircraft, freeFlight = freeFlight, alternate = alternate)
 
     private val radius = if (map == MapType.MOUNTAINS || aircraft == AircraftType.FIGHTER || aircraft == AircraftType.AIRLINER) 7 else 6
     /** Dohled se při pomalém vykreslování zkracuje (adaptivní kvalita), mlha se mu plynule přizpůsobí. */
@@ -313,7 +317,7 @@ class GameRenderer(
     private var curFogStart = 0f
     private var curFogEnd = 0f
     val chase = ChaseCamera(aircraft)
-    private val rescueCam = if (aircraft.helicopter && (!freeFlight || world.hasCity)) RescueCamera() else null
+    private val rescueCam = if (aircraft.helicopter && (!freeFlight || world.hasCity || nightRescue)) RescueCamera() else null
     private val eye = AircraftMeshes.eye(aircraft)
     private val camScale = when (aircraft) {
         AircraftType.GLIDER -> 1.16f
@@ -555,7 +559,7 @@ class GameRenderer(
         touchdown?.reset()
         combat.reset()
         festivalSight = false
-        missions.reset()
+        missions.reset(if (restored) flight.totalTime else 0f)
         chunks.loadNow(flight.x, flight.z, 1)
         crashTime = 0f
         crashReported = false
@@ -941,6 +945,8 @@ class GameRenderer(
                     overDeck = flight.deckRun || world.onCarrier(flight.x, flight.z),
                     overWater = world.isWater(flight.x, flight.z),
                     waterDistance = flight.waterDistance,
+                    winch = if (running) missions.winch else 0f,
+                    seaHint = missions.raft?.hint(flight, missions.winch),
                     burnerVolume = festival?.volume ?: 0f,
                     trainDistance = if (viaduct != null) AlpineRail.distance(flight) else Float.POSITIVE_INFINITY,
                     phase = flight.phase,
@@ -1262,13 +1268,12 @@ class GameRenderer(
                 lz = World.lerp(lz, f.z - hz * lag * .45f, w)
             }
             rescueCam?.let { rc ->
-                rc.update(dt, f, missions.primaryGoal(f), chase.focus, missions.landingPad?.focus)
+                rc.update(dt, f, missions.primaryGoal(f), chase.focus, missions.landingPad?.focus, missions.raft?.target)
                 val w = rc.blend
                 if (w > 0f) {
-                    // Pohled přes bok pod úhlem 32°, aby lano nezakrýval ocas.
-                    tx = World.lerp(tx, f.x - (hx * 0.848f + hz * 0.530f) * rc.back, w)
+                    tx = World.lerp(tx, f.x - (hx * rc.rear + hz * rc.side) * rc.back, w)
                     ty = World.lerp(ty, f.y + rc.lift, w)
-                    tz = World.lerp(tz, f.z - (hz * 0.848f - hx * 0.530f) * rc.back, w)
+                    tz = World.lerp(tz, f.z - (hz * rc.rear - hx * rc.side) * rc.back, w)
                     lx = World.lerp(lx, f.x + rc.offsetX, w)
                     ly = World.lerp(ly, f.y - rc.down, w)
                     lz = World.lerp(lz, f.z + rc.offsetZ, w)
@@ -1674,6 +1679,28 @@ class GameRenderer(
             effects.afterburner(model2, flight.speed / aircraft.maxSpeed, time, if (idle) 1f else flight.airBrake)
         }
         if (aircraft.helicopter) effects.downwash(flight, time)
+        missions.raft?.let { boat ->
+            val g = boat.target
+            if (boat.waiting && near(g.x, g.y, g.z, 1700f * rangeK, 8f)) {
+                val x = g.x - 1.52f * cos(boat.yaw)
+                val z = g.z + 1.52f * sin(boat.yaw)
+                val size = (sqrt((x - camX) * (x - camX) + (z - camZ) * (z - camZ)) * .036f).coerceIn(2f, 27f)
+                val blink = abs((flight.totalTime % 1.1f) - .55f)
+                val lamp = .4f + .6f * (1f - World.smoothstep(.04f, .29f, blink))
+                soft.puff(x, g.y + .96f, z, size, SoftBatch.GLOW, 0f, 1f, .039f, .015f, lamp)
+                soft.puff(x, g.y + .96f, z, size * .29f, SoftBatch.GLOW, 0f, 1f, .6f, .32f, lamp)
+                if (tod > 0 && flight.phase == FlightPhase.AIRBORNE && flight.hoverAssist > 0f) {
+                    val sx = flight.x + 2.4f * sin(flight.heading)
+                    val sz = flight.z - 2.4f * cos(flight.heading)
+                    val sy = flight.y - 1.15f
+                    val beam = flight.hoverAssist * World.smoothstep(3f, 14f, sy) *
+                        (1f - World.smoothstep(30f, 80f, sy))
+                    soft.streak(sx, sy, sz, .20f, .25f * beam, 0f,
+                        g.x, g.y, g.z, .23f * sy, .048f * beam, 1f, .66f, .82f, 1f, SoftBatch.SPARK)
+                    soft.puff(sx, sy, sz, 1.1f, SoftBatch.GLOW, 0f, .74f, .93f, 1f, .66f * beam)
+                }
+            }
+        }
         wake.draw(soft, quality > 0)
         dolphins?.draw(soft, quality)
         festival?.flames(soft, flight.totalTime)
@@ -1815,8 +1842,8 @@ class GameRenderer(
         }
         if (missions.winchGoal != null && missions.winch > 0f && flight.phase == FlightPhase.AIRBORNE) {
             val top = flight.y - aircraft.gearHeight + 0.6f
-            val by = winchPose.y + 1.6f
-            if (top > by) line(trailBatch, flight.x, top, flight.z, winchPose.x, by, winchPose.z, 0.07f, 0.12f, 0.1f, 0.09f, 0.95f)
+            val by = winchPose.y + if (missions.winchGoal === missions.raft?.target) 1.39f else 1.6f
+            if (top > by) line(trailBatch, flight.x, top, flight.z, winchPose.x, by, winchPose.z, 0.07f, 0.37f, 0.31f, 0.22f, 0.95f)
         }
         trails.upload(trailBatch)
     }
@@ -2027,7 +2054,11 @@ class GameRenderer(
     /** Pro minimapu: cíle misí a k nim cizí letadla (druh 8). */
     private fun mapMarkers(): FloatArray {
         val air = flight.soaring
+        val boat = missions.raft
         val goals = when {
+            nightRescue && boat != null && boat.waiting -> boat.target.let {
+                floatArrayOf(it.x, it.z, GoalKind.PICKUP.ordinal.toFloat())
+            }
             scoop != null && scoop.burning -> floatArrayOf(scoop.fireX, scoop.fireZ, 9f)
             air != null && air.tow <= 0f && flight.phase == FlightPhase.AIRBORNE &&
                 air.distance.isFinite() && flight.altitudeAgl > 30f && flight.y < 3650f ->
@@ -2156,8 +2187,20 @@ class GameRenderer(
             if (!near(t.x, t.y + t.hubHeight, t.z, 3500f, 45f)) continue
             TurbineRotor.addTo(batch, bladesT, t, airfieldTime)
         }
+        missions.raft?.let { boat ->
+            val g = boat.target
+            if (near(g.x, g.y, g.z, 1700f * rangeK, 5f)) {
+                batch.add(RescueRaft.mesh, g.x, g.y - .25f, g.z, boat.yaw)
+                if (boat.waiting) {
+                    if (missions.winchGoal === g && missions.winch > 0f) {
+                        batch.add(RescueRaft.survivor, winchPose.x, winchPose.y, winchPose.z, boat.yaw)
+                    } else batch.add(RescueRaft.survivor, g.x, g.y, g.z, boat.yaw)
+                }
+            }
+        }
         // cíle misí
         for (g in missions.goals) {
+            if (g === missions.raft?.target) continue
             if (g.dead || !near(g.x, g.y, g.z, 6000f, 60f)) continue
             when (g.kind) {
                 GoalKind.GROUND_TARGET -> {
@@ -2235,6 +2278,24 @@ class GameRenderer(
             Matrix.multiplyMV(v4, 0, model2, 0, v4b, 0)
             val l2 = sqrt(v4[0] * v4[0] + v4[1] * v4[1] + v4[2] * v4[2])
             spot[4] = v4[0] / l2; spot[5] = v4[1] / l2; spot[6] = v4[2] / l2
+            // Při přiblížení přebírá pátrací světlomet záchranář pod trupem.
+            val rescue = missions.raft
+            if (rescue != null && rescue.waiting) {
+                val g = rescue.target
+                val dx = g.x - spot[0]
+                val dy = g.y - spot[1]
+                val dz = g.z - spot[2]
+                val d = sqrt(dx*dx + dy*dy + dz*dz).coerceAtLeast(.1f)
+                val aim = (1f - World.smoothstep(130f, 240f, d)) * World.smoothstep(2f, 12f, -dy)
+                if (aim > 0f) {
+                    val ax = World.lerp(spot[4], dx / d, aim)
+                    val ay = World.lerp(spot[5], dy / d, aim)
+                    val az = World.lerp(spot[6], dz / d, aim)
+                    val length = sqrt(ax*ax + ay*ay + az*az).coerceAtLeast(.001f)
+                    spot[4] = ax / length; spot[5] = ay / length; spot[6] = az / length
+                    spot[3] += .8f * aim
+                }
+            }
         } else {
             spot[0] = 0f; spot[1] = 0f; spot[2] = 0f; spot[3] = 0f
             spot[4] = 0f; spot[5] = -1f; spot[6] = 0f

@@ -20,6 +20,7 @@ internal fun freeStartName(map: MapType, aircraft: AircraftType, alternate: Bool
 
 private fun mapStartName(map: MapType, aircraft: AircraftType, alternate: Boolean): String = when (map) {
     MapType.ISLANDS -> when {
+        alternate && aircraft.helicopter -> "Noční záchrana"
         alternate && aircraft == AircraftType.FIGHTER -> "Na palubu"
         alternate && aircraft == AircraftType.SPORT -> "Hašení z moře"
         alternate -> "Nad lagunou"
@@ -81,7 +82,8 @@ internal fun FlightModel.startFreeFlight(alternate: Boolean = false) {
     val slow = type.vertical
     if (alternate) {
         when (world.map) {
-            MapType.ISLANDS -> if (type == AircraftType.FIGHTER) {
+            MapType.ISLANDS -> if (type.helicopter) SeaRescue.start(this)
+            else if (type == AircraftType.FIGHTER) {
                 placeInAir(Carrier.X, Carrier.DECK + gearHeight + 72.55f, Carrier.Z + 1585f, 0f, 80f)
                 deckRun = true
             } else if (floats) {

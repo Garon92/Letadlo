@@ -1096,6 +1096,7 @@ class GameActivity : Activity(), GameRenderer.Listener {
             it.speed = s.speedKmh / 3.6f
             it.flybyHeight = if (s.phase == FlightPhase.AIRBORNE) s.agl.toFloat() else Float.POSITIVE_INFINITY
             it.spray = s.spray
+            if (aircraft.helicopter) it.winchProgress = s.winch
             it.lift = s.vario
             it.airBrake = s.airBrake
             if (map == MapType.COUNTRYSIDE) it.burnerVolume = s.burnerVolume
@@ -1241,6 +1242,7 @@ class GameActivity : Activity(), GameRenderer.Listener {
                 String.format(Locale.ROOT, "Rozjezd… vzlet při %d km/h", (aircraft.rotateSpeed * 3.6f).toInt())
             s.floatsOverWater && s.landings == 0 && s.airTime < 5f && s.agl < 30 ->
                 "Plováky · mírným klesáním přistaneš na vodě."
+            s.seaHint != null -> s.seaHint
             s.roofHint != null -> s.roofHint
             aircraft.helicopter && renderer.flight.hoverInput -> null
             aircraft.helicopter && s.phase == FlightPhase.AIRBORNE && s.airTime < 4f ->

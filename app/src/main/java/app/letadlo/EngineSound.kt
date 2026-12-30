@@ -7,6 +7,7 @@ import app.letadlo.game.AircraftType
 import app.letadlo.game.AlpineRail
 import app.letadlo.game.GliderSound
 import app.letadlo.game.BurnerSound
+import app.letadlo.game.WinchSound
 import app.letadlo.game.PassSound
 import app.letadlo.game.TrafficPass
 import app.letadlo.game.TrainSound
@@ -44,6 +45,7 @@ class EngineSound(private val type: AircraftType = AircraftType.SPORT) {
     @Volatile var spray = 0f
 
     @Volatile var burnerVolume = 0f
+    @Volatile var winchProgress = 0f
     @Volatile private var trainDistance = Float.POSITIVE_INFINITY
     @Volatile private var trainClosing = 0f
     private var trainTime = 0f
@@ -228,6 +230,7 @@ class EngineSound(private val type: AircraftType = AircraftType.SPORT) {
         val buf = ShortArray(512)
         val rnd = Random()
         val surface = SurfaceRush(type)
+        val winch = if (heli) WinchSound(rate) else null
         val burner = BurnerSound(rate)
         val train = TrainSound(AlpineRail.TRAIN_SPEED)
         val glider = if (type == AircraftType.GLIDER) GliderSound(rate) else null
@@ -335,6 +338,8 @@ class EngineSound(private val type: AircraftType = AircraftType.SPORT) {
                     val effect = passing ?: PassSound(rate).also { passing = it }
                     effect.start(pass.type, pass.miss, pass.speed, pass.eta)
                 }
+                winch?.setProgress(if (on) winchProgress else 0f)
+                val hoist = winch?.takeIf { it.active }
                 burner.setLevel(if (on) burnerVolume else 0f)
                 val flame = burner.takeIf { it.active }
                 val crossing = passing?.takeIf { it.active }
@@ -403,6 +408,7 @@ class EngineSound(private val type: AircraftType = AircraftType.SPORT) {
                     }
                     out = out * engineGain + wind * windVol * 0.8
                     if (nearSurface) out += surface.sample(noise)
+                    if (hoist != null) out += hoist.sample(noise)
                     if (flame != null) out += flame.sample(noise)
                     if (rail) out += train.sample(noise)
                     if (crossing != null) out += crossing.sample(noise)

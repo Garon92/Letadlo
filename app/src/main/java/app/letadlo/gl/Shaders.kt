@@ -575,6 +575,15 @@ object Shaders {
                 float glint = pow(shine, 64.0);
                 col += uLightColor * (glint * 0.48 + glint * glint * glint * 1.36);
                 col *= 0.59 + sun * 0.41;
+                if (uSpot.w > 0.0 && dist < 520.0) {
+                    vec3 d = vWorld - uSpot.xyz;
+                    float d2 = max(dot(d, d), 0.001);
+                    float cone = dot(d * inversesqrt(d2), uSpotDir);
+                    float beam = smoothstep(0.94, 0.986, cone) + 0.44 * smoothstep(0.988, 1.0, cone);
+                    float ripple = 0.70 + 0.46 * chop.g + 0.26 * waves.r;
+                    float strength = beam * ripple * uSpot.w * (1.0 - smoothstep(310.0, 520.0, dist));
+                    col += vec3(0.047, 0.135, 0.148) * strength / (1.0 + 0.00024 * d2);
+                }
                 fragColor = vec4(applyFog(col, dist), 1.0);
                 return;
             }
@@ -685,7 +694,9 @@ object Shaders {
                 float dl = max(length(d), 0.001);
                 float cone = smoothstep(0.93, 0.985, dot(d / dl, uSpotDir));
                 float att = 1.0 / (1.0 + dl * dl * 0.00004);
-                lit += base * vec3(1.0, 0.95, 0.85) * cone * att * uSpot.w;
+                // Při visu osvítí světlomet střechu i bok člunu pod jiným úhlem.
+                float exposure = uMode == 2 ? 0.17 + 0.29 * max(0.0, -dot(n, d / dl)) : 1.0;
+                lit += base * vec3(1.0, 0.95, 0.85) * cone * att * uSpot.w * exposure;
             }
             fragColor = vec4(applyFog(lit + emis * uNight, dist), 1.0);
         }
