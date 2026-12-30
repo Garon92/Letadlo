@@ -19,6 +19,7 @@ import app.letadlo.game.PrecipitationClip
 import app.letadlo.game.Turbine
 import app.letadlo.game.TurbineRotor
 import app.letadlo.game.Weapon
+import app.letadlo.game.FloatSpray
 import app.letadlo.game.WakeTrail
 import app.letadlo.game.AircraftType
 import app.letadlo.game.AirlinerPose
@@ -77,6 +78,8 @@ class HudState(
     val altitude: Int,
     val agl: Int,
     val spray: Float,
+    val floatsOverWater: Boolean,
+    val waterDistance: Float,
     val trainDistance: Float,
     val phase: FlightPhase,
     val airTime: Float,
@@ -336,6 +339,7 @@ class GameRenderer(
     private val softMesh = DynamicMesh()
     private val effects = SoftEffects(soft)
     private val wake = WakeTrail()
+    private val floatSpray = if (flight.floats) FloatSpray() else null
     private val touchdown = if (aircraft == AircraftType.AIRLINER) Touchdown(flight) else null
     private lateinit var softProg: GlProgram
 
@@ -485,6 +489,7 @@ class GameRenderer(
         hudTimer = 1f
         life.reset()
         wake.reset()
+        floatSpray?.reset()
         touchdown?.reset()
         combat.reset()
         missions.reset()
@@ -563,12 +568,12 @@ class GameRenderer(
         for (type in AirTraffic.TYPES + world.parkedAircraft.map { it.type } + aircraft) {
             fleet.getOrPut(type) { FlightMeshes(type) }
         }
-        player = fleet.getValue(aircraft)
+        player = if (flight.floats) FlightMeshes(aircraft, floats = true) else fleet.getValue(aircraft)
         shadows = SunShadows(chase.distance * CRAFT_SHADOW)
         SurfaceNoise.upload()
         cockpitMesh = GpuMesh(cabin.panel())
         instruments.init()
-        shadow = GpuMesh(AircraftMeshes.shadow(aircraft))
+        shadow = GpuMesh(AircraftMeshes.shadow(aircraft, flight.floats))
         airport = GpuMesh(ChunkMesher.airport(world))
         if (world.hasCity) {
             bridges = Array(RiverBridge.all.size) { i ->
@@ -739,6 +744,7 @@ class GameRenderer(
         if (running) {
             life.update(dt, camX, camZ, flight)
             wake.fly(dt, flight)
+            floatSpray?.update(dt, flight)
             touchdown?.step(dt)
             for (boat in life.boats) boat.wake.sail(dt, boat)
             combat.update(dt, flight, weapon)
@@ -836,7 +842,9 @@ class GameRenderer(
                     speedKmh = (flight.speed * 3.6f).toInt(),
                     altitude = flight.y.toInt(),
                     agl = max(0f, flight.altitudeAgl).toInt(),
-                    spray = wake.intensity,
+                    spray = max(wake.intensity, floatSpray?.intensity ?: 0f),
+                    floatsOverWater = flight.floatsOverWater,
+                    waterDistance = flight.waterDistance,
                     trainDistance = if (viaduct != null) AlpineRail.distance(flight) else Float.POSITIVE_INFINITY,
                     phase = flight.phase,
                     airTime = flight.airTime,
@@ -1504,6 +1512,7 @@ class GameRenderer(
         if (jet) effects.afterburner(model2, flight.speed / aircraft.maxSpeed, time, flight.airBrake)
         if (aircraft.helicopter) effects.downwash(flight, time)
         wake.draw(soft, quality > 0)
+        floatSpray?.draw(soft, quality)
         touchdown?.draw(soft)
         for (boat in life.boats) {
             if (near(boat.x, World.SEA_LEVEL, boat.z, 900f * rangeK, 45f)) boat.wake.draw(soft, false)
@@ -1873,7 +1882,7 @@ class GameRenderer(
             px += sin(h) * hs * st
             pz -= cos(h) * hs * st
             val t = st * k
-            val clearance = f.y + f.verticalSpeed * t - aircraft.gearHeight - world.surfaceHeight(px, pz)
+            val clearance = f.y + f.verticalSpeed * t - f.gearHeight - world.surfaceHeight(px, pz)
             if (clearance < 2f) {
                 // mírný sestup na dráhu je přistání, ne nebezpečí
                 if (world.onRunway(px, pz) && f.verticalSpeed > -6f) return false
@@ -2276,7 +2285,7 @@ class GameRenderer(
         val agl = f.altitudeAgl
         if (!crashed && agl < 220f) {
             // vržený stín dosáhne jen pár metrů, výš ho vystřídá skvrna přímo pod letadlem – podle ní se odhaduje výška
-            val reach = (agl + aircraft.gearHeight) / sk.dir[1] / (2f * chase.distance * CRAFT_SHADOW)
+            val reach = (agl + f.gearHeight) / sk.dir[1] / (2f * chase.distance * CRAFT_SHADOW)
             val blob = if (shadows.craftOn) World.smoothstep(0.58f, 0.97f, reach) else 1f
             shadowModel(f.x, f.z, f.heading)
             p.setMatrix("uModel", model)

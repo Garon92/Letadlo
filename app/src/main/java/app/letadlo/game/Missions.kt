@@ -188,6 +188,7 @@ class Missions(
         private set
     private var lapGates = 0
     private var lapTime = 0f
+    private var wasOnWater = false
     private var seenFlips = 0
     private var gateFlip = false
     private var seenLoops = 0
@@ -269,6 +270,7 @@ class Missions(
         objective = ""
         clock = 0f
         waterRun.reset()
+        wasOnWater = false
         landingPad?.reset()
         bridges?.reset()
         lastBridge = -100f
@@ -308,6 +310,16 @@ class Missions(
         }
         nearCooldown -= dt
         if (!freeFlight) updateLowFlying(dt, f)
+        if (f.onWater != wasOnWater) {
+            wasOnWater = f.onWater
+            if (f.onWater) {
+                waterRun.reset()
+                val label = if (f.touchdownVs > -2.6f) "Hladké přistání na vodě" else "Na hladině!"
+                popups.add(Popup(label, 0, Fx.WHOOSH))
+            } else if (f.waterDistance >= 35f) {
+                popups.add(Popup("Skluz po vodě · ${f.waterDistance.toInt()} m", 0, Fx.WHOOSH))
+            }
+        }
         val metres = waterRun.update(dt, f)
         if (metres > 0 && clock - waterStreak.last >= 3f) {
             val base = min(360, 60 + 60 * metres / waterRun.minimum)

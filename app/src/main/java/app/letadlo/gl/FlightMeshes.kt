@@ -7,11 +7,11 @@ import app.letadlo.game.AirlinerPanels
 import app.letadlo.game.AirlinerPose
 import app.letadlo.game.FighterBrake
 
-/** Jediná sada bufferů na typ stroje, společná pro hráče, provoz a stojánku. */
-internal class FlightMeshes(type: AircraftType) {
+/** Sada bufferů pro danou variantu stroje. Provoz a stojánka sdílejí běžnou variantu. */
+internal class FlightMeshes(type: AircraftType, floats: Boolean = false) {
     private val panels = if (type == AircraftType.AIRLINER) AirlinerPanels() else null
     private val shield = if (type == AircraftType.FIGHTER) FighterBrake() else null
-    private val body = GpuMesh(if (panels != null) AircraftMeshes.airliner(panels) else AircraftMeshes.body(type))
+    private val body = GpuMesh(if (panels != null) AircraftMeshes.airliner(panels) else AircraftMeshes.body(type, floats))
     private var moving: DynamicMesh? = null
     private val gear: GpuMesh?
     /** Horní konec podvozkových noh. Do něj se podvozek zasouvá, aby kola neprošla křídlem. */

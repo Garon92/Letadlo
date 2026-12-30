@@ -32,8 +32,8 @@ object AircraftMeshes {
 
     // ------------------------------------------------------------------ veřejné API
 
-    fun body(type: AircraftType): MeshData = when (type) {
-        AircraftType.SPORT -> sport()
+    fun body(type: AircraftType, floats: Boolean = false): MeshData = when (type) {
+        AircraftType.SPORT -> sport(floats)
         AircraftType.FIGHTER -> fighter()
         AircraftType.AIRLINER -> airliner()
         AircraftType.HELICOPTER -> helicopter()
@@ -120,13 +120,14 @@ object AircraftMeshes {
     }
 
     /** Plochý obrys pro stín (y = 0). */
-    fun shadow(type: AircraftType): MeshData {
+    fun shadow(type: AircraftType, floats: Boolean = false): MeshData {
         val mb = MeshBuilder(32)
         fun rect(x0: Float, z0: Float, x1: Float, z1: Float) =
             mb.quad(x0, 0f, z1, x1, 0f, z1, x1, 0f, z0, x0, 0f, z0, 0f, 0f, 0f)
         when (type) {
             AircraftType.SPORT -> {
                 rect(-5.2f, -0.9f, 5.2f, 0.2f); rect(-0.6f, -3.7f, 0.6f, 3.9f); rect(-1.9f, 3.2f, 1.9f, 3.9f)
+                if (floats) SportFloats.addShadow(mb)
             }
             AircraftType.FIGHTER -> {
                 mb.quad(-0.9f, 0f, 4.8f, 0.9f, 0f, 4.8f, 5f, 0f, 4.6f, -5f, 0f, 4.6f, 0f, 0f, 0f)
@@ -261,8 +262,8 @@ object AircraftMeshes {
 
     // ------------------------------------------------------------------ sportovní
 
-    private fun sport(): MeshData {
-        val mb = MeshBuilder(3072)
+    private fun sport(floats: Boolean): MeshData {
+        val mb = MeshBuilder(if (floats) 5376 else 3072)
         val st = arrayOf(
             floatArrayOf(-3.62f, .29f, .29f, .05f),
             floatArrayOf(-3.38f, .54f, .5f, .045f),
@@ -318,6 +319,7 @@ object AircraftMeshes {
                 Rib(1.58f, .41f, 3.21f, 4f, .055f, RED),
                 Rib(1.99f, .45f, 3.45f, 3.92f, .034f, RED))
             light(mb, s * 5.3f, .06f, -.4f, if (side > 0) NAV_GREEN else NAV_RED)
+            if (floats) continue
             val x = s * 1.35f
             mb.wheel(x, -.65f, -AircraftType.SPORT.gearHeight, -.19f, .28f, .11f)
             // Laminátové kryty hlavního podvozku.
@@ -334,7 +336,8 @@ object AircraftMeshes {
             Rib(0f, 1.23f, 3.31f, 4.15f, .078f, NAVY),
             Rib(0f, 1.45f, 3.42f, 4.15f, .066f, RED),
             Rib(0f, 1.87f, 3.68f, 4.1f, .042f, RED))
-        mb.wheel(0f, -2.55f, -AircraftType.SPORT.gearHeight, -.3f, .245f, .095f)
+        if (floats) SportFloats.addTo(mb)
+        else mb.wheel(0f, -2.55f, -AircraftType.SPORT.gearHeight, -.3f, .245f, .095f)
         return mb.build()
     }
 

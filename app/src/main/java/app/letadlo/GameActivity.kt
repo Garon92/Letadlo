@@ -1078,7 +1078,11 @@ class GameActivity : Activity(), GameRenderer.Listener {
         }
         hudSpeed.updateText(s.speedKmh.toString())
         val overPad = s.roofClearance >= 0
-        hudAglLabel.updateText(if (overPad) "Nad plochou" else "Nad zemí")
+        hudAglLabel.updateText(when {
+            overPad -> "Nad plochou"
+            s.floatsOverWater -> "Nad vodou"
+            else -> "Nad zemí"
+        })
         hudAgl.updateText("${if (overPad) s.roofClearance else s.agl} m")
         hudAlt.updateText("${s.altitude} m")
         hudTime.updateText(formatTime(s.airTime))
@@ -1148,6 +1152,8 @@ class GameActivity : Activity(), GameRenderer.Listener {
         val text: String? = when {
             overlay != Overlay.NONE || s.phase == FlightPhase.CRASHED -> null
             s.calibrating -> "Drž telefon v klidu, nastavuji rovný let…"
+            s.floatsOverWater && ready -> if (s.waterDistance < 240f) "Pro vzlet nakloň telefon $lift." else null
+            s.floatsOverWater && s.phase == FlightPhase.ROLLING -> "Pro rozjezd srovnej telefon."
             ready && s.hasTakenOff -> "Přistání! Pro další vzlet nakloň telefon $lift."
             ready -> "Teď! Nakloň horní hranu telefonu $lift."
             now < hintFlashUntil -> hintFlash
@@ -1157,6 +1163,8 @@ class GameActivity : Activity(), GameRenderer.Listener {
             s.phase == FlightPhase.ROLLING && aircraft.drone -> "Zapínám motory…"
             s.phase == FlightPhase.ROLLING && !s.hasTakenOff ->
                 String.format(Locale.ROOT, "Rozjezd… vzlet při %d km/h", (aircraft.rotateSpeed * 3.6f).toInt())
+            s.floatsOverWater && s.landings == 0 && s.airTime < 5f && s.agl < 30 ->
+                "Plováky · mírným klesáním přistaneš na vodě."
             s.roofHint != null -> s.roofHint
             aircraft.helicopter && renderer.flight.hoverInput -> null
             aircraft.helicopter && s.phase == FlightPhase.AIRBORNE && s.airTime < 4f ->

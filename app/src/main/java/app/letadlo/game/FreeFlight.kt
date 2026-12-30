@@ -10,7 +10,11 @@ private val AircraftType.lowOnRiver: Boolean
     get() = this == AircraftType.SPORT || drone || helicopter || this == AircraftType.BOMBER
 
 internal fun freeStartName(map: MapType, aircraft: AircraftType, alternate: Boolean): String = when (map) {
-    MapType.ISLANDS -> if (alternate) "Nad lagunou" else "U majáku"
+    MapType.ISLANDS -> when {
+        alternate -> "Nad lagunou"
+        aircraft == AircraftType.SPORT -> "Na plovácích"
+        else -> "U majáku"
+    }
     MapType.CANYONS -> when {
         !alternate -> "Skalní oblouky"
         aircraft == AircraftType.SPORT -> "Let ve dvojici"
@@ -38,6 +42,7 @@ internal fun freeStartName(map: MapType, aircraft: AircraftType, alternate: Bool
 
 /** Nástupy přímo do zajímavé části mapy. Rychlejší stroje dostanou delší nálet. */
 internal fun FlightModel.startFreeFlight(alternate: Boolean = false) {
+    floats = type == AircraftType.SPORT && world.map == MapType.ISLANDS
     val speed = if (type == AircraftType.FIGHTER && world.map == MapType.CANYONS) 120f else min(type.cruise, 165f)
     val slow = type.vertical
     if (alternate) {
@@ -76,12 +81,14 @@ internal fun FlightModel.startFreeFlight(alternate: Boolean = false) {
         MapType.ISLANDS -> {
             val height = when (type) {
                 AircraftType.DRONE -> 7f
-                AircraftType.SPORT, AircraftType.HELICOPTER -> 19f
+                AircraftType.SPORT -> 12f
+                AircraftType.HELICOPTER -> 19f
                 AircraftType.AIRLINER, AircraftType.AIRSHIP -> 69f
                 else -> 38f
             }
-            val lead = (speed * 6f).coerceIn(240f, 800f)
-            placeInAir(Islands.LANE_X, height, Islands.LIGHT_Z + lead, 0f, speed)
+            val entry = if (floats) 65f else speed
+            val lead = (entry * 6f).coerceIn(240f, 800f)
+            placeInAir(Islands.LANE_X, height, Islands.LIGHT_Z + lead, 0f, entry)
         }
         MapType.CANYONS -> {
             // Přímá část toku u druhého velkého oblouku. Trať vede středem otvoru.
