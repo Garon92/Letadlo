@@ -151,6 +151,7 @@ class Combat(private val world: World, private val life: Life, seed: Long = 11L)
 
     private val rnd = Random(seed)
     private var cooldown = 0f
+    internal val readyToFire: Boolean get() = cooldown <= 0f
     private var side = 1f
 
     /** Vyčistí letící střely a kouř (zničení ve světě zůstává). */
@@ -393,13 +394,7 @@ class Combat(private val world: World, private val life: Life, seed: Long = 11L)
             var hit = false
             for (s in 0 until steps) {
                 stepBomb(b, sdt)
-                val ground = max(world.groundHeight(b.x, b.z), World.SEA_LEVEL)
-                if (b.y <= ground) {
-                    b.y = ground
-                    hit = true
-                    break
-                }
-                if (world.hitObstacleCached(b.x, b.y, b.z, 1f, null) != null) {
+                if (bombHit(b)) {
                     hit = true
                     break
                 }
@@ -412,6 +407,13 @@ class Combat(private val world: World, private val life: Life, seed: Long = 11L)
                 it.remove()
             }
         }
+    }
+
+    private fun bombHit(b: Bomb): Boolean {
+        val ground = world.surfaceHeight(b.x, b.z)
+        if (b.y > ground) return world.hitObstacleCached(b.x, b.y, b.z, 1f, null) != null
+        b.y = ground
+        return true
     }
 
     private fun stepBomb(b: Bomb, dt: Float) {
@@ -431,14 +433,35 @@ class Combat(private val world: World, private val life: Life, seed: Long = 11L)
         velocity(f, tmpV)
         probe.x = f.x; probe.y = f.y - 2.2f; probe.z = f.z
         probe.vx = tmpV[0]; probe.vy = tmpV[1] - 2f; probe.vz = tmpV[2]
-        var t = 0f
-        while (t < 30f) {
-            stepBomb(probe, 0.1f)
-            t += 0.1f
-            val ground = max(world.groundHeight(probe.x, probe.z), World.SEA_LEVEL)
-            if (probe.y <= ground) {
-                out[0] = probe.x; out[1] = ground; out[2] = probe.z
-                return true
+        // Mimo město jsou nejvyšší překážky oblouky a větrníky. Rezerva počítá
+        // i s pohybem za desetinu sekundy. Ve výšce stačí číst samotný terén.
+        val ceiling = if (world.hasCity) 440f else 220f
+        val dt = 1f / 60f
+        for (i in 0 until 300) {
+            val x = probe.x; val y = probe.y; val z = probe.z
+            val vx = probe.vx; val vy = probe.vy; val vz = probe.vz
+            // Stejná integrace jako při 60 fps, dražší dotazy jen po 0,1 s.
+            repeat(6) { stepBomb(probe, dt) }
+            val clearance = probe.y - world.surfaceHeight(probe.x, probe.z)
+            if (clearance > ceiling) continue
+            if (clearance > 0f) {
+                // Rozšířený dotaz pokryje celý úsek včetně hran střech a tenkých stěn.
+                val dx = probe.x - x; val dy = probe.y - y; val dz = probe.z - z
+                // Střed úseku a půlka délky místo jeho konce a celé délky.
+                // Rezerva 10 cm pokryje průhyb za 0,1 s i zaokrouhlení.
+                val reach = 1.1f + 0.5f * sqrt(dx * dx + dy * dy + dz * dz)
+                if (world.hitObstacleCached(x + dx * 0.5f, y + dy * 0.5f, z + dz * 0.5f, reach, null) == null) continue
+            }
+            // Nablízku je překážka nebo zem. Vrať se na začátek úseku a ověř
+            // skutečný kontakt s poloměrem bomby, ne s rozšířenou obálkou.
+            probe.x = x; probe.y = y; probe.z = z
+            probe.vx = vx; probe.vy = vy; probe.vz = vz
+            repeat(6) {
+                stepBomb(probe, dt)
+                if (bombHit(probe)) {
+                    out[0] = probe.x; out[1] = probe.y; out[2] = probe.z
+                    return true
+                }
             }
         }
         return false

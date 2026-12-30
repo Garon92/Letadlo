@@ -84,6 +84,7 @@ class HudState(
     val objective: String,
     val lowFlying: Boolean,
     val partnerHeight: Int?,
+    val readyToDrop: Boolean,
     val approachCue: ApproachCue?,
     val brake: Boolean,
     val landings: Int,
@@ -302,6 +303,7 @@ class GameRenderer(
     /** Kam teď dopadne bomba (počítá se jednou za snímek). */
     private val bombImpact = FloatArray(3)
     private var bombImpactValid = false
+    private var readyToDrop = false
 
     // akrobatický kouř: tři stopy (levé křídlo červená, ocas bílá, pravé křídlo modrá)
     private val smokeColor = arrayOf(floatArrayOf(0.95f, 0.16f, 0.14f), floatArrayOf(0.98f, 0.98f, 0.98f), floatArrayOf(0.16f, 0.38f, 0.96f))
@@ -693,7 +695,7 @@ class GameRenderer(
 
         // na zemi bomba nikam neletí – kruh by jen zakrýval letadlo a palubní desku
         bombImpactValid = weapon == Weapon.BOMBS && flight.phase == FlightPhase.AIRBORNE &&
-            combat.predictBombImpact(flight, bombImpact)
+            (!hideHud || vm == 2) && combat.predictBombImpact(flight, bombImpact)
         updateCamera(dt)
         if (running) {
             life.update(dt, camX, camZ, flight)
@@ -769,6 +771,7 @@ class GameRenderer(
         extractFrustum(cullVP)
         missions.winchGoal?.let { winchPose.update(it, flight, missions.winch) }
         buildBatch()
+        readyToDrop = bombImpactValid && combat.readyToFire && missions.bombOnTarget(bombImpact)
         target.prepare(screenWidth, screenHeight, quality == 0)
         buildSoft()
         buildWinch()
@@ -809,6 +812,7 @@ class GameRenderer(
                     brake = flight.brake,
                     landings = flight.landings,
                     touchdownVs = flight.touchdownVs,
+                    readyToDrop = readyToDrop,
                     partnerHeight = if (flight.airTime < 7f) traffic.partner?.y?.toInt() else null,
                     popups = ArrayList(missions.popups).also { missions.popups.clear() },
                     markers = mapMarkers(),
@@ -1054,7 +1058,11 @@ class GameRenderer(
             // Nad mraky sklonit pohled k zemi, zachovat ale v záběru obzor i trup.
             val high = World.smoothstep(530f, 1650f, f.y - world.airportHeight) *
                 (1f - aeroCam) * (1f - chase.focus)
-            val lift = back * (chase.lift + intro * 0.05f - skim * 0.05f + high * 0.16f + runway * 0.18f)
+            // Při nízkém náletu vyhlédnout nad ocas, ať se cíl neschová za trupem.
+            val bombing = if (aircraft == AircraftType.BOMBER && !freeFlight)
+                World.smoothstep(12f, 90f, f.altitudeAgl) * (1f - chase.focus) else 0f
+            val lift = back * (chase.lift + intro * 0.05f - skim * 0.05f + high * 0.16f +
+                runway * 0.18f + bombing * .245f)
             tx = f.x - cfx * back + ux * lift
             ty = f.y - cfy * back + uy * lift
             tz = f.z - cfz * back + uz * lift
@@ -2586,7 +2594,12 @@ class GameRenderer(
         // tmavý obrys pod světlými čarami – samotná zelená na sněhu a v mlze zanikala
         p.set("uTint", 0f, 0.09f, 0.05f, 0.5f)
         reticleEdge.draw()
-        if (weapon == Weapon.CANNON) p.set("uTint", 1f, 0.66f, 0.26f, 0.9f) else p.set("uTint", 0.3f, 1f, 0.42f, 0.9f)
+        when {
+            readyToDrop -> p.set("uTint", 0.26f, 1f, 0.53f, 1f)
+            weapon == Weapon.CANNON || (weapon == Weapon.BOMBS && !freeFlight) ->
+                p.set("uTint", 1f, 0.66f, 0.26f, 0.93f)
+            else -> p.set("uTint", 0.3f, 1f, 0.42f, 0.9f)
+        }
         reticle.draw()
         GLES30.glDisable(GLES30.GL_BLEND)
         GLES30.glEnable(GLES30.GL_DEPTH_TEST)

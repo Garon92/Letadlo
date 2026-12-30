@@ -1007,6 +1007,24 @@ class Missions(
         return best
     }
 
+    /** Zaměřovač i vyhodnocení výbuchu musí počítat se stejnou výškou a velikostí cíle. */
+    private fun inBlast(g: Goal, x: Float, y: Float, z: Float, radius: Float): Boolean {
+        val dx = g.x - x
+        val dy = g.y + g.radius * 0.5f - y
+        val dz = g.z - z
+        val reach = radius * 0.5f + g.radius
+        return dx * dx + dy * dy + dz * dz < reach * reach
+    }
+
+    internal fun bombOnTarget(impact: FloatArray): Boolean {
+        if (freeFlight || type != AircraftType.BOMBER) return false
+        for (g in goals) {
+            if (g.kind == GoalKind.GROUND_TARGET && !g.dead &&
+                inBlast(g, impact[0], impact[1], impact[2], Combat.BOMB_BLAST)) return true
+        }
+        return false
+    }
+
     private fun updateTargets(f: FlightModel, combat: Combat) {
         // přímý zásah balonu raketou nebo piráta dělovou koulí
         // (zkoumá se celá úsečka uletěná za snímek – rychlá raketa jinak balon „přeskočí")
@@ -1034,14 +1052,12 @@ class Missions(
                 combat.detonateShell(shell)
             }
         }
+        if (combat.recentExplosions.isEmpty()) return
         val secondary = ArrayList<FloatArray>()
         for (e in combat.recentExplosions) {
             for (g in goals) {
                 if (g.dead || (g.kind != GoalKind.GROUND_TARGET && g.kind != GoalKind.AIR_TARGET)) continue
-                val dx = g.x - e[0]
-                val dy = (g.y + g.radius * 0.5f) - e[1]
-                val dz = g.z - e[2]
-                if (sqrt(dx * dx + dy * dy + dz * dz) < e[3] * 0.5f + g.radius) {
+                if (inBlast(g, e[0], e[1], e[2], e[3])) {
                     g.dead = true
                     targets++
                     award(TargetStyle.points(g.style), TargetStyle.name(g.style), true, fx = Fx.BIG)

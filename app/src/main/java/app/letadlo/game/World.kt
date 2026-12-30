@@ -102,6 +102,17 @@ class ChunkContent(
     val arches: List<Arch> = emptyList(),
 ) {
     fun h(i: Int, j: Int): Float = heights[j * World.VERTS + i]
+
+    // Vypočteno jednou na pracovním vlákně. Výbuch může výšku překážky
+    // snížit, nikdy ale nad tento strop nezvedne trosky. Oblouky se ověřují zvlášť.
+    internal val obstacleTop: Float = run {
+        var top = Float.NEGATIVE_INFINITY
+        for (b in buildings) top = max(top, max(b.maxY, b.minY + 3f))
+        for (h in houses) top = max(top, h.y + max(1.5f, h.wallH + h.roofH))
+        for (t in turbines) top = max(top, t.y + t.hubHeight + t.rotorRadius)
+        for (t in trees) if (t.kind.collides) top = max(top, t.y + t.height)
+        top
+    }
 }
 
 /**
@@ -1060,6 +1071,7 @@ class World(val map: MapType) {
                 if (ifUnknown != null) return ifUnknown
                 continue
             }
+            if (y - r >= c.obstacleTop) continue
             for (bld in c.buildings) {
                 if (x + r > bld.minX && x - r < bld.maxX && y + r > bld.minY && y - r < bld.top &&
                     z + r > bld.minZ && z - r < bld.maxZ
