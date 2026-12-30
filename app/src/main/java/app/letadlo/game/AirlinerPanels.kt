@@ -12,23 +12,23 @@ internal class AirlinerPose {
     var spoilers = 0f
         private set
 
-    private fun flapTarget(f: FlightModel, corridor: Boolean): Float = when {
+    private fun flapTarget(f: FlightModel): Float = when {
         f.phase == FlightPhase.ROLLING && f.brake && f.speed > 5f -> flaps
-        f.phase == FlightPhase.AIRBORNE && (f.landingFlaps || corridor) ->
+        f.phase == FlightPhase.AIRBORNE && f.landingFlaps ->
             1f - .46f * World.smoothstep(42f, 95f, f.altitudeAgl)
         else -> 0f
     }
 
     fun reset(f: FlightModel) {
-        flaps = flapTarget(f, false)
+        flaps = flapTarget(f)
         spoilers = 0f
     }
 
     /** Jednou za simulační snímek, až po aktualizaci brzd. */
-    fun update(f: FlightModel, dt: Float, corridor: Boolean = false) {
+    fun update(f: FlightModel, dt: Float) {
         val brake = f.phase == FlightPhase.ROLLING && f.brake && f.speed > 9f
         val target = if (brake) 1f else 0f
-        flaps += (flapTarget(f, corridor) - flaps).coerceIn(-dt * .48f, dt * .64f)
+        flaps += (flapTarget(f) - flaps).coerceIn(-dt * .48f, dt * .64f)
         spoilers += (target - spoilers).coerceIn(-dt * 1.65f, dt * 2.85f)
     }
 }

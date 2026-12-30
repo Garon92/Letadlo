@@ -126,9 +126,9 @@ class FlightModel(val world: World, val type: AircraftType = AircraftType.SPORT)
 
     /** Brzdění na zemi (dopravní letadlo po dokončeném letu). */
     var brake = false
-    /** Vysunuté klapky a snížený tah na krátkém finále. Kurz a sklon stále řídí pilot. */
+    /** Vysunuté klapky a snížený tah v koridoru. Kurz a sklon stále řídí pilot. */
     var landingFlaps = false
-        private set
+        internal set
 
     /** Kurz, na který se stojící letadlo na dráze otočí (pojíždění před dalším vzletem); NaN = nic. */
     var taxiTarget = Float.NaN

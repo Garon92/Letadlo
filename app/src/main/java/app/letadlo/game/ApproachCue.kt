@@ -28,11 +28,14 @@ enum class ApproachCue {
             if (f.airTime < 4f && f.verticalSpeed > -1f) return START
             // Předvídat i pohyb, aby při opravě pilot nemusel čekat na změnu světel.
             val remaining = max(120f, distance)
-            val desired = ((height - 1.2f) * f.speed / remaining).coerceIn(1.6f, 4.1f)
+            // Za třetí bránou ještě dobíhá zpomalování. Na stejné 3° dráze
+            // klesá rychlejší stroj víc, u země už platí mez pro měkký dotyk.
+            val extra = World.smoothstep(18f, 48f, height) * (f.speed * 0.0524f - 4.1f).coerceIn(0f, 1.4f)
+            val desired = ((height - 1.2f) * f.speed / remaining).coerceIn(1.6f, 4.1f + extra)
             val error = f.verticalSpeed + desired
             return when {
                 error > 0.68f -> HIGH
-                f.verticalSpeed <= -4.4f || error < -0.68f -> LOW
+                f.verticalSpeed <= -4.4f - extra || error < -0.68f -> LOW
                 else -> GLIDE
             }
         }

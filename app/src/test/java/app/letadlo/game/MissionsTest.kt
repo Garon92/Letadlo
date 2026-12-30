@@ -182,6 +182,82 @@ class MissionsTest {
         assertTrue(m.objective, m.objective.contains("trasy") || m.objective.contains("Vzlétni"))
     }
 
+    private fun toCorridor(w: World): Pair<FlightModel, Missions> {
+        val f = FlightModel(w, AircraftType.AIRLINER)
+        val m = Missions(w, AircraftType.AIRLINER)
+        f.placeInAir(0f, 800f, -3000f, 0f, 150f)
+        m.update(dt, f, null)
+        repeat(Missions.ROUTE_RINGS) { flyThroughCurrentRing(f, m, null, 150f) }
+        val outer = m.goals.first { it.kind == GoalKind.RING && !it.preview }
+        f.placeInAir(outer.x, outer.y, outer.z + 150f, 0f, 236f)
+        return f to m
+    }
+
+    @Test
+    fun cruiseThroughAllThreeGatesToAFullStop() {
+        for (map in MapType.entries) {
+            val (f, m) = toCorridor(World(map))
+            var glide = false
+            var flare = false
+            var stopped = false
+            for (i in 0 until 95 * 60) {
+                if (f.phase == FlightPhase.CRASHED) break
+                if (m.landingCorridor && f.landingFlaps) {
+                    val cue = ApproachCue.read(f)
+                    glide = glide || cue == ApproachCue.GLIDE
+                    flare = flare || cue == ApproachCue.FLARE
+                }
+                val pitch = when {
+                    f.airTime < 0.6f || f.phase == FlightPhase.ROLLING -> 0f
+                    f.altitudeAgl > 3f -> -0.25f
+                    else -> -0.05f
+                }
+                repeat(3) { f.update(dt / 3, 0f, pitch) }
+                m.update(dt, f, null)
+                if (i == 60) assertTrue("$map klapky za první branou", f.landingFlaps && !m.landingCorridor)
+                if (f.brake && f.speed < 2f) {
+                    stopped = true
+                    break
+                }
+            }
+            assertTrue("$map z=${f.z} v=${f.speed} ${f.crashReason} brány=${m.rings}", stopped)
+            assertTrue("$map pokyn k sestupu a podrovnání", glide && flare)
+            assertEquals(1, m.airlinerFlights)
+            assertEquals("Kombo až na dráhu", Missions.MAX_MULT, m.multiplier)
+            assertEquals(1, f.landings)
+            assertEquals(Missions.ROUTE_RINGS + 3, m.rings)
+            assertTrue(f.lastLandingOnRunway && !f.landingFlaps && f.touchdownVs > -2.6f)
+        }
+    }
+
+    @Test
+    fun outboundGateAndGoAroundKeepCruiseControls() {
+        val (f, m) = toCorridor(World(MapType.COUNTRYSIDE))
+        val outer = m.goals.first { it.kind == GoalKind.RING && !it.preview }
+        f.placeInAir(outer.x, outer.y, outer.z - 120f, FlightModel.rad(180f), 210f)
+        step(f, m, null, 1f)
+        assertFalse(f.landingFlaps)
+        flyThroughCurrentRing(f, m, null, 190f)
+        assertTrue(f.landingFlaps)
+        step(f, m, null, 0.5f, pitch = 0.75f)
+        assertFalse(f.landingFlaps || f.brake)
+    }
+
+    @Test
+    fun landingWithoutCompletingTheCorridorDoesNotTrapThePilotOnTheRunway() {
+        val (f, m) = toCorridor(World(MapType.COUNTRYSIDE))
+        step(f, m, null, 1f)
+        assertTrue(f.landingFlaps)
+        f.placeInAir(0f, f.world.airportHeight + f.gearHeight + 1f, 1200f, 0f, 78f)
+        f.landingFlaps = true
+        step(f, m, null, 2f, pitch = -0.1f)
+        assertTrue(f.brake)
+        step(f, m, null, 19f)
+        assertEquals(0, m.airlinerFlights)
+        assertFalse(f.brake)
+        assertEquals(3, m.goals.count { it.kind == GoalKind.RING })
+    }
+
     @Test
     fun lowFlyingAndLandingsScore() {
         val w = World(MapType.COUNTRYSIDE)

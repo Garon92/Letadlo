@@ -316,7 +316,9 @@ class Missions(
             start(f)
         }
         if (comboLeft > 0f) {
-            comboLeft -= dt
+            // Při 78 m/s trvá přímý let od poslední brány až k dotyku
+            // okolo 34 s. Po vysunutí klapek dej pilotovi na další úsek 40 s.
+            comboLeft -= if (f.landingFlaps) dt * (COMBO_TIME / 40f) else dt
             if (comboLeft <= 0f && multiplier > 1) {
                 multiplier = 1
                 popups.add(Popup("Kombo vypršelo", 0))
@@ -651,13 +653,17 @@ class Missions(
         } else if (!freeFlight && type != AircraftType.AIRLINER) {
             popups.add(Popup("Přistání – body až po dalším okruhu", 0))
         }
-        if (freeFlight && f.brake) stage = Stage.BRAKING
         if (type == AircraftType.AIRLINER && stage == Stage.LAND) {
             award(2500, "Let dokončen", false, fx = Fx.BIG)
             airlinerFlights++
-            stage = Stage.BRAKING
+            routeDone = 0
             f.brake = true
-            goals.removeAll { it.kind == GoalKind.RUNWAY }
+        }
+        // Dosednutí mimo poslední bránu nedokončí misi. I tehdy musí po
+        // zastavení následovat otočení, odbrzdění a další možnost přiblížení.
+        if (type == AircraftType.AIRLINER && f.brake) {
+            goals.removeAll { it.kind == GoalKind.RUNWAY || it.kind == GoalKind.RING }
+            stage = Stage.BRAKING
         }
     }
 
@@ -943,7 +949,12 @@ class Missions(
                 popups.add(Popup("Trasa splněna – leť do přistávacího koridoru", 0, Fx.BIG))
                 startApproach(f)
             }
-        } else if (stage == Stage.APPROACH && goals.none { it.kind == GoalKind.RING }) {
+        } else if (stage == Stage.APPROACH) {
+            // Při průletu od letiště ven nech pilotovi plný tah na obrat.
+            if (f.phase == FlightPhase.AIRBORNE && abs(f.heading) < FlightModel.rad(45f)) {
+                f.landingFlaps = true
+            }
+            if (goals.any { it.kind == GoalKind.RING }) return
             stage = Stage.LAND
             goals.add(Goal(GoalKind.RUNWAY, 0f, world.airportHeight, World.RUNWAY_HALF_LENGTH - 300f, 30f))
             popups.add(Popup("Přistaň na dráze", 0))
@@ -956,6 +967,7 @@ class Missions(
      */
     private fun startApproach(f: FlightModel) {
         stage = Stage.APPROACH
+        f.landingFlaps = false
         goals.removeAll { it.kind == GoalKind.RING || it.kind == GoalKind.RUNWAY }
         val threshold = World.RUNWAY_HALF_LENGTH
         val dists = floatArrayOf(2200f, 4500f, 7000f)
@@ -1009,9 +1021,12 @@ class Missions(
                 stageTimer -= dt
                 if (stageTimer <= 0f && f.taxiTarget.isNaN()) {
                     f.brake = false
-                    stage = Stage.ROUTE
-                    routeDone = 0
-                    if (!freeFlight) startRings(f)
+                    if (routeDone >= ROUTE_RINGS) {
+                        startApproach(f)
+                    } else {
+                        stage = Stage.ROUTE
+                        if (!freeFlight) startRings(f)
+                    }
                 }
             }
             else -> Unit

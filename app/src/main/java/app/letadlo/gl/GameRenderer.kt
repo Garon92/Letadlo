@@ -758,7 +758,7 @@ class GameRenderer(
             combat.update(dt, flight, weapon)
             traffic.update(dt, flight)
             missions.update(dt, flight, combat, traffic)
-            wingPose?.update(flight, dt, missions.landingCorridor)
+            wingPose?.update(flight, dt)
             if (aircraft.airship && flight.phase != FlightPhase.CRASHED && flight.rotorSpin > 0.3f) puffSteam(dt)
             updateSmoke(dt)
             updateVapor(dt)
@@ -870,7 +870,8 @@ class GameRenderer(
                     comboFraction = (missions.comboLeft / Missions.COMBO_TIME).coerceIn(0f, 1f),
                     objective = missions.objective,
                     lowFlying = missions.lowFlying,
-                    approachCue = if (flight.landingFlaps) ApproachCue.read(flight) else null,
+                    approachCue = if (flight.landingFlaps && (freeFlight || missions.landingCorridor))
+                        ApproachCue.read(flight) else null,
                     brake = flight.brake,
                     landings = flight.landings,
                     touchdownVs = flight.touchdownVs,
