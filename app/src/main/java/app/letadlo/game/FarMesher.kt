@@ -46,7 +46,12 @@ object FarMesher {
         val x0 = tx * SIZE
         val z0 = tz * SIZE
         val b = GRID + 2 // okraj navíc pro výpočet normál
-        val h = FloatArray(b * b) { world.rawHeight(x0 + (it % b - 1) * cell, z0 + (it / b - 1) * cell) }
+        val h = FloatArray(b * b)
+        for (j in 0 until b) {
+            val z = z0 + (j - 1) * cell
+            val axis = world.valleyAxis(z)
+            for (i in 0 until b) h[j * b + i] = world.rawHeight(x0 + (i - 1) * cell, z, axis)
+        }
         val vertices = FloatArray(grid.vertexCount * MeshBuilder.STRIDE)
         for (j in 0 until GRID) for (i in 0 until GRID) {
             val o = (j + 1) * b + i + 1

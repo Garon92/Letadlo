@@ -17,15 +17,13 @@ object Noise {
     /** Náhodné číslo 0..1 pro celočíselné souřadnice. */
     fun hash01(x: Int, y: Int, seed: Int): Float = (hash(x, y, seed) ushr 8) / 16777216f
 
-    private fun grad(h: Int, x: Float, y: Float): Float = when (h and 7) {
-        0 -> x + y
-        1 -> -x + y
-        2 -> x - y
-        3 -> -x - y
-        4 -> x * 1.4f
-        5 -> -x * 1.4f
-        6 -> y * 1.4f
-        else -> -y * 1.4f
+    // Osm směrů beze skoků podle náhodného čísla v každém rohu buňky.
+    private val gx = floatArrayOf(1f, -1f, 1f, -1f, 1.4f, -1.4f, 0f, 0f)
+    private val gy = floatArrayOf(1f, 1f, -1f, -1f, 0f, 0f, 1.4f, -1.4f)
+
+    private fun grad(h: Int, x: Float, y: Float): Float {
+        val i = h and 7
+        return x * gx[i] + y * gy[i]
     }
 
     /** Gradientní šum, výsledek zhruba v rozsahu -1..1. */

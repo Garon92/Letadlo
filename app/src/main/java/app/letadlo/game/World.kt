@@ -212,9 +212,17 @@ class World(val map: MapType) {
         return 1f - smoothstep(0f, airportFade, d)
     }
 
-    fun rawHeight(x: Float, z: Float): Float {
+    fun rawHeight(x: Float, z: Float): Float = rawHeight(x, z, valleyAxis(z))
+
+    /** Poloha údolí je stejná pro celý řádek výškové mřížky v obou detailech. */
+    internal fun valleyAxis(z: Float): Float {
+        if (map != MapType.MOUNTAINS || abs(z) <= 1500f || abs(z) >= 16000f) return 0f
+        return Noise.fbm(z / 5000f, 0.37f, 2, 5) * 1100f * smoothstep(1500f, 5000f, abs(z))
+    }
+
+    internal fun rawHeight(x: Float, z: Float, axis: Float): Float {
         val h = when (map) {
-            MapType.MOUNTAINS -> mountainsHeight(x, z)
+            MapType.MOUNTAINS -> mountainsHeight(x, z, axis)
             MapType.CANYONS -> Canyon.height(x, z)
             MapType.CITY -> cityTerrainHeight(x, z)
             MapType.COUNTRYSIDE -> countrysideHeight(x, z)
@@ -224,12 +232,12 @@ class World(val map: MapType) {
         return if (w <= 0f) h else lerp(h, airportHeight, w)
     }
 
-    private fun mountainsHeight(x: Float, z: Float): Float {
+    private fun mountainsHeight(x: Float, z: Float, axis: Float): Float {
         val base = 200f + Noise.fbm(x / 3500f, z / 3500f, 4, 11) * 150f
         // Údolí podél osy dráhy, dál od letiště se začne vlnit a nakonec zmizí.
-        val wind = Noise.fbm(z / 5000f, 0.37f, 2, 5) * 1100f * smoothstep(1500f, 5000f, abs(z))
-        val dx = abs(x - wind)
+        val dx = abs(x - axis)
         val valley = max(smoothstep(260f, 1700f, dx), smoothstep(9000f, 16000f, abs(z)))
+        if (valley == 0f) return base
         val ridge = Noise.ridged(x / 2600f, z / 2600f, 5, 23)
         val massif = 0.55f + 0.45f * Noise.fbm(x / 9000f, z / 9000f, 2, 31)
         val peaks = ridge.pow(1.45f) * 2400f * massif
@@ -423,10 +431,11 @@ class World(val map: MapType) {
         val b = VERTS + 2 // mřížka s okrajem pro výpočet normál
         val hb = FloatArray(b * b)
         for (j in 0 until b) {
-            val gz = cz * CELLS + j - 1
+            val z = (cz * CELLS + j - 1) * CELL
+            val axis = valleyAxis(z)
             for (i in 0 until b) {
                 val gx = cx * CELLS + i - 1
-                hb[j * b + i] = rawHeight(gx * CELL, gz * CELL)
+                hb[j * b + i] = rawHeight(gx * CELL, z, axis)
             }
         }
         val heights = FloatArray(VERTS * VERTS)
