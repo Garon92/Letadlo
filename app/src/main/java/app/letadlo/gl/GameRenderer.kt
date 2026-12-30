@@ -21,6 +21,8 @@ import app.letadlo.game.TurbineRotor
 import app.letadlo.game.Weapon
 import app.letadlo.game.FloatSpray
 import app.letadlo.game.WakeTrail
+import app.letadlo.game.Dolphins
+import app.letadlo.game.Islands
 import app.letadlo.game.AircraftType
 import app.letadlo.game.AirlinerPose
 import app.letadlo.game.Canyon
@@ -342,6 +344,7 @@ class GameRenderer(
     private val softMesh = DynamicMesh()
     private val effects = SoftEffects(soft)
     private val wake = WakeTrail()
+    private val dolphins = if (map == MapType.ISLANDS) Dolphins() else null
     private val floatSpray = if (flight.floats) FloatSpray() else null
     private val touchdown = if (aircraft == AircraftType.AIRLINER) Touchdown(flight) else null
     private lateinit var softProg: GlProgram
@@ -491,6 +494,7 @@ class GameRenderer(
         mapTimer = 1f
         hudTimer = 1f
         life.reset()
+        dolphins?.reset()
         wake.reset()
         floatSpray?.reset()
         touchdown?.reset()
@@ -746,6 +750,7 @@ class GameRenderer(
         updateCamera(dt)
         if (running) {
             life.update(dt, camX, camZ, flight)
+            dolphins?.update(dt, flight)
             wake.fly(dt, flight)
             floatSpray?.update(dt, flight)
             touchdown?.step(dt)
@@ -1528,6 +1533,7 @@ class GameRenderer(
         if (jet) effects.afterburner(model2, flight.speed / aircraft.maxSpeed, time, flight.airBrake)
         if (aircraft.helicopter) effects.downwash(flight, time)
         wake.draw(soft, quality > 0)
+        dolphins?.draw(soft, quality)
         floatSpray?.draw(soft, quality)
         touchdown?.draw(soft)
         for (boat in life.boats) {
@@ -1949,6 +1955,7 @@ class GameRenderer(
                 else batch.addBird(pose[0], pose[1], pose[2], pose[3], pose[4], f.span, 0.2f, 0.17f, 0.15f)
             }
         }
+        if (dolphins != null && near(Islands.LANE_X, 1f, Islands.LIGHT_Z, 700f, 64f)) dolphins.append(batch)
         for (b in life.boats) {
             if (near(b.x, World.SEA_LEVEL, b.z, 1500f * rangeK)) {
                 batch.add(boatT[if (b.sail) 1 else 0], b.x, World.SEA_LEVEL + sin(b.bob * 1.3f) * 0.08f, b.z,
