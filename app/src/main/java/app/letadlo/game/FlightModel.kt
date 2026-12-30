@@ -197,6 +197,7 @@ class FlightModel(val world: World, val type: AircraftType = AircraftType.SPORT)
     var floatsOverWater = false
         private set
     val onWater: Boolean get() = floats && floatsOverWater && phase == FlightPhase.ROLLING
+    internal var tank = 0f
     var waterDistance = 0f
         private set
     val gearHeight: Float get() = when {
@@ -238,6 +239,7 @@ class FlightModel(val world: World, val type: AircraftType = AircraftType.SPORT)
         brake = false
         landingFlaps = false
         deckRun = false
+        tank = 0f
         wireZ = Float.NaN
         arrest = 0f
         steam = 1f
@@ -294,6 +296,7 @@ class FlightModel(val world: World, val type: AircraftType = AircraftType.SPORT)
         airBrake = p.brake
         landingFlaps = p.flaps
         deckRun = p.deck
+        tank = p.tank
         supersonic = speed > SPEED_OF_SOUND
     }
 

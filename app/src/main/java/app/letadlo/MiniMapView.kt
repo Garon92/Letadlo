@@ -110,6 +110,7 @@ class MiniMapView @JvmOverloads constructor(
         6 -> Color.rgb(255, 196, 64)
         7 -> Color.rgb(255, 80, 220)
         8 -> Color.argb(210, 235, 240, 255)
+        9 -> Color.rgb(255, 91, 28)
         else -> Color.argb(150, 120, 220, 255)
     }
 

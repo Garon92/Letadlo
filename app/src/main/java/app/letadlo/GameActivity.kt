@@ -30,6 +30,7 @@ import android.window.OnBackInvokedDispatcher
 import app.letadlo.game.AircraftType
 import app.letadlo.game.ApproachCue
 import app.letadlo.game.DeckCue
+import app.letadlo.game.ScoopCue
 import app.letadlo.game.FlightPhase
 import app.letadlo.game.Fx
 import app.letadlo.game.MapType
@@ -437,6 +438,16 @@ class GameActivity : Activity(), GameRenderer.Listener {
                 btnFire.setOnClickListener {
                     val f = renderer.flight
                     glView.queueEvent { f.startFlip() }
+                }
+            }
+            renderer.firefighting -> {
+                btnFire.visibility = View.VISIBLE
+                btnFire.setImageResource(R.drawable.ic_water_drop)
+                btnFire.setBackgroundResource(R.drawable.water_button)
+                btnFire.contentDescription = "Shodit vodu"
+                btnFire.setOnClickListener {
+                    if (renderer.flight.tank < 1f) flashHint("Nádrž naplníš skluzem po vodě.")
+                    else glView.queueEvent { renderer.dropWater() }
                 }
             }
             aircraft == AircraftType.SPORT -> {
@@ -1111,6 +1122,10 @@ class GameActivity : Activity(), GameRenderer.Listener {
             val mode = if (renderer.flight.airBrakeInput) "Brzda" else aircraft.title
             val speed = if (s.speedKmh > 900) String.format(Locale.ROOT, " · M%.2f", s.speedKmh / 1224f).replace('.', ',') else ""
             hudMap.updateText("${map.title} · $mode$speed")
+        } else if (s.waterLoad >= 0) {
+            hudMap.updateText("Nádrž · ${s.waterLoad} %")
+            btnFire.alpha = if (s.waterLoad == 100) 1f else .62f
+            btnFire.isActivated = s.scoopCue == ScoopCue.DROP
         } else if (aircraft.helicopter) {
             val state = when {
                 !renderer.flight.hoverInput || s.phase != FlightPhase.AIRBORNE -> aircraft.title
@@ -1166,6 +1181,21 @@ class GameActivity : Activity(), GameRenderer.Listener {
         val text: String? = when {
             overlay != Overlay.NONE || s.phase == FlightPhase.CRASHED -> null
             s.calibrating -> "Drž telefon v klidu, nastavuji rovný let…"
+            s.scoopCue != null -> when (s.scoopCue) {
+                ScoopCue.DESCEND -> if (tilt.invertPitch) "Pro nabrání vody lehce nakloň telefon k sobě."
+                    else "Pro nabrání vody lehce nakloň telefon od sebe."
+                ScoopCue.FILL -> "Nabíráš vodu · drž směr."
+                ScoopCue.LIFT -> "Plná nádrž · pro vzlet nakloň telefon $lift."
+                ScoopCue.CLIMB -> "Nastoupej aspoň 40 m."
+                ScoopCue.AIM -> "Leť na kouř a počkej, až kapka zezelená."
+                ScoopCue.LEFT -> "Zatoč doleva ke kouři."
+                ScoopCue.RIGHT -> "Zatoč doprava ke kouři."
+                ScoopCue.DROP -> "Teď klepni na kapku!"
+                ScoopCue.FALL -> null
+                ScoopCue.MISS -> "Vedle · naber další vodu."
+                ScoopCue.OUT -> "Uhašeno! Na moři můžeš doplnit vodu."
+                ScoopCue.CLEAR -> "Všechny tři požáry uhašeny!"
+            }
             s.deckCue != null -> when (s.deckCue) {
                 DeckCue.ENTER -> if (tilt.invertPitch) "K palubě · lehce nakloň telefon k sobě." else "K palubě · lehce nakloň telefon od sebe."
                 DeckCue.HOLD -> "Drž sestup k lanům."
@@ -1317,6 +1347,11 @@ class GameActivity : Activity(), GameRenderer.Listener {
 
     override fun onMinimap(pixels: IntArray, size: Int, centerX: Float, centerZ: Float, metersPerPixel: Float) {
         miniMap.setImage(pixels, size, centerX, centerZ, metersPerPixel)
+    }
+
+    override fun onWaterDrop(extinguished: Boolean) {
+        sound?.dropWater(extinguished)
+        runOnUiThread { if (extinguished) buzz(54, 100) else buzz(25, 68) }
     }
 
     override fun onWeapons(launches: Int, booms: Int) {

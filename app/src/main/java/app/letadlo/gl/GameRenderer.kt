@@ -53,6 +53,8 @@ import app.letadlo.game.Carrier
 import app.letadlo.game.CarrierMesh
 import app.letadlo.game.CarrierRig
 import app.letadlo.game.DeckCue
+import app.letadlo.game.ScoopCue
+import app.letadlo.game.WaterScoop
 import app.letadlo.game.MeshBuilder
 import app.letadlo.game.Orbit
 import app.letadlo.game.ObstacleKind
@@ -112,6 +114,8 @@ class HudState(
     val roofClearance: Int,
     val approachCue: ApproachCue?,
     val deckCue: DeckCue?,
+    val scoopCue: ScoopCue?,
+    val waterLoad: Int,
     val brake: Boolean,
     val landings: Int,
     val touchdownVs: Float,
@@ -159,6 +163,7 @@ class GameRenderer(
         fun onCrash(result: FlightResult)
         fun onImpact()
         fun onWeapons(launches: Int, booms: Int)
+        fun onWaterDrop(extinguished: Boolean)
         fun onMinimap(pixels: IntArray, size: Int, centerX: Float, centerZ: Float, metersPerPixel: Float)
         /** Stíhačka prorazila zvukovou bariéru. */
         fun onSonicBoom()
@@ -174,6 +179,11 @@ class GameRenderer(
         generateForQueries = false
     }
     val flight = FlightModel(world, aircraft).apply { if (freeFlight) startFreeFlight(alternate) }
+    private val scoop = if (flight.floats && alternate) WaterScoop(flight) else null
+    val firefighting get() = scoop != null
+    fun dropWater() {
+        if (!paused) scoop?.release()
+    }
     private val retry = if (freeFlight) FlightRetry() else null
     private val life = Life(world)
     private val batch = DynamicBatch()
@@ -187,7 +197,7 @@ class GameRenderer(
     /** Denní doba: 0 den, 1 západ slunce, 2 noc (měsíc, hvězdy, rozsvícená okna). */
     @Volatile var timeOfDay = when {
         freeFlight && !alternate && map == MapType.MOUNTAINS && aircraft == AircraftType.SPORT -> 1
-        !alternate -> 0
+        !alternate || firefighting -> 0
         map == MapType.MOUNTAINS -> 2
         map == MapType.CANYONS || map == MapType.CITY || map == MapType.ISLANDS -> 1
         else -> 0
@@ -513,6 +523,7 @@ class GameRenderer(
         dolphins?.reset(flight.totalTime)
         wake.reset()
         floatSpray?.reset()
+        scoop?.reset(restored)
         touchdown?.reset()
         combat.reset()
         missions.reset()
@@ -773,6 +784,13 @@ class GameRenderer(
             dolphins?.update(dt, flight)
             wake.fly(dt, flight)
             floatSpray?.update(dt, flight)
+            scoop?.let {
+                val falling = it.airborne
+                val burning = it.burning
+                it.update(dt)
+                if (!falling && it.airborne) listener.onWaterDrop(false)
+                if (burning && !it.burning) listener.onWaterDrop(true)
+            }
             touchdown?.step(dt)
             for (boat in life.boats) boat.wake.sail(dt, boat)
             combat.update(dt, flight, weapon)
@@ -897,6 +915,8 @@ class GameRenderer(
                         ApproachCue.read(flight) else null,
                     brake = flight.brake,
                     deckCue = Carrier.cue(flight),
+                    scoopCue = scoop?.cue(),
+                    waterLoad = scoop?.let { (it.level * 100f).toInt() } ?: -1,
                     landings = flight.landings,
                     touchdownVs = flight.touchdownVs,
                     readyToDrop = readyToDrop,
@@ -1139,7 +1159,7 @@ class GameRenderer(
             val high = World.smoothstep(530f, 1650f, f.y - world.airportHeight) *
                 (1f - aeroCam) * (1f - chase.focus)
             // Při nízkém náletu vyhlédnout nad ocas, ať se cíl neschová za trupem.
-            val bombing = if (aircraft == AircraftType.BOMBER && !freeFlight)
+            val bombing = if (firefighting || aircraft == AircraftType.BOMBER && !freeFlight)
                 World.smoothstep(12f, 90f, f.altitudeAgl) * (1f - chase.focus) else 0f
             // Nad obalem vzducholodi ponechat prostor pro piráta, výstřel i předstih.
             val gunnery = if (aircraft.airship && !freeFlight)
@@ -1155,6 +1175,21 @@ class GameRenderer(
             lx = f.x + cfx * ahead + ux * up
             ly = f.y + cfy * ahead + uy * up
             lz = f.z + cfz * ahead + uz * up
+            // Při shozu ustoupit nad křídlo, aby v záběru zůstal i proud vody pod strojem.
+            if (scoop != null && scoop.camera > 0f && f.phase == FlightPhase.AIRBORNE) {
+                val w = scoop.camera * (1f - chase.focus) * (1f - aeroCam) *
+                    (1f - World.smoothstep(.22f, .90f, abs(f.bank)))
+                val height = (f.y - scoop.y).coerceIn(0f, 125f)
+                val lag = ((f.x - scoop.x) * hx + (f.z - scoop.z) * hz).coerceIn(0f, 125f)
+                val rear = back + height + lag
+                val side = rear * .78f
+                tx = World.lerp(tx, f.x - hx * rear - hz * side, w)
+                ty = World.lerp(ty, f.y + .42f * rear, w)
+                tz = World.lerp(tz, f.z - hz * rear + hx * side, w)
+                lx = World.lerp(lx, f.x - hx * lag * .45f, w)
+                ly = World.lerp(ly, f.y - height * .36f, w)
+                lz = World.lerp(lz, f.z - hz * lag * .45f, w)
+            }
             rescueCam?.let { rc ->
                 rc.update(dt, f, missions.primaryGoal(f), chase.focus, missions.landingPad?.focus)
                 val w = rc.blend
@@ -1567,6 +1602,7 @@ class GameRenderer(
         wake.draw(soft, quality > 0)
         dolphins?.draw(soft, quality)
         floatSpray?.draw(soft, quality)
+        scoop?.draw(soft, quality)
         touchdown?.draw(soft)
         for (boat in life.boats) {
             if (near(boat.x, World.SEA_LEVEL, boat.z, 900f * rangeK, 45f)) boat.wake.draw(soft, false)
@@ -1891,7 +1927,8 @@ class GameRenderer(
 
     /** Pro minimapu: cíle misí a k nim cizí letadla (druh 8). */
     private fun mapMarkers(): FloatArray {
-        val goals = missions.markers()
+        val goals = if (scoop != null && scoop.burning)
+            floatArrayOf(scoop.fireX, scoop.fireZ, 9f) else missions.markers()
         val n = traffic.activeCount()
         if (n == 0) return goals
         val out = goals.copyOf(goals.size + n * 3)

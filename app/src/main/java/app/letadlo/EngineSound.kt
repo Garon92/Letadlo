@@ -8,6 +8,7 @@ import app.letadlo.game.AlpineRail
 import app.letadlo.game.TrainSound
 import app.letadlo.game.RunwaySound
 import app.letadlo.game.DeckSound
+import app.letadlo.game.ScoopSound
 import app.letadlo.game.SurfaceRush
 import java.util.Random
 import kotlin.math.PI
@@ -48,6 +49,11 @@ class EngineSound(private val type: AircraftType = AircraftType.SPORT) {
     }
 
     @Volatile private var runwayState = 0
+    @Volatile private var waterEvent = 0
+
+    fun dropWater(extinguished: Boolean) {
+        if (alive) waterEvent = if (extinguished) 2 else 1
+    }
     @Volatile private var touchdownRequested = Float.NaN
 
     /** Stav kol po přistání. Svislou rychlost poslat jen jednou při novém dotyku. */
@@ -84,6 +90,7 @@ class EngineSound(private val type: AircraftType = AircraftType.SPORT) {
         sonicRequested = false
         whooshRequested = false
         runwayState = 0
+        waterEvent = 0
         touchdownRequested = Float.NaN
         alive = true
         val id = ++runId
@@ -209,6 +216,7 @@ class EngineSound(private val type: AircraftType = AircraftType.SPORT) {
         val train = TrainSound(AlpineRail.TRAIN_SPEED)
         val wheels = if (jet) RunwaySound() else null
         val cable = if (type == AircraftType.FIGHTER) DeckSound() else null
+        var scoop: ScoopSound? = null
         val twoPi = 2.0 * PI
         var phase = 0.0
         var chug = 0.0
@@ -297,6 +305,13 @@ class EngineSound(private val type: AircraftType = AircraftType.SPORT) {
                 val rail = train.prepare(if (on) trainDistance else Float.POSITIVE_INFINITY, trainClosing)
                 val state = if (on) runwayState else 0
                 val deck = cable?.takeIf { it.prepare(v, state == 3, state == 4) }
+                val event = waterEvent
+                if (event != 0) {
+                    waterEvent = 0
+                    val effect = scoop ?: ScoopSound(rate).also { scoop = it }
+                    if (event == 1) effect.drop() else effect.putOut()
+                }
+                val water = scoop?.takeIf { it.active }
                 val runway = wheels?.takeIf {
                     val hit = touchdownRequested
                     if (!hit.isNaN()) touchdownRequested = Float.NaN
@@ -363,6 +378,7 @@ class EngineSound(private val type: AircraftType = AircraftType.SPORT) {
                     if (rail) out += train.sample(noise)
                     if (runway != null) out += runway.sample(noise)
                     if (deck != null) out += deck.sample(noise)
+                    if (water != null) out += water.sample()
                     if (chimeKind != 0) {
                         // znělky: jednoduché tóny s rychle doznívající obálkou
                         val t = chimeT

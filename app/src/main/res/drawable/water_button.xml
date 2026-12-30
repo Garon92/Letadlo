@@ -1,0 +1,20 @@
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_pressed="true">
+        <shape android:shape="oval">
+            <solid android:color="#E65AA8E0" />
+            <stroke android:width="2dp" android:color="#FFFFFFFF" />
+        </shape>
+    </item>
+    <item android:state_activated="true">
+        <shape android:shape="oval">
+            <solid android:color="#F008815E" />
+            <stroke android:width="3dp" android:color="#FF7AFFBF" />
+        </shape>
+    </item>
+    <item>
+        <shape android:shape="oval">
+            <solid android:color="#EE056394" />
+            <stroke android:width="1.5dp" android:color="#C1F4FF" />
+        </shape>
+    </item>
+</selector>
