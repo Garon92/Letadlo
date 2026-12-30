@@ -1,11 +1,13 @@
 package app.letadlo.gl
 
+import app.letadlo.game.ChunkContent
 import app.letadlo.game.ChunkMesher
 import app.letadlo.game.ChunkMeshes
 import app.letadlo.game.World
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import java.util.concurrent.FutureTask
 import kotlin.math.sqrt
 
 /**
@@ -72,6 +74,22 @@ class ChunkManager(private val world: World, radius: Int) {
         version++
     }
 
+    private val initial = HashMap<Long, FutureTask<ChunkContent>>()
+
+    /** Během přípravy shaderů a modelů už mohou oba pracovníci počítat okolí
+     * startu. Vznikají jen stejná data, která zůstanou v cache světa. */
+    fun prepareStart(x: Float, z: Float) {
+        val cx = World.chunkOf(x)
+        val cz = World.chunkOf(z)
+        for (dz in -1..1) for (dx in -1..1) {
+            val tx = cx + dx
+            val tz = cz + dz
+            val job = FutureTask { world.content(tx, tz) }
+            initial[World.key(tx, tz)] = job
+            executor.execute(job)
+        }
+    }
+
     /** Synchronně připraví chunky kolem bodu (na startu, aby nebyla vidět prázdnota). */
     fun loadNow(x: Float, z: Float, r: Int) {
         val ccx = World.chunkOf(x)
@@ -79,8 +97,12 @@ class ChunkManager(private val world: World, radius: Int) {
         for (dz in -r..r) for (dx in -r..r) {
             val k = World.key(ccx + dx, ccz + dz)
             if (loaded.containsKey(k)) continue
-            val meshes = ChunkMesher.build(world, world.content(ccx + dx, ccz + dz))
-            loaded[k] = upload(meshes)
+            val job = initial.remove(k)
+            // Nepřidávat do fronty další požadavek na totéž. Pokud práce
+            // ještě nezačala, může ji převzít rovnou GL vlákno.
+            job?.run()
+            val content = job?.get() ?: world.content(ccx + dx, ccz + dz)
+            loaded[k] = upload(ChunkMesher.build(world, content))
             version++
         }
     }

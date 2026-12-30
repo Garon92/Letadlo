@@ -178,7 +178,7 @@ class GameRenderer(
     private var fogEnd = (radius - 0.8f) * World.CHUNK
     private var fogStart = fogEnd * 0.28f
     private var fogEndTarget = fogEnd
-    private val chunks = ChunkManager(world, radius)
+    private val chunks = ChunkManager(world, radius).apply { prepareStart(flight.x, flight.z) }
 
     private val fighter = aircraft == AircraftType.FIGHTER
     private val terrainHorizon = Horizon(fighter)
@@ -359,6 +359,7 @@ class GameRenderer(
     private var flySide = 1f
     private var lastVm = -1
     private var snapFov = true
+    private var firstFrameDrawn = false
     private var firstFrameReported = false
 
     // šipka k cíli kolem středu obrazovky
@@ -498,6 +499,7 @@ class GameRenderer(
     }
 
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
+        firstFrameDrawn = false
         GLES30.glEnable(GLES30.GL_DEPTH_TEST)
         GLES30.glDepthFunc(GLES30.GL_LEQUAL)
         GLES30.glDisable(GLES30.GL_CULL_FACE)
@@ -616,6 +618,12 @@ class GameRenderer(
     }
 
     override fun onDrawFrame(gl: GL10?) {
+        // GLSurfaceView předá hotový snímek displeji až po návratu z onDrawFrame.
+        // Spustit odpočet dřív by při pomalejším startu odkrylo černou plochu.
+        if (firstFrameDrawn && !firstFrameReported) {
+            firstFrameReported = true
+            listener.onFirstFrame()
+        }
         val now = System.nanoTime()
         val rawDt = (now - lastNanos) / 1_000_000_000f
         lastNanos = now
@@ -740,12 +748,9 @@ class GameRenderer(
         buildSoft()
         buildWinch()
         render()
-        if (!firstFrameReported) {
-            firstFrameReported = true
-            listener.onFirstFrame()
-        }
+        firstFrameDrawn = true
         // stojící hra se kreslí jen na požádání – dokud se dočítá okolí, požádat o další snímek
-        if (!running && (chunks.busy || far.busy || abs(fogEnd - fogEndTarget) > 1f)) listener.onRequestRedraw()
+        if (!running && (!firstFrameReported || chunks.busy || far.busy || abs(fogEnd - fogEndTarget) > 1f)) listener.onRequestRedraw()
 
         hudTimer += frameDt
         if (hudTimer > 0.1f) {

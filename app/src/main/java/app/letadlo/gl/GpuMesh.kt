@@ -3,8 +3,6 @@ package app.letadlo.gl
 import android.opengl.GLES30
 import app.letadlo.game.MeshBuilder
 import app.letadlo.game.MeshData
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
 
 /** Síť nahraná na GPU (VAO + VBO + vlastní nebo společný IBO). */
 class GpuMesh(data: MeshData, grid: GridIndices? = null) {
@@ -46,8 +44,7 @@ class GpuMesh(data: MeshData, grid: GridIndices? = null) {
             // glBufferData data hned zkopíruje, takže stačí jeden sdílený nativní buffer
             // (nové direct buffery pro každý chunk zatěžovaly paměť a GC)
             val floats = data.vertexCount * MeshBuilder.STRIDE
-            val vb = scratch(floats * 4).asFloatBuffer()
-            vb.put(data.vertices, 0, floats).position(0)
+            val vb = MeshStaging.get(floats * 4).vertices(data.vertices, floats)
             GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, vbo)
             GLES30.glBufferData(GLES30.GL_ARRAY_BUFFER, floats * 4, vb, GLES30.GL_STATIC_DRAW)
 
@@ -57,8 +54,7 @@ class GpuMesh(data: MeshData, grid: GridIndices? = null) {
                 if (short) {
                     uploadShorts(target, data.indices, indexCount)
                 } else {
-                    val ib = scratch(indexCount * 4).asIntBuffer()
-                    ib.put(data.indices, 0, indexCount).position(0)
+                    val ib = MeshStaging.get(indexCount * 4).indices(data.indices, indexCount)
                     GLES30.glBufferData(target, indexCount * 4, ib, GLES30.GL_STATIC_DRAW)
                 }
             }
@@ -88,26 +84,9 @@ class GpuMesh(data: MeshData, grid: GridIndices? = null) {
     }
 
     companion object {
-        private var shared: ByteBuffer = ByteBuffer.allocateDirect(1 shl 20).order(ByteOrder.nativeOrder())
-        private var shorts = ShortArray(16384)
-
-        /** Převod v obyčejném poli a jedna hromadná kopie přes JNI. */
         private fun uploadShorts(target: Int, indices: IntArray, count: Int) {
-            if (shorts.size < count) shorts = ShortArray(count + count / 2)
-            val out = shorts
-            for (i in 0 until count) out[i] = indices[i].toShort()
-            val ib = scratch(count * 2).asShortBuffer()
-            ib.put(out, 0, count).position(0)
+            val ib = MeshStaging.get(count * 2).shorts(indices, count)
             GLES30.glBufferData(target, count * 2, ib, GLES30.GL_STATIC_DRAW)
-        }
-
-        /** Sdílený buffer pro nahrávání (jen z GL vlákna). */
-        private fun scratch(bytes: Int): ByteBuffer {
-            if (shared.capacity() < bytes) {
-                shared = ByteBuffer.allocateDirect(bytes + bytes / 2).order(ByteOrder.nativeOrder())
-            }
-            shared.clear()
-            return shared
         }
     }
 
