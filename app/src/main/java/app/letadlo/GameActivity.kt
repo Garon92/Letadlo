@@ -29,6 +29,7 @@ import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
 import app.letadlo.game.AircraftType
 import app.letadlo.game.ApproachCue
+import app.letadlo.game.DeckCue
 import app.letadlo.game.FlightPhase
 import app.letadlo.game.Fx
 import app.letadlo.game.MapType
@@ -219,6 +220,8 @@ class GameActivity : Activity(), GameRenderer.Listener {
         attitude.aerobatic = aircraft.rollRateDeg > 0f
         miniMap = findViewById(R.id.miniMap)
         miniMap.showAirport = freeFlight
+        miniMap.showCarrier = map == MapType.ISLANDS
+        miniMap.deckGuide = freeFlight && aircraft == AircraftType.FIGHTER
         countdownBox = findViewById(R.id.countdownBox)
         countdown = findViewById(R.id.countdown)
         countdownSub = findViewById(R.id.countdownSub)
@@ -582,7 +585,7 @@ class GameActivity : Activity(), GameRenderer.Listener {
         btnPause.visibility = if (firstFrame && flying && !crashing) View.VISIBLE else View.INVISIBLE
         // akční tlačítka jen za letu (během odpočtu nic nedělají a překrýval by je nápis)
         val action = if (o == Overlay.NONE && !crashing) View.VISIBLE else View.INVISIBLE
-        if (btnFire.visibility != View.GONE) btnFire.visibility = action
+        if (btnFire.visibility != View.GONE) btnFire.visibility = if (renderer.flight.deckRun) View.INVISIBLE else action
         if (steamBox.visibility != View.GONE) steamBox.visibility = action
         showAirBrake(renderer.flight.phase)
         if (o != Overlay.NONE || crashing) {
@@ -1084,8 +1087,9 @@ class GameActivity : Activity(), GameRenderer.Listener {
         hudSpeed.updateText(s.speedKmh.toString())
         val overPad = s.roofClearance >= 0
         hudAglLabel.updateText(when {
+            s.overDeck -> "Nad palubou"
             overPad -> "Nad plochou"
-            s.floatsOverWater -> "Nad vodou"
+            s.overWater -> "Nad vodou"
             else -> "Nad zemí"
         })
         hudAgl.updateText("${if (overPad) s.roofClearance else s.agl} m")
@@ -1100,6 +1104,10 @@ class GameActivity : Activity(), GameRenderer.Listener {
         // Machovo číslo vedle názvu mapy, aby se při rychlém letu neposouvaly přístroje.
         if (aircraft == AircraftType.FIGHTER) {
             showAirBrake(s.phase)
+            if (overlay == Overlay.NONE && !crashing) {
+                if (s.deckCue != null && btnFire.isShown) renderer.combat.cancelTrigger()
+                btnFire.visibility = if (s.deckCue == null) View.VISIBLE else View.INVISIBLE
+            }
             val mode = if (renderer.flight.airBrakeInput) "Brzda" else aircraft.title
             val speed = if (s.speedKmh > 900) String.format(Locale.ROOT, " · M%.2f", s.speedKmh / 1224f).replace('.', ',') else ""
             hudMap.updateText("${map.title} · $mode$speed")
@@ -1125,11 +1133,12 @@ class GameActivity : Activity(), GameRenderer.Listener {
             if (!s.lowFlying && hudLow.visibility == View.VISIBLE) hudLow.updateText("▼ NÍZKÝ LET")
             hudLow.visibility = if (s.lowFlying && overlay == Overlay.NONE && !s.pullUp) View.VISIBLE else View.INVISIBLE
         }
-        val rolling = aircraft == AircraftType.AIRLINER && s.phase == FlightPhase.ROLLING && s.landings > 0
+        val jet = aircraft == AircraftType.AIRLINER || aircraft == AircraftType.FIGHTER
+        val rolling = jet && s.phase == FlightPhase.ROLLING && s.landings > 0
         val touchdown = rolling && s.landings > seenLandings && overlay == Overlay.NONE && !crashing
         seenLandings = s.landings
-        if (aircraft == AircraftType.AIRLINER) {
-            sound?.runway(rolling, s.brake, if (touchdown) s.touchdownVs else Float.NaN)
+        if (jet) {
+            sound?.runway(rolling, s.brake, if (touchdown) s.touchdownVs else Float.NaN, s.deckCue != null)
             if (touchdown) {
                 val hit = RunwaySound.firmness(s.touchdownVs)
                 buzz(16L + (42f * hit).toLong(), 76 + (124f * hit).toInt())
@@ -1157,6 +1166,19 @@ class GameActivity : Activity(), GameRenderer.Listener {
         val text: String? = when {
             overlay != Overlay.NONE || s.phase == FlightPhase.CRASHED -> null
             s.calibrating -> "Drž telefon v klidu, nastavuji rovný let…"
+            s.deckCue != null -> when (s.deckCue) {
+                DeckCue.ENTER -> if (tilt.invertPitch) "K palubě · lehce nakloň telefon k sobě." else "K palubě · lehce nakloň telefon od sebe."
+                DeckCue.HOLD -> "Drž sestup k lanům."
+                DeckCue.LOW -> "Příliš nízko · zpomal klesání."
+                DeckCue.HIGH -> "Klesej víc k palubě."
+                DeckCue.LEFT -> "Trochu doleva k ose paluby."
+                DeckCue.RIGHT -> "Trochu doprava k ose paluby."
+                DeckCue.FLARE -> "Drž směr až do záchytu."
+                DeckCue.ARREST -> "Záchyt na palubě!"
+                DeckCue.READY -> "Katapult · pro start nakloň telefon $lift."
+                DeckCue.LAUNCH -> "Start! Drž směr."
+                DeckCue.ABORT -> "Přitáhni a opakuj nálet."
+            }
             s.floatsOverWater && ready -> if (s.waterDistance < 240f) "Pro vzlet nakloň telefon $lift." else null
             s.floatsOverWater && s.phase == FlightPhase.ROLLING -> "Pro rozjezd srovnej telefon."
             ready && s.hasTakenOff -> "Přistání! Pro další vzlet nakloň telefon $lift."

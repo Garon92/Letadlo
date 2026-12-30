@@ -51,6 +51,8 @@ import app.letadlo.game.Buoy
 import app.letadlo.game.MapType
 import app.letadlo.game.Carrier
 import app.letadlo.game.CarrierMesh
+import app.letadlo.game.CarrierRig
+import app.letadlo.game.DeckCue
 import app.letadlo.game.MeshBuilder
 import app.letadlo.game.Orbit
 import app.letadlo.game.ObstacleKind
@@ -84,6 +86,8 @@ class HudState(
     val agl: Int,
     val spray: Float,
     val floatsOverWater: Boolean,
+    val overDeck: Boolean,
+    val overWater: Boolean,
     val waterDistance: Float,
     val trainDistance: Float,
     val phase: FlightPhase,
@@ -107,6 +111,7 @@ class HudState(
     val roofHint: String?,
     val roofClearance: Int,
     val approachCue: ApproachCue?,
+    val deckCue: DeckCue?,
     val brake: Boolean,
     val landings: Int,
     val touchdownVs: Float,
@@ -350,7 +355,8 @@ class GameRenderer(
     private val wake = WakeTrail()
     private val dolphins = if (map == MapType.ISLANDS) Dolphins() else null
     private val floatSpray = if (flight.floats) FloatSpray() else null
-    private val touchdown = if (aircraft == AircraftType.AIRLINER) Touchdown(flight) else null
+    private val carrierRig = if (fighter && map == MapType.ISLANDS) CarrierRig() else null
+    private val touchdown = if (aircraft == AircraftType.AIRLINER || fighter) Touchdown(flight) else null
     private lateinit var softProg: GlProgram
 
     /** Úhel pohledu prudce dolů/nahoru (jen informativně; ořez řeší roviny zorného pole). */
@@ -365,7 +371,7 @@ class GameRenderer(
     private val fleet = java.util.EnumMap<AircraftType, FlightMeshes>(AircraftType::class.java)
     private lateinit var player: FlightMeshes
     private val wingPose = if (aircraft == AircraftType.AIRLINER) AirlinerPose().also { it.reset(flight) } else null
-    private var gearExtension = if (freeFlight && !flight.landingFlaps) 0f else 1f
+    private var gearExtension = if (freeFlight && !flight.landingFlaps && !flight.deckRun) 0f else 1f
     private lateinit var shadows: SunShadows
     private val lightFrustum = FloatArray(16)
     private var screenWidth = 1
@@ -460,6 +466,7 @@ class GameRenderer(
     private val localView = FloatArray(16)
     private val cabinVP = FloatArray(16)
     private var aeroCam = 0f
+    private var deckView = if (flight.deckRun) 1f else 0f
     private val bodyUp = floatArrayOf(0f, 1f, 0f)
     private var fwdX = 0f
     private var fwdZ = -1f
@@ -498,7 +505,7 @@ class GameRenderer(
         }
         chase.reset()
         rescueCam?.reset()
-        gearExtension = if (freeFlight && !flight.landingFlaps) 0f else 1f
+        gearExtension = if (freeFlight && !flight.landingFlaps && !flight.deckRun) 0f else 1f
         wingPose?.reset(flight)
         mapTimer = 1f
         hudTimer = 1f
@@ -536,6 +543,7 @@ class GameRenderer(
         flyInit = false
         bombLookInit = false
         aeroCam = 0f
+        deckView = if (flight.deckRun) 1f else 0f
         cloudK = 0f
         pullUpHold = 0f
         // zorné pole se nastaví hned po prvním umístění kamery (během odpočtu se nehýbe)
@@ -724,12 +732,15 @@ class GameRenderer(
             val pitch = if (calibrating) 0f else controls.pitch
             val sub = 3
             for (i in 0 until sub) flight.update(dt / sub, roll, pitch)
+            if (carrierRig != null) {
+                deckView = if (flight.deckRun) min(1f, deckView + dt * 1.5f) else max(0f, deckView - dt * .64f)
+            }
             if (player.retractable) {
                 // vysune se jen před přistáním, ne při nízkém průletu
                 val landing = flight.speed < 1.6f * aircraft.rotateSpeed ||
                     abs(flight.x) < 300f && abs(flight.z) < World.RUNWAY_HALF_LENGTH + 1200f
                 val gearTarget = when {
-                    flight.landingFlaps -> 1f
+                    flight.landingFlaps || flight.deckRun -> 1f
                     landing -> 1f - World.smoothstep(3f, 27f, flight.altitudeAgl)
                     else -> 0f
                 }
@@ -860,9 +871,11 @@ class GameRenderer(
                 HudState(
                     speedKmh = (flight.speed * 3.6f).toInt(),
                     altitude = flight.y.toInt(),
-                    agl = max(0f, flight.altitudeAgl).toInt(),
+                    agl = max(0f, if (flight.deckRun) flight.y - Carrier.DECK - flight.gearHeight else flight.altitudeAgl).toInt(),
                     spray = max(wake.intensity, floatSpray?.intensity ?: 0f),
                     floatsOverWater = flight.floatsOverWater,
+                    overDeck = flight.deckRun || world.onCarrier(flight.x, flight.z),
+                    overWater = world.isWater(flight.x, flight.z),
                     waterDistance = flight.waterDistance,
                     trainDistance = if (viaduct != null) AlpineRail.distance(flight) else Float.POSITIVE_INFINITY,
                     phase = flight.phase,
@@ -883,6 +896,7 @@ class GameRenderer(
                     approachCue = if (flight.landingFlaps && (freeFlight || missions.landingCorridor))
                         ApproachCue.read(flight) else null,
                     brake = flight.brake,
+                    deckCue = Carrier.cue(flight),
                     landings = flight.landings,
                     touchdownVs = flight.touchdownVs,
                     readyToDrop = readyToDrop,
@@ -1114,9 +1128,13 @@ class GameRenderer(
             // Při zvednutí nosu má vrtulník dlouhý ocas těsně pod kamerou.
             val flare = if (aircraft.helicopter) World.smoothstep(-0.04f, 0.12f, f.pitch) * (1f - chase.focus) else 0f
             // Na přiblížení rozhled nad vysokou směrovkou dopravního stroje.
-            val runway = if (f.landingFlaps || f.brake) (1f - chase.focus) * World.smoothstep(0f, 54f, f.speed) else 0f
+            val runway = when {
+                deckView > 0f -> .62f * deckView * (1f - chase.focus)
+                f.landingFlaps || f.brake -> (1f - chase.focus) * World.smoothstep(0f, 54f, f.speed)
+                else -> 0f
+            }
             val back = chase.distance * (1.85f / aspect).coerceIn(1f, 1.3f) *
-                (1f + skim * 0.38f + flare * 0.22f + runway * 0.16f)
+                (1f + skim * 0.38f + flare * 0.22f + runway * 0.16f + .38f * deckView)
             // Nad mraky sklonit pohled k zemi, zachovat ale v záběru obzor i trup.
             val high = World.smoothstep(530f, 1650f, f.y - world.airportHeight) *
                 (1f - aeroCam) * (1f - chase.focus)
@@ -1541,7 +1559,10 @@ class GameRenderer(
         }
         val jet = aircraft == AircraftType.FIGHTER && flight.phase != FlightPhase.CRASHED && !cockpit
         if (jet || contrailOn || smokeOn) planeModel(model2)
-        if (jet) effects.afterburner(model2, flight.speed / aircraft.maxSpeed, time, flight.airBrake)
+        if (jet) {
+            val idle = flight.deckRun && (!flight.onDeck || flight.brake)
+            effects.afterburner(model2, flight.speed / aircraft.maxSpeed, time, if (idle) 1f else flight.airBrake)
+        }
         if (aircraft.helicopter) effects.downwash(flight, time)
         wake.draw(soft, quality > 0)
         dolphins?.draw(soft, quality)
@@ -1919,6 +1940,7 @@ class GameRenderer(
             if (clearance < 2f) {
                 // mírný sestup na dráhu je přistání, ne nebezpečí
                 if (world.onRunway(px, pz) && f.verticalSpeed > -6f) return false
+                if (f.deckRun && world.onCarrier(px, pz) && f.verticalSpeed > -5.7f) return false
                 return (agl - clearance) / t > 5f
             }
         }
@@ -2011,6 +2033,7 @@ class GameRenderer(
             val v = sqrt(bm.vx * bm.vx + bm.vy * bm.vy + bm.vz * bm.vz).coerceAtLeast(1f)
             batch.add(bombT, bm.x, bm.y, bm.z, Rot.yawFor(bm.vx, bm.vz), kotlin.math.asin((bm.vy / v).coerceIn(-1f, 1f)), 0f, 2.2f)
         }
+        carrierRig?.append(batch, flight, gearExtension)
         dynamic.upload(batch)
 
         // spálená zem se mění jen po výbuchu – nahrává se jen tehdy
@@ -2357,7 +2380,7 @@ class GameRenderer(
         }
         // Zaměřovač a značky před kabinou: co je za palubní deskou, to deska zakryje
         // (a k takovému cíli pak vede šipka).
-        if (!hideHud && weapon != Weapon.NONE && !crashed) drawReticle(p)
+        if (!hideHud && weapon != Weapon.NONE && !crashed && !flight.deckRun) drawReticle(p)
         if (!freeFlight && !crashed) drawMarkers(p)
         if (inCockpit) drawCockpit(p)
         if (!freeFlight && !crashed) drawGoalArrow(p)

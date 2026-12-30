@@ -22,6 +22,7 @@ internal class FlightRetry {
         var vertical = 0f
         var steam = 0f
         var flaps = false
+        var deck = false
         var brake = 0f
 
         fun capture(f: FlightModel) {
@@ -40,6 +41,7 @@ internal class FlightRetry {
             vertical = f.verticalSpeed
             steam = f.steam
             flaps = f.landingFlaps
+            deck = f.deckRun
             brake = f.airBrake
         }
     }

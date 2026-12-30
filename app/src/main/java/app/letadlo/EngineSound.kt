@@ -7,6 +7,7 @@ import app.letadlo.game.AircraftType
 import app.letadlo.game.AlpineRail
 import app.letadlo.game.TrainSound
 import app.letadlo.game.RunwaySound
+import app.letadlo.game.DeckSound
 import app.letadlo.game.SurfaceRush
 import java.util.Random
 import kotlin.math.PI
@@ -50,10 +51,11 @@ class EngineSound(private val type: AircraftType = AircraftType.SPORT) {
     @Volatile private var touchdownRequested = Float.NaN
 
     /** Stav kol po přistání. Svislou rychlost poslat jen jednou při novém dotyku. */
-    fun runway(rolling: Boolean, brake: Boolean, touchdownVs: Float = Float.NaN) {
-        if (type != AircraftType.AIRLINER) return
+    fun runway(rolling: Boolean, brake: Boolean, touchdownVs: Float = Float.NaN, deck: Boolean = false) {
+        if (!jet) return
         runwayState = when {
             !rolling -> 0
+            deck -> if (brake) 3 else 4
             brake -> 2
             else -> 1
         }
@@ -205,7 +207,8 @@ class EngineSound(private val type: AircraftType = AircraftType.SPORT) {
         val rnd = Random()
         val surface = SurfaceRush(type)
         val train = TrainSound(AlpineRail.TRAIN_SPEED)
-        val wheels = if (type == AircraftType.AIRLINER) RunwaySound() else null
+        val wheels = if (jet) RunwaySound() else null
+        val cable = if (type == AircraftType.FIGHTER) DeckSound() else null
         val twoPi = 2.0 * PI
         var phase = 0.0
         var chug = 0.0
@@ -292,11 +295,12 @@ class EngineSound(private val type: AircraftType = AircraftType.SPORT) {
                 val targetWind = Math.pow(rel, 1.2) * 0.16
                 val nearSurface = surface.prepare(if (on) v else 0.0, flybyHeight, spray)
                 val rail = train.prepare(if (on) trainDistance else Float.POSITIVE_INFINITY, trainClosing)
+                val state = if (on) runwayState else 0
+                val deck = cable?.takeIf { it.prepare(v, state == 3, state == 4) }
                 val runway = wheels?.takeIf {
                     val hit = touchdownRequested
                     if (!hit.isNaN()) touchdownRequested = Float.NaN
-                    val state = if (on) runwayState else 0
-                    it.prepare(v, state != 0, state == 2, hit)
+                    it.prepare(v, state != 0, state == 2 || state == 3, hit)
                 }
                 for (i in buf.indices) {
                     freq += (targetF - freq) * 0.0003
@@ -358,6 +362,7 @@ class EngineSound(private val type: AircraftType = AircraftType.SPORT) {
                     if (nearSurface) out += surface.sample(noise)
                     if (rail) out += train.sample(noise)
                     if (runway != null) out += runway.sample(noise)
+                    if (deck != null) out += deck.sample(noise)
                     if (chimeKind != 0) {
                         // znělky: jednoduché tóny s rychle doznívající obálkou
                         val t = chimeT

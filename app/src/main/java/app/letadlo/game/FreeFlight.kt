@@ -11,6 +11,7 @@ private val AircraftType.lowOnRiver: Boolean
 
 internal fun freeStartName(map: MapType, aircraft: AircraftType, alternate: Boolean): String = when (map) {
     MapType.ISLANDS -> when {
+        alternate && aircraft == AircraftType.FIGHTER -> "Na palubu"
         alternate -> "Nad lagunou"
         aircraft == AircraftType.SPORT -> "Na plovácích"
         else -> "U majáku"
@@ -47,7 +48,10 @@ internal fun FlightModel.startFreeFlight(alternate: Boolean = false) {
     val slow = type.vertical
     if (alternate) {
         when (world.map) {
-            MapType.ISLANDS -> placeInAir(Islands.LANE_X, 392f, -3000f, 0f, speed)
+            MapType.ISLANDS -> if (type == AircraftType.FIGHTER) {
+                placeInAir(Carrier.X, Carrier.DECK + gearHeight + 72.55f, Carrier.Z + 1585f, 0f, 80f)
+                deckRun = true
+            } else placeInAir(Islands.LANE_X, 392f, -3000f, 0f, speed)
             MapType.CITY -> {
                 // Přímá část řeky se dvěma mosty. Nejtěžší a nejrychlejší stroje
                 // mají výhled nad věžemi a mohou se k řece snést vlastní rychlostí.

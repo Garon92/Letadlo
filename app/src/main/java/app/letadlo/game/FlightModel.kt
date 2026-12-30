@@ -20,6 +20,7 @@ enum class CrashReason(val text: String) {
     BUILDING("Náraz do budovy."),
     BRIDGE("Náraz do mostu."),
     CARRIER("Náraz do letadlové lodi."),
+    DECK("Minul jsi záchytná lana."),
     TRAIN("Srážka s vlakem."),
     TUNNEL("Náraz v tunelu."),
     TREE("Zachycení o stromy."),
@@ -130,6 +131,12 @@ class FlightModel(val world: World, val type: AircraftType = AircraftType.SPORT)
     /** Vysunuté klapky a snížený tah v koridoru. Kurz a sklon stále řídí pilot. */
     var landingFlaps = false
         internal set
+    /** Palubní přiblížení stíhačky, záchyt a start po přitažení. */
+    internal var deckRun = false
+    internal val onDeck get() = deckRun && phase == FlightPhase.ROLLING
+    internal var wireZ = Float.NaN
+        private set
+    private var arrest = 0f
 
     /** Kurz, na který se stojící letadlo na dráze otočí (pojíždění před dalším vzletem); NaN = nic. */
     var taxiTarget = Float.NaN
@@ -230,6 +237,9 @@ class FlightModel(val world: World, val type: AircraftType = AircraftType.SPORT)
         rotorSpin = 0f
         brake = false
         landingFlaps = false
+        deckRun = false
+        wireZ = Float.NaN
+        arrest = 0f
         steam = 1f
         boostInput = false
         airBrakeInput = false
@@ -283,6 +293,7 @@ class FlightModel(val world: World, val type: AircraftType = AircraftType.SPORT)
         steam = p.steam
         airBrake = p.brake
         landingFlaps = p.flaps
+        deckRun = p.deck
         supersonic = speed > SPEED_OF_SOUND
     }
 
@@ -326,7 +337,11 @@ class FlightModel(val world: World, val type: AircraftType = AircraftType.SPORT)
             }
         } else {
             when (phase) {
-                FlightPhase.ROLLING -> if (onWater) updateWater(dt, r1, p1) else updateGround(dt, p1)
+                FlightPhase.ROLLING -> when {
+                    onWater -> updateWater(dt, r1, p1)
+                    onDeck -> updateDeck(dt, p1)
+                    else -> updateGround(dt, p1)
+                }
                 FlightPhase.AIRBORNE -> updateAir(dt, r, p)
                 FlightPhase.CRASHED -> Unit
             }
@@ -377,6 +392,46 @@ class FlightModel(val world: World, val type: AircraftType = AircraftType.SPORT)
             phase = FlightPhase.AIRBORNE
             hasTakenOff = true
             verticalSpeed = speed * sin(pitch)
+        }
+    }
+
+    private fun updateDeck(dt: Float, p: Float) {
+        val shuttle = Carrier.Z + 15f
+        val before = speed
+        if (brake) {
+            if (speed == 0f) {
+                // Po zachycení vyčkat na úmyslné přitažení. Pak už katapult zabere celý zdvih.
+                if (p > .22f) brake = false
+                return
+            }
+            if (arrest == 0f && z + 6f <= Carrier.Z + wireZ) {
+                arrest = speed * speed / (2f * max(1f, z - shuttle))
+            }
+            speed = max(0f, speed - arrest * dt)
+            z -= .5f * (before + speed) * dt
+            // Při dojezdu se příď srovná na vodicí lištu.
+            val align = (speed / before).coerceIn(0f, 1f)
+            x = Carrier.X + (x - Carrier.X) * align
+            heading *= align
+            bank = approach(bank, 0f, dt, 7f)
+            pitch = approach(pitch, 0f, dt, 5f)
+            if (speed <= .15f || z <= shuttle) {
+                speed = 0f
+                x = Carrier.X
+                z = shuttle
+                heading = 0f
+                wireZ = Float.NaN
+            }
+            return
+        }
+        speed += 34f * dt
+        z -= .5f * (before + speed) * dt
+        pitch = rad(10f) * World.smoothstep(69f, 96f, speed)
+        if (speed >= 96f) {
+            phase = FlightPhase.AIRBORNE
+            deckRun = false
+            verticalSpeed = speed * sin(pitch)
+            y += verticalSpeed * dt
         }
     }
 
@@ -529,7 +584,17 @@ class FlightModel(val world: World, val type: AircraftType = AircraftType.SPORT)
         // Při výrazném přitažení nebo odletu od dráhy vrať cestovní výkon.
         if (landingFlaps && (p > 0.42f || abs(r) > 0.7f || abs(x) > 320f ||
                 z < -World.RUNWAY_HALF_LENGTH || abs(heading) > rad(45f))) landingFlaps = false
-        if (landingFlaps) {
+        if (type == AircraftType.FIGHTER && world.map == MapType.ISLANDS) {
+            // Při dalším okruhu lze zpomalení zapnout brzdou v ose lodi.
+            val dz = z - Carrier.Z
+            if (!deckRun && airBrakeInput && dz in 950f..3100f && abs(x - Carrier.X) < 85f &&
+                y < 230f && speed < 225f && abs(heading) < rad(10f)) deckRun = true
+            if (deckRun && (p > .38f || abs(r) > .72f || abs(x - Carrier.X) > 125f ||
+                    dz < 47f || abs(heading) > rad(18f))) deckRun = false
+        }
+        if (deckRun) {
+            steer(dt, r * .27f, Carrier.slope(this, p) / type.maxPitchDownDeg, stallLimit = true)
+        } else if (landingFlaps) {
             steer(dt, r * 0.65f, p * (12f / type.maxPitchDownDeg), stallLimit = true)
         } else if (floats && floatsOverWater && y < 18f && p < -0.05f && p > -0.4f) {
             // Více prostoru pro měkké přistání na telefonu. Výrazné potlačení dál dovolí střemhlavý let.
@@ -541,14 +606,15 @@ class FlightModel(val world: World, val type: AircraftType = AircraftType.SPORT)
         // v zatáčce trochu víc odporu, ve stoupání ubývá rychlost, v klesání přibývá
         val bankDrag = 1f + 0.35f * abs(sin(bank))
         // S klapkami při sestupu 3° vychází rovnováha tahu a odporu kolem 78 m/s.
-        val thrust = if (landingFlaps) 1.65f else type.thrust
-        val drag = if (landingFlaps) 0.00034f else if (floats) type.drag * 1.15f else type.drag
+        val thrust = if (landingFlaps || deckRun) 1.65f else type.thrust
+        val drag = if (landingFlaps || deckRun) 0.00034f else if (floats) type.drag * 1.15f else type.drag
         var accel = thrust - drag * bankDrag * speed * speed - G * sin(pitch) * 0.85f
         if (type == AircraftType.FIGHTER) {
             airBrake = if (airBrakeInput) min(1f, airBrake + dt * 2.5f) else max(0f, airBrake - dt * 3.5f)
             // Při plném vysunutí se vodorovný let ustálí na 175 m/s. Omezení
             // brzdné síly chrání před skokem rychlosti i nad Mach 1.
-            accel -= airBrake * min(104f, 6f + 0.0007f * bankDrag * speed * speed)
+            val limit = if (deckRun) max(0f, speed - 72f) else 104f
+            accel -= airBrake * min(limit, 6f + 0.0007f * bankDrag * speed * speed)
         }
         speed = (speed + accel * dt).coerceIn(type.minSpeed, type.maxSpeed)
 
@@ -795,7 +861,30 @@ class FlightModel(val world: World, val type: AircraftType = AircraftType.SPORT)
     private fun checkCollisions() {
         val heli = type.vertical
         if (!heli && world.onCarrier(x, z) && y - gearHeight <= Carrier.DECK) {
-            crash(CrashReason.CARRIER)
+            if (type != AircraftType.FIGHTER || y < Carrier.DECK || abs(x - Carrier.X) > 18f) {
+                crash(CrashReason.CARRIER)
+                return
+            }
+            wireZ = Carrier.catchWire(z + 6f)
+            if (wireZ.isNaN() || abs(x - Carrier.X) > 13f || abs(heading) > rad(9f) ||
+                abs(bank) > rad(14f) || abs(pitch) > rad(8f) || verticalSpeed < -5.7f ||
+                speed !in 62f..105f) {
+                crash(CrashReason.DECK)
+                return
+            }
+            deckRun = true
+            phase = FlightPhase.ROLLING
+            touchdownVs = verticalSpeed
+            landings++
+            lastLandingOnRunway = false
+            verticalSpeed = 0f
+            y = Carrier.DECK + gearHeight
+            airBrakeInput = false
+            airBrake = 0f
+            rollSpin.release()
+            loopSpin.release()
+            brake = true
+            arrest = 0f
             return
         }
         val roof = if (heli) world.roofTop(x, z) else null

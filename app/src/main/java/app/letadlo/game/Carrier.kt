@@ -1,6 +1,10 @@
 package app.letadlo.game
 
 import kotlin.math.abs
+import kotlin.math.atan2
+import kotlin.math.sin
+
+enum class DeckCue { ENTER, HOLD, LOW, HIGH, FLARE, LEFT, RIGHT, ARREST, READY, LAUNCH, ABORT }
 
 /** Kotviště u západního ústí laguny. Příď míří k −Z, osa dráhy je vlevo od můstku. */
 internal object Carrier {
@@ -16,6 +20,52 @@ internal object Carrier {
 
     /** Včetně délky trasy náhodného člunu a místa na otočení u zádi. */
     fun reserved(x: Float, z: Float) = abs(x - X) < 80f && abs(z - Z) < 260f
+
+    fun catchWire(hookZ: Float): Float {
+        for (i in 0..3) {
+            val wire = 107f - i * 16f
+            if (hookZ >= Z + wire) return wire
+        }
+        return Float.NaN
+    }
+
+    /** Mírné potlačení pomáhá udržet sestup na začátek lan. Neutrál vždy srovná nos. */
+    fun slope(f: FlightModel, input: Float): Float {
+        if (input >= 0f) return input * 15f
+        val height = f.y - f.gearHeight - DECK
+        val remaining = (f.z - Z - 124f).coerceAtLeast(1f)
+        val target = (atan2(height, remaining) / FlightModel.rad(1f)).coerceIn(2.4f, 3.9f)
+        return when {
+            input > -.19f -> target * input / .19f
+            input < -.32f -> -target + (input + .32f) * 14f
+            else -> -target
+        }
+    }
+
+    fun cue(f: FlightModel): DeckCue? {
+        if (!f.deckRun || f.phase == FlightPhase.CRASHED) return null
+        if (f.onDeck) return when {
+            !f.brake -> DeckCue.LAUNCH
+            f.speed > 0f -> DeckCue.ARREST
+            else -> DeckCue.READY
+        }
+        val height = f.y - DECK - f.gearHeight
+        val dz = f.z - Z
+        val across = f.x - X + sin(f.heading) * f.speed * 1.6f
+        val aim = (dz - 124f).coerceAtLeast(1f)
+        return when {
+            dz < 115f && height > 2.5f || dz < 235f && abs(across) > 15f -> DeckCue.ABORT
+            across > 6f -> DeckCue.LEFT
+            across < -6f -> DeckCue.RIGHT
+            height < 3f && dz < 194f -> DeckCue.FLARE
+            height < (dz - HALF) * .035f -> DeckCue.LOW
+            f.airTime < 4f && f.verticalSpeed > -1f -> DeckCue.ENTER
+            f.verticalSpeed < -5.7f -> DeckCue.LOW
+            height > aim * .071f && dz < 420f -> DeckCue.ABORT
+            f.verticalSpeed > -2.9f -> DeckCue.HIGH
+            else -> DeckCue.HOLD
+        }
+    }
 
     /** Palubu pod letadlem řeší kola. Po stranách a pro střely má trup plnou výšku. */
     fun hit(x: Float, y: Float, z: Float, r: Float, wheels: Boolean): Boolean {

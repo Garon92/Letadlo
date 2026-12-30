@@ -9,6 +9,7 @@ import android.graphics.Path
 import android.graphics.RectF
 import android.util.AttributeSet
 import android.view.View
+import app.letadlo.game.Carrier
 import app.letadlo.game.World
 import kotlin.math.cos
 import kotlin.math.min
@@ -35,6 +36,8 @@ class MiniMapView @JvmOverloads constructor(
     private var planeZ = 0f
     private var headingDeg = 0f
     var showAirport = false
+    var showCarrier = false
+    var deckGuide = false
 
     private val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xE70B2139.toInt() }
     private val img = Paint(Paint.FILTER_BITMAP_FLAG).apply { alpha = 175 }
@@ -147,6 +150,20 @@ class MiniMapView @JvmOverloads constructor(
                 x0, cy + (-World.RUNWAY_HALF_LENGTH - planeZ) * pxPerM,
                 x0, cy + (World.RUNWAY_HALF_LENGTH - planeZ) * pxPerM, runway,
             )
+            if (showCarrier) {
+                val x = cx + (Carrier.X - planeX) * pxPerM
+                val y = cy + (Carrier.Z - planeZ) * pxPerM
+                val w = maxOf(2.4f * dp, 38f * pxPerM)
+                val l = maxOf(5f * dp, Carrier.HALF * pxPerM)
+                canvas.drawRoundRect(x - w, y - l, x + w, y + l, w, w, bg)
+                canvas.drawRoundRect(x - w, y - l, x + w, y + l, w, w, rim)
+                canvas.drawLine(x, y - l + dp, x, y + l - dp, rim)
+                canvas.drawCircle(x + w, y, 1.3f * dp, north)
+                if (deckGuide) {
+                    val gap = maxOf(5f * dp, 300f * pxPerM)
+                    for (i in 1..5) canvas.drawCircle(x, y + l + i * gap, .8f * dp, north)
+                }
+            }
             canvas.restore()
             // Písmeno severu nesmí zakrýt cíl ve stejném směru.
             // Ve volném letu bývá dráha daleko mimo mapu. Při shodě směrů

@@ -3,13 +3,14 @@ package app.letadlo.game
 import kotlin.math.cos
 import kotlin.math.sin
 
-/** Podvozek dopravního stroje. Kouř zůstane tam, kde se hlavní kola roztočila. */
+/** Kouř zůstane u dotyku hlavních kol, včetně přistání na palubě. */
 internal class Touchdown(private val flight: FlightModel) {
     var nose = 0f
         private set
     private var lastLanding = 0
     private var age = 3f
     private var x = 0f
+    private var y = 0f
     private var z = 0f
     private var sine = 0f
     private var cosine = 1f
@@ -30,9 +31,10 @@ internal class Touchdown(private val flight: FlightModel) {
         age += dt
         if (flight.landings == lastLanding) return
         lastLanding = flight.landings
-        if (!flight.lastLandingOnRunway) return
+        if (!flight.lastLandingOnRunway && !flight.onDeck) return
         age = 0f
         x = flight.x
+        y = if (flight.onDeck) Carrier.DECK else flight.world.airportHeight
         z = flight.z
         sine = sin(flight.heading)
         cosine = cos(flight.heading)
@@ -47,9 +49,9 @@ internal class Touchdown(private val flight: FlightModel) {
             if (t <= 0f) break
             val seed = Noise.hash01(side, i, 41)
             val along = speed * (i * 0.024f + 0.09f * t) - 1f
-            val across = side * (3f + t * (0.65f + seed))
+            val across = side * ((if (flight.type == AircraftType.FIGHTER) 1.8f else 3f) + t * (0.65f + seed))
             val alpha = density * (1f - 0.09f * i) * (1f - World.smoothstep(0f, 2f, t))
-            out.puff(x + along * sine + across * cosine, flight.world.airportHeight + 0.32f + t * 1.1f,
+            out.puff(x + along * sine + across * cosine, y + 0.32f + t * 1.1f,
                 z - along * cosine + across * sine, 0.68f + t * (2f + seed), SoftBatch.SMOKE,
                 seed, 0.91f, 0.91f, 0.94f, alpha)
         }
