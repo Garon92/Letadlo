@@ -9,6 +9,7 @@ import app.letadlo.game.GliderBrakes
 import app.letadlo.game.FighterBrake
 import app.letadlo.game.RotorBlur
 import app.letadlo.game.RotorSpec
+import app.letadlo.game.TrafficShape
 
 /** Sada bufferů pro danou variantu stroje. Provoz a stojánka sdílejí běžnou variantu. */
 internal class FlightMeshes(type: AircraftType, floats: Boolean = false, animateRotors: Boolean = false) {
@@ -16,6 +17,12 @@ internal class FlightMeshes(type: AircraftType, floats: Boolean = false, animate
     private val sailBrakes = if (type == AircraftType.GLIDER) GliderBrakes() else null
     private val shield = if (type == AircraftType.FIGHTER) FighterBrake() else null
     private val body = GpuMesh(if (panels != null) AircraftMeshes.airliner(panels) else AircraftMeshes.body(type, floats))
+    private class Distant(shape: TrafficShape) {
+        val body = GpuMesh(shape.mesh)
+        val flying = shape.flyingCount
+        val rotor = shape.rotor?.let { GpuMesh(it) }
+    }
+    private val distant = if (floats) null else TrafficShape.build(type)?.let { Distant(it) }
     private var moving: DynamicMesh? = null
     private val gear: GpuMesh?
     /** Horní konec podvozkových noh. Do něj se podvozek zasouvá, aby kola neprošla křídlem. */
@@ -33,6 +40,20 @@ internal class FlightMeshes(type: AircraftType, floats: Boolean = false, animate
         val wheels = AircraftMeshes.gear(type)
         gear = wheels?.let { GpuMesh(it) }
         gearTop = wheels?.top ?: 0f
+    }
+
+    /** V dálce stačí jedno volání pro celý trup a případně druhé pro točící se rotor. */
+    fun drawOther(p: GlProgram, model: FloatArray, turns: Float, parked: Boolean, far: Boolean) {
+        if (!far || distant == null) {
+            draw(p, model, turns, if (parked) 1f else 0f)
+            return
+        }
+        p.setMatrix("uModel", model)
+        distant.body.draw(0, if (parked) distant.body.indexCount else distant.flying)
+        distant.rotor?.let {
+            placeRotor(p, model, turns, rotors[0].spec)
+            it.draw()
+        }
     }
 
     fun draw(

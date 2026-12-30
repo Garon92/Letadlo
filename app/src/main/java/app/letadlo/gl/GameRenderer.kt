@@ -26,6 +26,7 @@ import app.letadlo.game.FloatSpray
 import app.letadlo.game.WakeTrail
 import app.letadlo.game.BalloonFestival
 import app.letadlo.game.WaterSlalom
+import app.letadlo.game.TrafficDetail
 import app.letadlo.game.SlalomMesh
 import app.letadlo.game.Dolphins
 import app.letadlo.game.Islands
@@ -221,6 +222,9 @@ class GameRenderer(
         if (pairFlight) startPair(flight)
         if (teamFlight) startTeam(flight)
     }
+    private val trafficDetail = Array(traffic.planes.size) { TrafficDetail(traffic.planes[it].type) }
+    private val parkedDetail = Array(world.parkedAircraft.size) { TrafficDetail(world.parkedAircraft[it].type) }
+    private val deckDetail = Array(2) { TrafficDetail(AircraftType.FIGHTER) }
     private val teamSmoke = traffic.team?.let {
         arrayOf(
             PartnerSmoke(it.left, floatArrayOf(1f, .055f, .08f)),
@@ -2345,26 +2349,37 @@ class GameRenderer(
         p.set("uAloft", (z[0] + s[0]) * 0.5f, (z[1] + s[1]) * 0.5f, (z[2] + s[2]) * 0.5f, if (tod < 2) 1f - cloudK else 0f)
     }
 
+    /** Z hloubky v pohledu a ohniska v pixelech. Rozlišení telefonu i zoom přímo ovlivní přepnutí. */
+    private fun distant(detail: TrafficDetail): Boolean {
+        val depth = (camX - model[12]) * view[2] + (camY - model[13]) * view[6] + (camZ - model[14]) * view[10]
+        return detail.distant(depth, .5f * screenHeight * proj[5])
+    }
+
     private fun drawParked(p: GlProgram) {
+        // Mapa stínů krajiny má přibližně pixel na metr. Detail blízkého hráčova stroje řeší vlastní mapa.
+        val shade = p !== worldProg
+        fun visible(x: Float, y: Float, z: Float, range: Float, r: Float) = if (shade)
+            boxVisible(lightFrustum, x - r, y - r, z - r, x + r, y + r, z + r)
+        else near(x, y, z, range, r)
         val seen = min(curFogEnd, 4000f)
         if (carrier != null && abs(camX - Carrier.X) < 1600f && abs(camZ - Carrier.Z) < 1800f) {
             val fighter = AircraftType.FIGHTER
             for (i in 0..1) {
                 val z = Carrier.PARK_Z + i * Carrier.PARK_STEP
-                if (p === worldProg && !near(Carrier.PARK_X, Carrier.DECK, z, 1600f, 16f)) continue
+                if (!visible(Carrier.PARK_X, Carrier.DECK, z, 1600f, 16f)) continue
                 Matrix.setIdentityM(model, 0)
                 Matrix.translateM(model, 0, Carrier.PARK_X, Carrier.DECK + fighter.gearHeight, z)
-                fleet.getValue(fighter).draw(p, model, 0f, 1f)
+                fleet.getValue(fighter).drawOther(p, model, 0f, true, shade || distant(deckDetail[i]))
             }
         }
         if (abs(camX) > seen + 300f || abs(camZ) > seen + 1000f) return
         for ((i, pa) in world.parkedAircraft.withIndex()) {
             if (world.parkedDestroyed[i]) continue
-            if (p === worldProg && !near(pa.x, world.airportHeight, pa.z, seen, 50f)) continue
+            if (!visible(pa.x, world.airportHeight, pa.z, seen, 50f)) continue
             Matrix.setIdentityM(model, 0)
             Matrix.translateM(model, 0, pa.x, world.airportHeight + pa.type.gearHeight, pa.z)
             Matrix.rotateM(model, 0, deg(pa.yaw), 0f, 1f, 0f)
-            fleet.getValue(pa.type).draw(p, model, 0f, 1f)
+            fleet.getValue(pa.type).drawOther(p, model, 0f, true, shade || distant(parkedDetail[i]))
         }
     }
 
@@ -2501,11 +2516,11 @@ class GameRenderer(
         p.set("uMode", Shaders.MODE_PLANE)
         drawParked(p)
         // cizí letadla na obloze
-        for (ap in traffic.planes) {
-            if (!ap.active || !near(ap.x, ap.y, ap.z, fogEnd + 400f, 40f)) continue
+        for ((i, ap) in traffic.planes.withIndex()) {
+            if (!ap.active || !near(ap.x, ap.y, ap.z, curFogEnd + 40f, 40f)) continue
             val mesh = fleet[ap.type] ?: continue
             trafficModel(model, ap)
-            mesh.draw(p, model, ap.propeller, 0f)
+            mesh.drawOther(p, model, ap.propeller, false, distant(trafficDetail[i]))
         }
         p.setMatrix("uModel", identity)
         dynamic.draw()
