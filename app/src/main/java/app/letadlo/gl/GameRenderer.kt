@@ -189,7 +189,9 @@ class GameRenderer(
     private val cockpit: Boolean get() = vm == 1
 
     /** Cíle, body a kombo. */
-    val missions = Missions(world, aircraft, freeFlight = freeFlight)
+    // Úvodní brána zůstane nad dráhou. I po novém spuštění hry dál čeká jiná trať.
+    val missions = if (aircraft.drone && !freeFlight) Missions(world, aircraft, seed = System.nanoTime())
+        else Missions(world, aircraft, freeFlight = freeFlight)
 
     private val radius = if (map == MapType.MOUNTAINS || aircraft == AircraftType.FIGHTER || aircraft == AircraftType.AIRLINER) 7 else 6
     /** Dohled se při pomalém vykreslování zkracuje (adaptivní kvalita), mlha se mu plynule přizpůsobí. */
@@ -2333,7 +2335,10 @@ class GameRenderer(
         if (vm == 3) return
         val g = missions.primaryGoal(flight) ?: return
         if (g.dead) return
-        v4b[0] = g.x; v4b[1] = markerY(g); v4b[2] = g.z; v4b[3] = 1f
+        v4b[0] = g.x
+        v4b[1] = if (g.kind == GoalKind.GATE || g.kind == GoalKind.RING) g.y else markerY(g)
+        v4b[2] = g.z
+        v4b[3] = 1f
         Matrix.multiplyMV(v4, 0, viewProj, 0, v4b, 0)
         val cx = v4[0]
         val cy = v4[1]
@@ -2389,7 +2394,7 @@ class GameRenderer(
         p.setMatrix("uModel", identity)
     }
 
-    /** Výška značky nad cílem (stejně pro značku i šipku). */
+    /** Výška značky nad cílem. Šipka při letu bránou nebo kruhem sleduje přímo otvor. */
     private fun markerY(g: Goal): Float = when (g.kind) {
         GoalKind.GEAR -> g.y + 12f
         GoalKind.GATE -> g.y + g.radius * 2.2f

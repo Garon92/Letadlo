@@ -150,6 +150,7 @@ class Missions(
     private var lowAccum = 0f
     private var lowTimer = 0f
     private var nearCooldown = 0f
+    private var nearPending = false
     private var seenLandings = 0
     private var noTargetAhead = 0f
     private var rescueTimer = 0f
@@ -184,6 +185,7 @@ class Missions(
     private var lapGates = 0
     private var lapTime = 0f
     private var seenFlips = 0
+    private var gateFlip = false
     private var seenLoops = 0
     private var seenRolls = 0
     var aerobatics = 0; private set
@@ -248,6 +250,8 @@ class Missions(
     fun reset() {
         score = 0; multiplier = 1; comboLeft = 0f
         rings = 0; targets = 0; rescued = 0; landingsScored = 0; nearMisses = 0
+        gateFlip = false
+        nearPending = false
         gates = 0; flipsScored = 0; lapGates = 0; lapTime = 0f; seenFlips = 0
         seenLoops = 0; seenRolls = 0; aerobatics = 0
         goals.clear(); popups.clear()
@@ -469,7 +473,11 @@ class Missions(
     }
 
     private fun updateNearMiss(f: FlightModel) {
-        if (f.phase != FlightPhase.AIRBORNE || nearCooldown > 0f || f.speed < cruise * 0.45f) return
+        if (f.phase != FlightPhase.AIRBORNE || f.speed < cruise * 0.45f) {
+            nearPending = false
+            return
+        }
+        if (nearCooldown > 0f) return
         // pomalé stroje mají menší „bublinu", ať se nedá bez rizika sbírat nad lesem
         val probe = when {
             type.helicopter -> world.hitObstacle(f.x, f.y + 1.5f, f.z, 9f)
@@ -478,6 +486,10 @@ class Missions(
             else -> world.hitObstacle(f.x, f.y, f.z, type.radius + 14f)
         }
         if (probe != null && probe != ObstacleKind.BRIDGE) {
+            // Těsný průlet je úspěšný až při výletu z okolí překážky.
+            nearPending = true
+        } else if (nearPending) {
+            nearPending = false
             nearCooldown = if (type.drone) 1.1f else 1.6f
             val pts = (150 * repeatFactor(nearStreak)).toInt()
             if (pts >= 20) {
@@ -1176,25 +1188,78 @@ class Missions(
         goals.removeAll { it.kind == GoalKind.GATE }
         val first = if (takeoff && f.phase == FlightPhase.ROLLING && world.onRunway(f.x, f.z)) {
             Goal(GoalKind.GATE, f.x, world.airportHeight + 13f, f.z - 215f, 3.5f).apply { spawnDist = 215f }
-        } else spawnGate(f.x, f.z, f.travelHeading, maxAngle = 0.66f) ?: return
+        } else spawnGate(f.x, f.z, f.travelHeading, maxAngle = 0.66f, fromY = f.y) ?: return
         goals.add(first)
-        spawnGate(first.x, first.z, kotlin.math.atan2(first.nx, -first.nz))?.let {
+        followingGate(first)?.let {
             it.preview = true
             goals.add(it)
         }
+    }
+
+    private fun followingGate(prev: Goal): Goal? {
+        // První dvě změny kurzu dají čas na srovnání po vzletu i na salto před bránou.
+        val turn = when (gates) {
+            0 -> 0.43f
+            1 -> 0.66f
+            else -> 1.1f
+        }
+        return spawnGate(prev.x, prev.z, kotlin.math.atan2(prev.nx, -prev.nz), turn, prev.y)
+    }
+
+    /** Po průletu hráč reaguje a zatáčí postupně. Kontroluj oblouk i výlet za bránu. */
+    private fun gateLeg(x: Float, y: Float, z: Float, heading: Float, px: Float, py: Float, pz: Float): Boolean {
+        val dx = px - x
+        val dz = pz - z
+        val d = sqrt(dx * dx + dz * dz)
+        if (d < 80f || abs(py - y) > d * .13f) return false
+        // Před zatáčkou počítej s 0,3 s na reakci a s tím, že se dron ještě musí naklonit.
+        val ux = sin(heading)
+        val uz = -cos(heading)
+        val lead = min(37f, d * .26f)
+        val cx = x + ux * lead
+        val cz = z + uz * lead
+        val length = sqrt((px - cx) * (px - cx) + (pz - cz) * (pz - cz))
+        val tx = (px - cx) / length
+        val tz = (pz - cz) / length
+        // Na rovině mezi bránami se smí kličkovat. Vyžadujeme alespoň jednu volnou stopu.
+        var left = -30f
+        while (left < length + lead - 6f) {
+            val v = length - left
+            val turn = when {
+                v >= 18f -> 0f
+                v <= -18f -> -v
+                else -> (18f - v) * (18f - v) / 72f
+            }
+            val qx = cx + tx * v + (tx - ux) * turn
+            val qz = cz + tz * v + (tz - uz) * turn
+            val climb = ((v + lead - 17f) / 86f).coerceIn(0f, 1f)
+            val qy = World.lerp(y, py, climb * (2f - climb))
+            val reserve = if (left > 12f && v > 0f) 5.2f else 3.6f
+            if (world.surfaceHeight(qx, qz) + 2.6f >= qy || blocked(qx, qy, qz, reserve)) return false
+            left += 5f
+        }
+        return true
     }
 
     /**
      * Neonová brána nízko nad zemí: ve městě v ulici mezi domy, jinde co nejblíž
      * stromům a domům (aby se kličkovalo), ale vždy průletná.
      */
-    fun spawnGate(fromX: Float, fromZ: Float, heading: Float, maxAngle: Float = 1.1f): Goal? {
+    fun spawnGate(fromX: Float, fromZ: Float, heading: Float, maxAngle: Float = 1.1f,
+                  fromY: Float = Float.NaN): Goal? {
         val half = 3.5f
+        val warmup = fromY.isFinite() && gates < 2
         var best: Goal? = null
+        var detour: Goal? = null
         var bestScore = Float.MAX_VALUE
-        for (k in 0 until 24) {
+        var detourScore = Float.MAX_VALUE
+        val leadX = sin(heading) * 37f
+        val leadZ = -cos(heading) * 37f
+        for (k in 0 until 32) {
+            // Posledních osm pokusů nad korunami až v případě, že v lese nic nenajdeme.
+            if (k >= 24 && (best != null || !fromY.isFinite())) break
             val ang = heading + (rnd.nextFloat() * 2f - 1f) * maxAngle
-            val d = 110f + rnd.nextFloat() * 170f
+            val d = if (warmup) 155f + rnd.nextFloat() * 65f else 140f + rnd.nextFloat() * 130f
             var px = fromX + sin(ang) * d
             var pz = fromZ - cos(ang) * d
             var nx = px - fromX
@@ -1207,13 +1272,23 @@ class Missions(
                     px = World.CITY_X + floor((px - World.CITY_X) / World.BLOCK) * World.BLOCK + World.ROAD / 2f
                     nx = 0f
                 }
+            } else if (fromY.isFinite()) {
+                // Natočit rám podle konce oblouku, kterým dron k bráně přilétá.
+                nx -= leadX
+                nz -= leadZ
             }
             val nl = sqrt(nx * nx + nz * nz)
             if (nl < 1e-3f) continue
             nx /= nl; nz /= nl
             val gh = world.surfaceHeight(px, pz)
             val extra = if (world.map == MapType.MOUNTAINS || world.map == MapType.CANYONS) 18f else 9f
-            val py = gh + half + 1.5f + rnd.nextFloat() * extra
+            val height = gh + half + 1.5f + rnd.nextFloat() * extra
+            val py = when {
+                k >= 24 -> gh + 21f
+                warmup -> height.coerceIn(fromY - 4f, fromY + 4f)
+                else -> height
+            }
+            if (py < gh + half + 1f || py > gh + 26f) continue
             if (!gateClear(px, py, pz, half, nx, nz)) continue
             // čím víc překážek kolem, tím zábavnější průlet
             var near = 0
@@ -1221,12 +1296,26 @@ class Missions(
                 val a = (2 * PI * s / 6).toFloat()
                 if (world.hitObstacleCached(px + cos(a) * 14f, py, pz + sin(a) * 14f, 6f, null) != null) near++
             }
-            val score = -near + rnd.nextFloat()
+            val climb = if (fromY.isFinite()) max(0f, abs(py - fromY) - 6f) else 0f
+            // Neveď trasu z údolí za prudký zlom jen proto, že u něj roste více stromů.
+            val score = -near + rnd.nextFloat() + climb * (if (world.map == MapType.MOUNTAINS) .55f else .20f)
             if (score < bestScore) {
+                if (fromY.isFinite() && !gateLeg(fromX, fromY, fromZ, heading, px, py, pz)) {
+                    // Hluboko v zástavbě může být nutné obletět blok domů.
+                    val cost = abs(py - fromY) + abs(ang - heading) * 7f + near * 1.5f
+                    if (cost < detourScore) {
+                        detourScore = cost
+                        detour = Goal(GoalKind.GATE, px, py, pz, half).also {
+                            it.nx = nx; it.nz = nz; it.spawnDist = d
+                        }
+                    }
+                    continue
+                }
                 bestScore = score
                 best = Goal(GoalKind.GATE, px, py, pz, half).also { it.nx = nx; it.nz = nz; it.spawnDist = d }
             }
         }
+        if (best == null && detour != null) return detour
         if (best == null) {
             val px = fromX + sin(heading) * 180f
             val pz = fromZ - cos(heading) * 180f
@@ -1265,6 +1354,7 @@ class Missions(
                 goals.remove(current)
                 gates++
                 lapGates++
+                if (f.flipTime > 0f || f.flips > seenFlips) gateFlip = true
                 award(120, if (pass == Pass.CENTER) "Brána · střed!" else "Brána", true)
                 if (lapGates >= 10) {
                     val t = lapTime
@@ -1283,7 +1373,7 @@ class Missions(
                 if (next != null) {
                     next.preview = false
                     next.prevSide = Float.NaN
-                    spawnGate(next.x, next.z, kotlin.math.atan2(next.nx, -next.nz))?.let {
+                    followingGate(next)?.let {
                         it.preview = true
                         goals.add(it)
                     }
@@ -1304,9 +1394,14 @@ class Missions(
         if (f.flips <= seenFlips) return
         seenFlips = f.flips
         flipsScored++
-        val close = f.altitudeAgl < 6f || world.hitObstacle(f.x, f.y, f.z, 8f) != null
         val k = repeatFactor(flipStreak)
-        if (close) award((300 * k).toInt(), "Těsné salto", false) else award((150 * k).toInt(), "Salto", false, extend = false)
+        when {
+            gateFlip -> award((450 * k).toInt(), "Salto bránou!", false, fx = Fx.BIG)
+            f.altitudeAgl < 6f || world.hitObstacle(f.x, f.y, f.z, 8f) != null ->
+                award((300 * k).toInt(), "Těsné salto", false)
+            else -> award((150 * k).toInt(), "Salto", false, extend = false)
+        }
+        gateFlip = false
     }
 
     // ------------------------------------------------------------------ vzducholoď: ozubená kola a piráti
