@@ -4,6 +4,7 @@ import android.opengl.GLES30
 import android.opengl.GLSurfaceView
 import android.opengl.Matrix
 import app.letadlo.game.Agent
+import app.letadlo.game.Avenues
 import app.letadlo.game.AirTraffic
 import app.letadlo.game.AircraftMeshes
 import app.letadlo.game.ChaseCamera
@@ -1799,6 +1800,9 @@ class GameRenderer(
 
     private fun buildBatch() {
         batch.clear()
+        if (world.hasCity) Avenues.append(batch, camX, camY, camZ, rangeK) { x, z, range ->
+            near(x, World.CITY_HEIGHT + 4f, z, range, 5f)
+        }
         for (a in life.cars) {
             if (a.active && near(a.x, a.y, a.z, 750f * rangeK)) batch.add(carT[a.variant], a.x, a.y, a.z, a.yaw, a.pitch, a.roll)
         }
