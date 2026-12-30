@@ -6,6 +6,7 @@ import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 import kotlin.math.sign
 import kotlin.math.sin
 import kotlin.math.sqrt
@@ -539,7 +540,7 @@ class FlightModel(val world: World, val type: AircraftType = AircraftType.SPORT)
         verticalSpeed = 0f
         if (speed > 1f) {
             // klouže po zemi – stromy a sloupy elektráren pořád překáží
-            aircraftHit()?.let { crash(it); return }
+            aircraftHit(if (type.drone) world.roofTop(x, z) else null)?.let { crash(it); return }
         }
         if (rotorSpin >= 1f && p > HELI_HOLD) {
             phase = FlightPhase.AIRBORNE
@@ -670,15 +671,21 @@ class FlightModel(val world: World, val type: AircraftType = AircraftType.SPORT)
     }
 
     /** Stejné kontaktní body při letu i dojezdu, pohyblivá souprava je v čase simulace. */
-    private fun aircraftHit(): CrashReason? {
+    private fun aircraftHit(roof: Float? = null): CrashReason? {
+        // Koule dronu přesahuje podvozek. Vyrovnat ji jen těsně nad střechou,
+        // aby při průletu okolo stěn a lopatek zůstal skutečný střed dronu.
+        if (type.drone && roof != null) {
+            return contact(x, max(y, roof + type.radius + 0.002f), z, type.radius)
+        }
         if (type.helicopter) return contact(x, y + 1.5f, z, 3f)
         if (!type.airship) return contact(x, y, z, type.radius)
+        val gondolaRadius = 3.5f
         val fx = sin(heading) * 19f
         val fz = -cos(heading) * 19f
         return contact(x, y, z, 8.5f)
             ?: contact(x + fx, y, z + fz, 6.5f)
             ?: contact(x - fx, y, z - fz, 6.5f)
-            ?: contact(x, y - 10.5f, z, 3.5f)
+            ?: contact(x, y - gearHeight + gondolaRadius + 0.02f, z, gondolaRadius)
     }
 
     private fun contact(x: Float, y: Float, z: Float, r: Float): CrashReason? {
@@ -702,7 +709,15 @@ class FlightModel(val world: World, val type: AircraftType = AircraftType.SPORT)
     /** Výška nad místem, kam by svislý stroj dosedl (terén nebo střecha) – nad střechou jde zpomalit. */
     private fun heightAboveLanding(): Float = y - landingHeight() - type.gearHeight
 
-    /** Kam může dosednout: terén, u vrtulníku i rovné střechy. */
+    /** Při pomalém přiblížení ukázat vzdálenost podvozku od plochy pod strojem. */
+    internal fun roofClearance(): Int {
+        if (!type.vertical || speed > verticalTouchdownSpeed || phase == FlightPhase.CRASHED) return -1
+        val roof = world.roofTop(x, z) ?: return -1
+        val height = y - gearHeight - roof
+        return if (height in -0.5f..65f) height.roundToInt().coerceAtLeast(0) else -1
+    }
+
+    /** Kam může dosednout svislý stroj, včetně rovných střech. */
     private fun landingHeight(): Float {
         val gh = max(world.groundHeight(x, z), World.SEA_LEVEL)
         if (!type.vertical) return gh
@@ -760,8 +775,7 @@ class FlightModel(val world: World, val type: AircraftType = AircraftType.SPORT)
             y = gh + 0.5f
             return
         }
-        // vrtulník: kolizní koule nad ližinami, aby šlo sednout na střechu i z ní vzlétnout
-        aircraftHit()?.let { crash(it) }
+        aircraftHit(roof)?.let { crash(it) }
     }
 
     /** Nejvyšší vodorovná rychlost, při které svislý stroj ještě přistane (m/s). */

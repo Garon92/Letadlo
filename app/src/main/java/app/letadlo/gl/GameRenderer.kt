@@ -859,7 +859,7 @@ class GameRenderer(
                     touchdownVs = flight.touchdownVs,
                     readyToDrop = readyToDrop,
                     roofHint = missions.landingPad?.hint(flight),
-                    roofClearance = missions.landingPad?.clearance ?: -1,
+                    roofClearance = missions.landingPad?.clearance?.takeIf { it >= 0 } ?: flight.roofClearance(),
                     partnerHeight = if (flight.airTime < 7f) traffic.partner?.y?.toInt() else null,
                     popups = ArrayList(missions.popups).also { missions.popups.clear() },
                     markers = mapMarkers(),
