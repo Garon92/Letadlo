@@ -1247,17 +1247,6 @@ class GameActivity : Activity(), GameRenderer.Listener {
         runOnUiThread { buzz(110, 220) }
     }
 
-    override fun onQuality(level: Int) {
-        runOnUiThread {
-            // nejnižší kvalita: menší rozlišení obrazu (displej ho roztáhne)
-            if (level == 0 && glView.width > 0 && glView.height > 0) {
-                glView.holder.setFixedSize((glView.width * 0.72f).toInt(), (glView.height * 0.72f).toInt())
-            } else if (level > 0) {
-                glView.holder.setSizeFromLayout()
-            }
-        }
-    }
-
     private fun showCrash(r: FlightResult) {
         if (!freeFlight) {
             Records.submit(this, r.map, r.airTime, r.distance)

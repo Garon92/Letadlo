@@ -128,7 +128,6 @@ class GameRenderer(
         /** Stíhačka prorazila zvukovou bariéru. */
         fun onSonicBoom()
         /** Změnila se kvalita obrazu (2 plná, 1 snížená, 0 nízká – i menší rozlišení). */
-        fun onQuality(level: Int)
         /** Hra stojí, ale ještě se načítá okolí – je potřeba překreslit další snímek. */
         fun onRequestRedraw()
         /** První snímek je na obrazovce (odpočet může začít, svět je vidět). */
@@ -384,6 +383,7 @@ class GameRenderer(
     private lateinit var water: GpuMesh
     private val dynamic = DynamicMesh()
     private var skyVao = 0
+    private lateinit var target: RenderTarget
 
     private val proj = FloatArray(16)
     private val projNear = FloatArray(16)
@@ -565,6 +565,7 @@ class GameRenderer(
         val ids = IntArray(1)
         GLES30.glGenVertexArrays(1, ids, 0)
         skyVao = ids[0]
+        target = RenderTarget(skyVao)
 
         chunks.onContextCreated()
         far.onContextCreated()
@@ -752,9 +753,11 @@ class GameRenderer(
         extractFrustum(cullVP)
         missions.winchGoal?.let { winchPose.update(it, flight, missions.winch) }
         buildBatch()
+        target.prepare(screenWidth, screenHeight, quality == 0)
         buildSoft()
         buildWinch()
         render()
+        target.present()
         firstFrameDrawn = true
         // stojící hra se kreslí jen na požádání – dokud se dočítá okolí, požádat o další snímek
         if (!running && (!firstFrameReported || chunks.busy || far.busy || abs(fogEnd - fogEndTarget) > 1f)) listener.onRequestRedraw()
@@ -1403,7 +1406,7 @@ class GameRenderer(
 
     /** Kouř, oheň, stopy střel, výbuchy i kondenzace jako měkké částice, seřazené odzadu. */
     private fun buildSoft() {
-        val pixel = tan(FlightModel.rad(fov) * 0.5f) / screenHeight * 1.3f
+        val pixel = tan(FlightModel.rad(fov) * 0.5f) / target.height * 1.3f
         soft.begin(camX, camY, camZ, pixel, when (quality) { 2 -> 6f; 1 -> 3.5f; else -> 2f })
         for (b in combat.blasts) {
             if (!near(b.x, b.y, b.z, 6000f, 90f * b.size)) continue
@@ -1737,7 +1740,6 @@ class GameRenderer(
             1 -> 0.8f
             else -> 0.6f
         }
-        listener.onQuality(q)
     }
 
     /** Pro minimapu: cíle misí a k nim cizí letadla (druh 8). */
@@ -1978,6 +1980,7 @@ class GameRenderer(
 
     private fun render() {
         renderShadows()
+        target.bind()
         val sk = sky
         val fog = curFog
         GLES30.glClearColor(fog[0], fog[1], fog[2], 1f)
